@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-01
+
 ### Added
 
 - **Encrypted workspace job parameters** (PR #197) — Agents that declare `job.start` and read `request.agent_parameters` opt in with `encrypted_job_parameters=True`. The controller authenticates the workspace before decrypting, binds the envelope to the authorized workspace, agent slug and job ID (RSA-OAEP + AES-GCM), rejects invalid envelopes, and redacts parameter material from protocol errors. Handlers see request-scoped `SecretStr` values. Existing registrations omit the opt-in; re-register after enabling. Requires the companion Studio change. See `docs/2026_05_SUPERVAIZER_v2.md`.
