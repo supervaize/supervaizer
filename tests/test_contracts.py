@@ -107,6 +107,18 @@ def test_mission_metadata_decodes_urlsafe_unpadded_unicode(
     assert decode_mission_metadata_header(header) == {"x": value}
 
 
+def test_mission_metadata_preserves_multiple_nested_fields() -> None:
+    metadata = {
+        "region": "west",
+        "active": True,
+        "filter": {"priority": 2, "label": "urgent"},
+    }
+
+    header = encode_mission_metadata_header(metadata)
+
+    assert decode_mission_metadata_header(header) == metadata
+
+
 def test_mission_metadata_encodes_large_unicode_value_within_limit() -> None:
     metadata = {"blob": "é" * 1500}
 
