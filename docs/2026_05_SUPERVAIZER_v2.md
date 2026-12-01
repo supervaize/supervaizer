@@ -271,7 +271,12 @@ key = request.agent_parameters.get("OPENROUTER_API_KEY")
 if key is None:
     return V2ActionResult(
         status="error",
-        errors=[{"code": "openrouter_key_missing", "message": "Set the OpenRouter API key in Studio"}],
+        errors=[
+            {
+                "code": "openrouter_key_missing",
+                "message": "Set the OpenRouter API key in Studio",
+            }
+        ],
     )
 start_worker(api_key=key.get_secret_value())
 ```
