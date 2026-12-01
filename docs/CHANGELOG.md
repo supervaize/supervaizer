@@ -6,6 +6,39 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Encrypted workspace job parameters** (PR #197) — Agents that declare `job.start` and read `request.agent_parameters` opt in with `encrypted_job_parameters=True`. The controller authenticates the workspace before decrypting, binds the envelope to the authorized workspace, agent slug and job ID (RSA-OAEP + AES-GCM), rejects invalid envelopes, and redacts parameter material from protocol errors. Handlers see request-scoped `SecretStr` values. Existing registrations omit the opt-in; re-register after enabling. Requires the companion Studio change. See `docs/2026_05_SUPERVAIZER_v2.md`.
+
+### Changed
+
+- **Mutation testing** (PR #194) — Mutmut runs the suite in isolated processes (including a macOS proxy workaround). `just` recipes cover mutation runs and results. The default `uv` development group includes the `test` extra so a bare `uv sync` installs test dependencies. Generated mutation data stays local; three singleton modules and two incompatible tests are excluded.
+- **Dependencies** — GitHub Actions: `trufflesecurity/trufflehog` 3.99.9 (PR #192), 3.100.1 (PR #195); `astral-sh/setup-uv` 10.4.0 (PR #196); `google/osv-scanner-action` reusable workflows 2.7.1 (PR #191, #193). No runtime change.
+
+### Fixed
+
+- **Access-denial logs redact API keys** (PR #194) — Short keys no longer appear in full in access-denial logs, and longer keys no longer expose a usable prefix.
+- **Non-object JWKS payloads fail closed** (PR #194) — A JWKS response that is not a JSON object raises an authorization error instead of an internal server error.
+- **Conflicting Studio agent identities are rejected** (PR #194) — Registration refuses conflicting Studio agent IDs for the same slug before applying bindings.
+
+### Tests
+
+- **Checkpoint recovery and token validation** (PR #198) — Missing recovery checkpoints and interrupted advancement cannot replay an effect. Malformed JWT header, claim, and signature segments return the workspace authorization error without invoking an action handler.
+- **Controller reliability and contract coverage** (PR #199) — Health summaries cover unequal result counts and multi-endpoint API-key forwarding, timeouts, retries, backoff, and success thresholds. Checkpoint tests cover reordered fields, persisted context hashes, and date values. Job update/refresh helpers assert complete Studio payloads; mission-metadata tests cover the 4,096-byte boundary, URL-safe encoding, Unicode, nested fields, and invalid input.
+
+`uv run just test-cov -p no:sugar -q`
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 1905  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 83s   |
+
+`just mutmut run`
+
+⠹ 17719/17719 🎉 12365 🫥 98 ⏰ 0 🤔 0 🙁 5256 🔇 0 🧙 0
+
 ## [1.12.0] - 2026-11-16
 
 ### Added

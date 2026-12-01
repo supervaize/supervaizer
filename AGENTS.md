@@ -11,6 +11,7 @@ This is the canonical agent guide for the Supervaizer controller repo. Supervaiz
 - Use `just` recipes from this repo for local commands.
 - Use `uv` for Python environment and package operations.
 - Add or update targeted tests for changed behavior.
+- Ensure all new tests pass the mutmut check. Improve existing tests that fail the check as you work on related code.
 - When a user-facing workflow, route, or access rule changes, update `docs/product/feature-map.md` in the same change.
 - Keep public payloads and generated docs compatible with Studio unless both repos are updated together.
 - Use GitButler (`but`) for branch, commit, and push operations when available.
@@ -34,6 +35,8 @@ This is the canonical agent guide for the Supervaizer controller repo. Supervaiz
 Docs are prefixed `YYYY_MM_` with their creation month; `2025_*` files document v1-era subsystems that still exist, `2026_05_*` files define the v2 contract.
 
 ## Cross-Repo Compatibility (supervaizer <-> Studio)
+
+- Before implementing a feature that touches Studio and Supervaizer and/or agent_interviewer, list the changes for each repo and explain why they belong there. Flag any place where one repo would need to know another repo’s internals.
 
 - `server.register` is consumed by `supervaize-studio`; preserve backward compatibility for the payload structure unless both repos are updated together.
 - `server.register.details.server_id` is the stable identity used by Studio for server upsert.
