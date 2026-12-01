@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import httpx
 import pytest
@@ -51,6 +51,71 @@ def mock_async_health_client(
         return_value=client_context,
     )
     return client_class, client
+
+
+def test_multiple_health_checks_keep_credentials_and_retry_settings(
+    mocker: MockerFixture,
+) -> None:
+    client_class, client = mock_sync_health_client(
+        mocker,
+        httpx.Response(503),
+        httpx.Response(200),
+        httpx.Response(200),
+        httpx.Response(200),
+        httpx.Response(503),
+        httpx.Response(503),
+    )
+    sleep = mocker.patch("supervaizer.deploy.health.time.sleep")
+    verifier = HealthVerifier(HealthCheckConfig(max_retries=1))
+    config = HealthCheckConfig(
+        timeout=7,
+        max_retries=3,
+        base_delay=0.1,
+        max_delay=0.25,
+        backoff_multiplier=3.0,
+        success_threshold=2,
+    )
+
+    results = verifier.verify_multiple_endpoints(
+        "https://service.test/", ["/health", "/ready"], "test-key", config
+    )
+
+    assert results["/health"].status == HealthStatus.HEALTHY
+    assert results["/ready"].status == HealthStatus.UNHEALTHY
+    assert results["/ready"].error_message == "Endpoint /ready returned 503"
+    assert client_class.call_args_list == [call(timeout=7)] * 6
+    assert client.get.call_args_list == [
+        call("https://service.test" + endpoint, headers={"X-API-Key": "test-key"})
+        for endpoint in ["/health"] * 3 + ["/ready"] * 3
+    ]
+    assert sleep.call_args_list == [call(0.1), call(0.25)] * 2
+
+
+def test_health_summary_counts_unequal_results_and_averages_healthy_times() -> None:
+    results = {
+        "/health": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.2),
+        "/ready": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.6),
+        "/metrics": HealthCheckResult(status=HealthStatus.TIMEOUT, response_time=99.0),
+    }
+
+    summary = HealthVerifier().get_health_summary(results)
+
+    assert summary["overall_status"] == HealthStatus.UNHEALTHY
+    assert summary["total_endpoints"] == 3
+    assert summary["healthy_endpoints"] == 2
+    assert summary["unhealthy_endpoints"] == 1
+    assert summary["success_rate"] == pytest.approx(2 / 3)
+    assert summary["average_response_time"] == pytest.approx(0.4)
+    assert summary["details"] == results
+
+
+def test_health_summary_reports_one_healthy_endpoint_as_fully_successful() -> None:
+    summary = HealthVerifier().get_health_summary({
+        "/health": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.2)
+    })
+
+    assert summary["overall_status"] == HealthStatus.HEALTHY
+    assert summary["success_rate"] == 1.0
 
 
 class TestHealthCheckConfig:

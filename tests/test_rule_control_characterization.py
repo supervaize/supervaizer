@@ -87,6 +87,55 @@ def _checkpoint(
 
 
 @pytest.mark.asyncio
+async def test_checkpoint_retry_accepts_reordered_equivalent_context(
+    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+) -> None:
+    del isolated_rule_case_state
+    case = _case(account_fixture, "reordered-context-case")
+    gate = _gate(account_fixture)
+    checkpoint = mocker.patch.object(
+        gate,
+        "checkpoint",
+        new=mocker.AsyncMock(
+            side_effect=[
+                RuntimeError("temporary checkpoint failure"),
+                _checkpoint("allow", "before-retry"),
+                _checkpoint("allow", "after-retry"),
+            ]
+        ),
+    )
+    effect = mocker.AsyncMock(return_value="sent")
+    initial = {"recipient": "alice", "content": {"subject": "hello", "body": "hi"}}
+    reordered = {"content": {"body": "hi", "subject": "hello"}, "recipient": "alice"}
+
+    with pytest.raises(RuntimeError, match="temporary checkpoint failure"):
+        await _guarded_step_with_timeout(
+            gate=gate,
+            case=case,
+            step_id="send-message",
+            occurrence_id="retry",
+            before_context=initial,
+            effect=effect,
+            after_context=lambda result: {"sent": result},
+        )
+    effect.assert_not_awaited()
+
+    result = await _guarded_step_with_timeout(
+        gate=gate,
+        case=case,
+        step_id="send-message",
+        occurrence_id="retry",
+        before_context=reordered,
+        effect=effect,
+        after_context=lambda value: {"sent": value},
+    )
+
+    assert result == "sent"
+    effect.assert_awaited_once_with()
+    assert checkpoint.await_count == 3
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "checkpoints", [None, {}, {"other:after": {"effect_completed": True}}]
 )
