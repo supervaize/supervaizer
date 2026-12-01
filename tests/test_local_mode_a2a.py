@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi.testclient import TestClient
 
-from supervaizer import Server
+from supervaizer import Server, build_v2_agent_registration
 from supervaizer.account import Account
 from supervaizer.agent import Agent
 from supervaizer.common import log
@@ -158,6 +158,38 @@ def test_local_mode_unknown_agent_is_rejected(local_server: Server) -> None:
         local_server, SUPERVAIZER_SURFACE_LOAD_METHOD, "nope", surface="job.start"
     )
     _assert_auth_error(payload, "workspace_authorization_unknown_agent")
+
+
+def test_local_mode_rejects_encrypted_parameters_before_decrypting(
+    monkeypatch: pytest.MonkeyPatch, agent_fixture: Agent, mocker: Any
+) -> None:
+    _set_env(monkeypatch, local_mode=True)
+    agent_fixture.supervaizer_v2_registration = build_v2_agent_registration(
+        agent_slug=agent_fixture.slug,
+        display_name=agent_fixture.name,
+        a2ui_catalog_version="job-ui.1",
+        actions=["job.start"],
+        encrypted_job_parameters=True,
+    )
+    server = _server([agent_fixture])
+    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
+    register_v2_action_handler(
+        server, "job.start", handler, agent_slug=agent_fixture.slug
+    )
+    decrypt = mocker.patch("supervaizer.protocol.a2a.controller.decrypt_job_parameters")
+
+    payload = _rpc(
+        server,
+        SUPERVAIZER_ACTION_INVOKE_METHOD,
+        agent_fixture.slug,
+        action="job.start",
+        job_id="job-1",
+        encrypted_agent_parameters="test-envelope",
+    )
+
+    assert payload["error"]["data"]["code"] == "invalid_encrypted_agent_parameters"
+    decrypt.assert_not_called()
+    handler.assert_not_called()
 
 
 def test_non_local_mode_without_config_still_fails_closed(
