@@ -40,12 +40,12 @@ test-failed:
     uv run pytest --lf --no-cov
 
 # Run mutation tests
-mutmut:
-    uv run mutmut run
+mutmut target="run" *args:
+    uv run mutmut run {{if target == "run" { "" } else { target }}} {{args}}
 
-# Show mutation test results
-mutmut-results:
-    uv run mutmut results
+# Export mutation test stats for CI/CD
+mutmut-stats:
+    uv run mutmut export-cicd-stats;cat  mutants/mutmut-cicd-stats.json
 
 # Run mypy type checking
 mypy:
