@@ -17,10 +17,11 @@ import base64
 import binascii
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -28,6 +29,8 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     Field,
+    PrivateAttr,
+    SecretStr,
     field_validator,
     model_validator,
 )
@@ -741,6 +744,9 @@ class V2AgentCapabilities(ContractModel):
         default=None, exclude_if=_is_none
     )
     scheduled_start: bool = Field(default=False, exclude_if=lambda value: not value)
+    encrypted_job_parameters: bool = Field(
+        default=False, strict=True, exclude_if=lambda value: not value
+    )
 
     @field_validator("actions", mode="before")
     @classmethod
@@ -758,6 +764,12 @@ class V2AgentCapabilities(ContractModel):
         )
         _add_rule_checkpoint_resume_action(self)
         _validate_scheduled_start_action(self)
+        if self.encrypted_job_parameters and not any(
+            action.id == "job.start" for action in self.actions
+        ):
+            raise ValueError(
+                "capabilities.encrypted_job_parameters requires a declared job.start action"
+            )
         return self
 
 
@@ -1434,6 +1446,7 @@ def build_v2_agent_registration(
     artifact_types: Iterable[V2ArtifactTypeDefinition | dict[str, Any]] = (),
     rule_checkpoints: V2RuleCheckpointCapability | dict[str, Any] | None = None,
     scheduled_start: bool = False,
+    encrypted_job_parameters: bool = False,
     job_policy: V2JobPolicy | dict[str, Any] | None = None,
     a2ui_version: str = SUPERVAIZER_V2_A2UI_VERSION,
     a2a_version: str = SUPERVAIZER_V2_A2A_VERSION,
@@ -1511,6 +1524,7 @@ def build_v2_agent_registration(
                 rule_checkpoints, V2RuleCheckpointCapability
             ),
             scheduled_start=scheduled_start,
+            encrypted_job_parameters=encrypted_job_parameters,
         ),
         job_policy=job_policy_definition,
         resources=resource_definitions,
@@ -1796,6 +1810,24 @@ class V2ActionRequest(ContractModel):
     step_id: str | None = None
     mission: V2MissionContext | None = None
     workspace_authorization: V2VerifiedWorkspaceContext | None = None
+    encrypted_agent_parameters: str | None = Field(
+        default=None, exclude_if=_is_none, repr=False
+    )
+    _agent_parameters: dict[str, SecretStr] = PrivateAttr(default_factory=dict)
+
+    @property
+    def agent_parameters(self) -> Mapping[str, SecretStr]:
+        """Return this handler invocation's Studio-supplied parameters."""
+        return MappingProxyType(self._agent_parameters)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_runtime_parameters_in_input(cls, data: Any) -> Any:
+        if isinstance(data, dict) and (
+            "agent_parameters" in data or "_agent_parameters" in data
+        ):
+            raise ValueError("agent_parameters are only available to the handler")
+        return data
 
     @model_validator(mode="after")
     def _require_mission_matches(self) -> V2ActionRequest:
