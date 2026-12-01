@@ -402,6 +402,37 @@ def test_build_v2_agent_registration_defaults_identity_and_urls() -> None:
     )
 
 
+@pytest.mark.parametrize("enabled", [None, False, True])
+def test_v2_encrypted_job_parameters_are_opt_in(enabled: bool | None) -> None:
+    options = {} if enabled is None else {"encrypted_job_parameters": enabled}
+    registration = build_v2_agent_registration(
+        agent_slug="hello-world",
+        display_name="Hello World",
+        a2ui_catalog_version="hello-ui.1",
+        actions=["job.start"],
+        **options,
+    )
+
+    payload = registration.model_dump(mode="json")
+    capabilities = payload["capabilities"]
+    assert ("encrypted_job_parameters" in capabilities) is (enabled is True)
+    if enabled:
+        assert capabilities["encrypted_job_parameters"] is True
+    restored = SupervaizerV2AgentRegistrationContract.model_validate(payload)
+    assert restored.capabilities.encrypted_job_parameters is (enabled is True)
+
+
+def test_v2_encrypted_job_parameters_requires_job_start() -> None:
+    with pytest.raises(ValidationError, match="requires a declared job.start action"):
+        build_v2_agent_registration(
+            agent_slug="hello-world",
+            display_name="Hello World",
+            a2ui_catalog_version="hello-ui.1",
+            actions=["job.sync"],
+            encrypted_job_parameters=True,
+        )
+
+
 @pytest.mark.parametrize("scheduled_start", [None, False, True])
 def test_v2_scheduled_start_registration_round_trip(
     scheduled_start: bool | None,

@@ -12,7 +12,8 @@ from collections.abc import Awaitable, Callable
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import Field, ValidationError
+from cryptography.exceptions import InvalidTag
+from pydantic import Field, SecretStr, ValidationError
 
 from supervaizer.common import log
 from supervaizer.contracts import (
@@ -28,7 +29,9 @@ from supervaizer.contracts import (
     V2WorkspaceContext,
 )
 from supervaizer.protocol.a2a.events import A2A_EFFECT_EVENT, publish_v2_event
+from supervaizer.protocol.a2a.job_parameters import decrypt_job_parameters
 from supervaizer.workspace_authorization import (
+    LOCAL_MODE_WORKSPACE_GRANT_ID,
     WorkspaceAuthorizationError,
     build_local_mode_workspace_context,
     local_mode_workspace_authorization_bypassed,
@@ -52,6 +55,11 @@ JSON_RPC_ACTION_NOT_REGISTERED = -32010
 JSON_RPC_SURFACE_NOT_REGISTERED = -32011
 JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED = -32030
 JSON_RPC_INTERNAL_ERROR = -32603
+_JOB_PARAMETER_FIELDS = frozenset({
+    "encrypted_agent_parameters",
+    "agent_parameters",
+    "_agent_parameters",
+})
 
 ActionHandler = Callable[
     [V2ActionRequest],
@@ -127,7 +135,7 @@ async def dispatch_json_rpc(
             request_id=body.get("id"),
             code=JSON_RPC_INVALID_PARAMS,
             message="Invalid JSON-RPC request",
-            data={"errors": exc.errors(include_context=False)},
+            data={"errors": exc.errors(include_context=False, include_input=False)},
         )
 
     if request.method == SUPERVAIZER_ACTION_INVOKE_METHOD:
@@ -136,6 +144,15 @@ async def dispatch_json_rpc(
             request,
             workspace_authorization_token=workspace_authorization_token,
         )
+    if any(
+        isinstance(payload, dict) and _JOB_PARAMETER_FIELDS.intersection(payload)
+        for payload in (
+            request.params,
+            request.params.get("action_request"),
+            request.params.get("surface_request"),
+        )
+    ):
+        return _invalid_encrypted_agent_parameters(request.id)
     if request.method == SUPERVAIZER_SURFACE_LOAD_METHOD:
         return await _dispatch_surface(
             server,
@@ -163,7 +180,7 @@ async def _dispatch_action(
             request_id=request.id,
             code=JSON_RPC_INVALID_PARAMS,
             message="Invalid Supervaizer v2 action request",
-            data={"errors": exc.errors(include_context=False)},
+            data={"errors": exc.errors(include_context=False, include_input=False)},
         )
 
     action_request = action_request.model_copy(update={"workspace_authorization": None})
@@ -190,6 +207,15 @@ async def _dispatch_action(
     action_request = action_request.model_copy(
         update={"workspace_authorization": verified_workspace}
     )
+    envelope = action_request.encrypted_agent_parameters
+    if envelope is not None:
+        try:
+            action_request._agent_parameters = _load_job_parameters(
+                server, action_request, verified_workspace, envelope
+            )
+        except (InvalidTag, ValueError):
+            return _invalid_encrypted_agent_parameters(request.id)
+        action_request.encrypted_agent_parameters = None
 
     handler = _get_action_handlers(server).get(
         _action_handler_key(action_request.agent_slug, action_request.action)
@@ -224,7 +250,8 @@ async def _dispatch_action(
             },
         )
     except Exception:
-        log.exception(
+        # Handler exceptions can contain values supplied to provider SDKs.
+        log.opt(exception=envelope is None).error(
             "[A2A] Supervaizer v2 action handler failed: agent_slug={} action={}",
             action_request.agent_slug,
             action_request.action,
@@ -242,6 +269,50 @@ async def _dispatch_action(
     return JsonRpcResponse(
         id=request.id,
         result=result.model_dump(mode="json", exclude_none=True),
+    )
+
+
+def _load_job_parameters(
+    server: Server,
+    request: V2ActionRequest,
+    workspace: V2VerifiedWorkspaceContext | None,
+    envelope: str,
+) -> dict[str, SecretStr]:
+    if (
+        request.action != "job.start"
+        or not request.job_id
+        or workspace is None
+        or workspace.grant_id == LOCAL_MODE_WORKSPACE_GRANT_ID
+    ):
+        raise ValueError("Encrypted job parameters require an authorized job.start")
+    agent = next(
+        (agent for agent in server.agents if agent.slug == request.agent_slug), None
+    )
+    if (
+        agent is None
+        or agent.supervaizer_v2_registration is None
+        or not agent.supervaizer_v2_registration.capabilities.encrypted_job_parameters
+        or agent.parameters_setup is None
+    ):
+        raise ValueError("The agent has not enabled encrypted job parameters")
+    return decrypt_job_parameters(
+        envelope,
+        server.private_key,
+        workspace_id=workspace.workspace_id,
+        agent_slug=request.agent_slug,
+        job_id=request.job_id,
+        declared_names=agent.parameters_setup.definitions,
+    )
+
+
+def _invalid_encrypted_agent_parameters(
+    request_id: str | int | None,
+) -> JsonRpcResponse:
+    return _json_rpc_error(
+        request_id=request_id,
+        code=JSON_RPC_INVALID_PARAMS,
+        message="Could not validate encrypted job parameters",
+        data={"code": "invalid_encrypted_agent_parameters"},
     )
 
 

@@ -10,8 +10,10 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
+import asyncio
 import base64
 import json
+import os
 import threading
 import time
 from collections.abc import Iterable
@@ -21,8 +23,9 @@ from typing import Any
 import httpx
 import jsonschema
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi.testclient import TestClient
 
 from supervaizer import (
@@ -859,6 +862,238 @@ def test_a2a_workspace_authorization_valid_token_reaches_action_handler(
     assert response.status_code == 200
     assert response.json()["result"]["status"] == "ok"
     assert captured == {"grant_id": "grant-1", "workspace_ref": "agent-workspace-1"}
+
+
+def _encrypted_parameters(
+    public_key: rsa.RSAPublicKey,
+    *,
+    workspace: str,
+    agent: str,
+    job: str,
+    payload: object,
+    key_size: int = 256,
+) -> str:
+    key = AESGCM.generate_key(bit_length=key_size)
+    nonce = os.urandom(12)
+    wrapped_key = public_key.encrypt(
+        key,
+        padding.OAEP(
+            mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None
+        ),
+    )
+    binding = json.dumps(
+        [workspace, agent, job], ensure_ascii=True, separators=(",", ":")
+    )
+    ciphertext = AESGCM(key).encrypt(
+        nonce, json.dumps(payload).encode(), binding.encode()
+    )
+    return base64.b64encode(wrapped_key + nonce + ciphertext).decode()
+
+
+def _enable_encrypted_parameters(agent: Agent) -> None:
+    agent.supervaizer_v2_registration = build_v2_agent_registration(
+        agent_slug=agent.slug,
+        display_name=agent.name,
+        a2ui_catalog_version="job-ui.1",
+        actions=["job.start"],
+        encrypted_job_parameters=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a2a_job_parameters_are_isolated_across_workers(
+    server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = server_fixture.agents[0]
+    _enable_encrypted_parameters(agent)
+    key = _enable_workspace_authorization_eddsa(server_fixture)
+    monkeypatch.setenv("parameter1", "controller-default")
+    all_started = asyncio.Event()
+    workers: dict[str, str | None] = {}
+
+    async def start(request: V2ActionRequest) -> V2ActionResult:
+        assert request.job_id is not None
+        job_id = request.job_id
+        assert request.encrypted_agent_parameters is None
+        assert "encrypted_agent_parameters" not in request.model_dump()
+        assert "agent_parameters" not in request.model_dump()
+        assert "fake-key" not in repr(request)
+        assert "parameter1" not in request.input
+        parameter = request.agent_parameters.get("parameter1")
+        workers[job_id] = None
+        if len(workers) == 3:
+            all_started.set()
+        await asyncio.wait_for(all_started.wait(), timeout=3)
+        if parameter is not None:
+            assert "fake-key" not in str(parameter)
+            workers[job_id] = await asyncio.to_thread(parameter.get_secret_value)
+        return V2ActionResult(status="ok")
+
+    register_v2_action_handler(server_fixture, "job.start", start)
+
+    async def launch(workspace: str, job: str, value: str | None) -> dict[str, Any]:
+        params = _v2_action_payload(action="job.start", agent_slug=agent.slug)
+        params.update(workspace={"id": workspace}, job_id=job)
+        if value is not None:
+            params["encrypted_agent_parameters"] = _encrypted_parameters(
+                server_fixture.public_key,
+                workspace=workspace,
+                agent=agent.slug,
+                job=job,
+                payload=[
+                    {"name": "parameter1", "value": value, "is_environment": True}
+                ],
+            )
+        token = _workspace_authorization_eddsa_token(
+            server_fixture,
+            key,
+            agent_slug=agent.slug,
+            workspace_id=workspace,
+            scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
+        )
+        response = await dispatch_json_rpc(
+            server_fixture,
+            {"method": SUPERVAIZER_ACTION_INVOKE_METHOD, "params": params},
+            workspace_authorization_token=token,
+        )
+        assert response.result is not None
+        return response.result
+
+    responses = await asyncio.gather(
+        launch("workspace-1", "job-1", "fake-key-1"),
+        launch("workspace-2", "job-2", "fake-key-2"),
+        launch("workspace-3", "job-3", None),
+    )
+
+    assert all(result["status"] == "ok" for result in responses)
+    assert "fake-key" not in repr(responses)
+    assert workers == {"job-1": "fake-key-1", "job-2": "fake-key-2", "job-3": None}
+    assert os.getenv("parameter1") == "controller-default"
+    assert agent.parameters_setup is not None
+    assert agent.parameters_setup.value("parameter1") == "value1"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "action", "job_id"),
+    [
+        ("tampered", "job.start", "job-1"),
+        ("workspace", "job.start", "job-1"),
+        ("agent", "job.start", "job-1"),
+        ("job", "job.start", "job-2"),
+        ("job", "job.start", None),
+        ("action", "workspace_binding.options", "job-1"),
+        ("action", "job.sync", "job-1"),
+        ("old_registration", "job.start", "job-1"),
+        ("no_parameter_setup", "job.start", "job-1"),
+        ("undeclared", "job.start", "job-1"),
+        ("duplicate", "job.start", "job-1"),
+        ("invalid_value", "job.start", "job-1"),
+        ("invalid_row", "job.start", "job-1"),
+        ("invalid_rows", "job.start", "job-1"),
+        ("short_aes_key", "job.start", "job-1"),
+    ],
+)
+def test_a2a_rejects_invalid_job_parameter_envelopes(
+    server_fixture: Server,
+    mocker: Any,
+    scenario: str,
+    action: str,
+    job_id: str | None,
+) -> None:
+    agent = server_fixture.agents[0]
+    if scenario != "old_registration":
+        _enable_encrypted_parameters(agent)
+    if scenario == "no_parameter_setup":
+        agent.parameters_setup = None
+    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
+    register_v2_action_handler(server_fixture, action, handler)
+    parameters = [{"name": "parameter1", "value": "fake-key-value"}]
+    payload = {
+        "undeclared": [{"name": "other-parameter", "value": "fake-key-value"}],
+        "invalid_value": [{"name": "parameter1", "value": 1024}],
+        "duplicate": parameters * 2,
+        "invalid_row": ["fake-key-value"],
+        "invalid_rows": {"parameter1": "fake-key-value"},
+    }.get(scenario, parameters)
+    envelope = _encrypted_parameters(
+        server_fixture.public_key,
+        workspace="other-workspace" if scenario == "workspace" else "workspace-1",
+        agent="other-agent" if scenario == "agent" else agent.slug,
+        job="job-1",
+        payload=payload,
+        key_size=128 if scenario == "short_aes_key" else 256,
+    )
+    if scenario == "tampered":
+        decoded = bytearray(base64.b64decode(envelope))
+        decoded[-1] ^= 1
+        envelope = base64.b64encode(decoded).decode()
+    params = _v2_action_payload(action=action, agent_slug=agent.slug)
+    params.update(job_id=job_id, encrypted_agent_parameters=envelope)
+
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_authorized_a2a_headers(
+            server_fixture,
+            agent_slug=agent.slug,
+            scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, action],
+        ),
+        json={"method": SUPERVAIZER_ACTION_INVOKE_METHOD, "params": params},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["error"] == {
+        "code": JSON_RPC_INVALID_PARAMS,
+        "message": "Could not validate encrypted job parameters",
+        "data": {"code": "invalid_encrypted_agent_parameters"},
+    }
+    assert envelope not in response.text
+    assert "fake-key-value" not in response.text
+    handler.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("method", "field", "value"),
+    [
+        (
+            SUPERVAIZER_ACTION_INVOKE_METHOD,
+            "agent_parameters",
+            {"parameter1": "fake-credential"},
+        ),
+        (
+            SUPERVAIZER_ACTION_INVOKE_METHOD,
+            "_agent_parameters",
+            {"parameter1": "fake-credential"},
+        ),
+        (
+            SUPERVAIZER_ACTION_INVOKE_METHOD,
+            "encrypted_agent_parameters",
+            ["fake-credential"],
+        ),
+        (
+            SUPERVAIZER_SURFACE_LOAD_METHOD,
+            "encrypted_agent_parameters",
+            "fake-credential",
+        ),
+        ("unknown.method", "encrypted_agent_parameters", "fake-credential"),
+    ],
+)
+def test_a2a_parameter_errors_do_not_echo_request_values(
+    server_fixture: Server, method: str, field: str, value: object
+) -> None:
+    params = _v2_action_payload(
+        action="job.start", agent_slug=server_fixture.agents[0].slug
+    )
+    params[field] = value
+
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_write_headers(server_fixture),
+        json={"method": method, "params": params},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["error"]["code"] == JSON_RPC_INVALID_PARAMS
+    assert "fake-credential" not in response.text
 
 
 def test_a2a_workspace_authorization_rejects_untrusted_signature(

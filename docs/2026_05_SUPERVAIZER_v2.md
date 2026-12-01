@@ -260,6 +260,28 @@ token, whatever `scope` it declares; the dispatcher does not consult
 
 See [2026_05_WORKSPACE_AGENT_GRANTS.md](2026_05_WORKSPACE_AGENT_GRANTS.md) for the implementation plan.
 
+## Studio parameters at job start
+
+To accept workspace-specific Agent Parameters from Studio, declare them in `Agent.parameters_setup` and set `encrypted_job_parameters=True` on `build_v2_agent_registration()`. The registration must declare `job.start`. Re-register the controller after enabling the capability.
+
+Read the values in the `job.start` handler from `request.agent_parameters`. Each value is a `SecretStr`. Pass the value directly to the library or worker that needs it.
+
+```python
+key = request.agent_parameters.get("OPENROUTER_API_KEY")
+if key is None:
+    return V2ActionResult(
+        status="error",
+        errors=[{"code": "openrouter_key_missing", "message": "Set the OpenRouter API key in Studio"}],
+    )
+start_worker(api_key=key.get_secret_value())
+```
+
+The values are scoped to the invocation and excluded from the request's standard logging representation and serialization. `is_environment=True` does not add values to the process environment for v2 actions. Keep credentials out of worker logs, job state, and action results.
+
+Studio sends only the configured values as `encrypted_agent_parameters` on the authenticated `job.start` action request. The controller verifies workspace authorization before decrypting, and the ciphertext is bound to the workspace, agent slug, and job id. A rejected envelope returns `-32602` with `error.data.code` set to `invalid_encrypted_agent_parameters`. The local-mode authorization bypass cannot receive this envelope.
+
+Set `SUPERVAIZER_PRIVATE_KEY` from a persistent secret in deployed environments so every controller replica uses the registered RSA key across restarts. After a key change, re-register before starting jobs to publish the new public key.
+
 ## Runtime Handlers
 
 Agents register action and surface handlers on the `Server`.
