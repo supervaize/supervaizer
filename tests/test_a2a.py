@@ -961,7 +961,7 @@ async def test_a2a_job_parameters_are_isolated_across_workers(
 
     responses = await asyncio.gather(
         launch("workspace-1", "job-1", "fake-key-1"),
-        launch("workspace-2", "job-2", "fake-key-2"),
+        launch("équipe-2", "job-2", "fake-key-2"),
         launch("workspace-3", "job-3", None),
     )
 
@@ -976,6 +976,7 @@ async def test_a2a_job_parameters_are_isolated_across_workers(
 @pytest.mark.parametrize(
     ("scenario", "action", "job_id"),
     [
+        ("malformed_base64", "job.start", "job-1"),
         ("tampered", "job.start", "job-1"),
         ("workspace", "job.start", "job-1"),
         ("agent", "job.start", "job-1"),
@@ -1027,6 +1028,8 @@ def test_a2a_rejects_invalid_job_parameter_envelopes(
         decoded = bytearray(base64.b64decode(envelope))
         decoded[-1] ^= 1
         envelope = base64.b64encode(decoded).decode()
+    elif scenario == "malformed_base64":
+        envelope = "!" + envelope
     params = _v2_action_payload(action=action, agent_slug=agent.slug)
     params.update(job_id=job_id, encrypted_agent_parameters=envelope)
 
