@@ -39,6 +39,14 @@ test-no-cov *args:
 test-failed:
     uv run pytest --lf --no-cov
 
+# Run mutation tests
+mutmut target="run" *args:
+    uv run mutmut run {{if target == "run" { "" } else { target }}} {{args}}
+
+# Export mutation test stats for CI/CD
+mutmut-stats:
+    uv run mutmut export-cicd-stats;cat  mutants/mutmut-cicd-stats.json
+
 # Run mypy type checking
 mypy:
     uv run python -m pre_commit run mypy --all-files

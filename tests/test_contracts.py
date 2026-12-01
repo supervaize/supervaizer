@@ -76,6 +76,66 @@ def load_v2_fixture(name: str) -> dict:
         return json.load(fixture_file)
 
 
+def test_mission_metadata_accepts_header_at_size_limit() -> None:
+    metadata = {"blob": "x" * 3061}
+    header = base64.urlsafe_b64encode(b'{"blob":"' + b"x" * 3061 + b'"}').decode()
+
+    assert len(header) == 4096
+    assert encode_mission_metadata_header(metadata) == header
+    assert decode_mission_metadata_header(header) == metadata
+
+
+def test_mission_metadata_rejects_header_above_size_limit() -> None:
+    header = base64.urlsafe_b64encode(b'{"blob":"' + b"x" * 3064 + b'"}').decode()
+
+    assert len(header) == 4100
+    with pytest.raises(ValueError, match="limit"):
+        decode_mission_metadata_header(header)
+
+
+@pytest.mark.parametrize(
+    ("header", "value"),
+    [
+        ("eyJ4Ijoi8J-SviJ9", "💾"),
+        ("eyJ4Ijoi77-_In0", "\uffff"),
+        ("eyJ4Ijoiw6kifQ", "é"),
+    ],
+)
+def test_mission_metadata_decodes_urlsafe_unpadded_unicode(
+    header: str, value: str
+) -> None:
+    assert decode_mission_metadata_header(header) == {"x": value}
+
+
+@pytest.mark.parametrize("metadata", [None, [], "text"])
+def test_mission_metadata_encode_rejects_non_object_with_header_name(
+    metadata: Any,
+) -> None:
+    with pytest.raises(ValueError, match="X-Supervaize-Mission-Metadata.*JSON object"):
+        encode_mission_metadata_header(metadata)
+
+
+def test_mission_metadata_preserves_multiple_nested_fields() -> None:
+    metadata = {
+        "region": "west",
+        "active": True,
+        "filter": {"priority": 2, "label": "urgent"},
+    }
+
+    header = encode_mission_metadata_header(metadata)
+
+    assert decode_mission_metadata_header(header) == metadata
+
+
+def test_mission_metadata_encodes_large_unicode_value_within_limit() -> None:
+    metadata = {"blob": "é" * 1500}
+
+    header = encode_mission_metadata_header(metadata)
+
+    assert len(header) == 4016
+    assert decode_mission_metadata_header(header) == metadata
+
+
 def test_controller_contract_endpoints_are_api_prefixed() -> None:
     info = controller_contract_info()
 
@@ -400,6 +460,37 @@ def test_build_v2_agent_registration_defaults_identity_and_urls() -> None:
     assert (
         explicit.a2a.agent_card_url == "/.well-known/agents/v1/hello-world_agent.json"
     )
+
+
+@pytest.mark.parametrize("enabled", [None, False, True])
+def test_v2_encrypted_job_parameters_are_opt_in(enabled: bool | None) -> None:
+    options = {} if enabled is None else {"encrypted_job_parameters": enabled}
+    registration = build_v2_agent_registration(
+        agent_slug="hello-world",
+        display_name="Hello World",
+        a2ui_catalog_version="hello-ui.1",
+        actions=["job.start"],
+        **options,
+    )
+
+    payload = registration.model_dump(mode="json")
+    capabilities = payload["capabilities"]
+    assert ("encrypted_job_parameters" in capabilities) is (enabled is True)
+    if enabled:
+        assert capabilities["encrypted_job_parameters"] is True
+    restored = SupervaizerV2AgentRegistrationContract.model_validate(payload)
+    assert restored.capabilities.encrypted_job_parameters is (enabled is True)
+
+
+def test_v2_encrypted_job_parameters_requires_job_start() -> None:
+    with pytest.raises(ValidationError, match="requires a declared job.start action"):
+        build_v2_agent_registration(
+            agent_slug="hello-world",
+            display_name="Hello World",
+            a2ui_catalog_version="hello-ui.1",
+            actions=["job.sync"],
+            encrypted_job_parameters=True,
+        )
 
 
 @pytest.mark.parametrize("scheduled_start", [None, False, True])
@@ -1421,3 +1512,22 @@ def test_v2_context_assignment_item_rejects_unknown_scope() -> None:
             scope="missions",
             title="January brief",
         )
+
+
+def test_resource_import_defaults_to_csv_with_required_columns() -> None:
+    document = V2A2UIResourceImportDocument.model_validate({
+        "id": "items-import",
+        "title": "Import items",
+        "resource": "items",
+        "columns": [{"id": "name"}],
+        "submit": {"action": "resource.items.import"},
+    })
+
+    assert document.model_dump(mode="json")["accepted_formats"] == ["csv"]
+    with pytest.raises(ValidationError, match="csv must declare columns"):
+        V2A2UIResourceImportDocument.model_validate({
+            "id": "items-import",
+            "title": "Import items",
+            "resource": "items",
+            "submit": {"action": "resource.items.import"},
+        })

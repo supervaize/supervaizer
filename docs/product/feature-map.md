@@ -117,6 +117,15 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`
 - Known caveats: Pass `agent_slug` on every handler. Local mode adds Hello World, so a multi-agent server cannot infer the slug. A bare action id defaults to `mutating=True, scope="job"`.
 
+## Receive encrypted Studio Agent Parameters on a v2 job start
+
+- Entry point: `encrypted_job_parameters=True` on `build_v2_agent_registration()` and declared `Agent.parameters_setup`.
+- Access: An authenticated `job.start` action with a Studio workspace grant. The local-mode token bypass cannot receive encrypted parameters.
+- Expected result: The handler reads configured parameters from `request.agent_parameters` as request-scoped `SecretStr` values. Parameters stay out of process environment, job state, and action input.
+- Important states: Invalid or mismatched envelopes fail before the handler runs. Keep `SUPERVAIZER_PRIVATE_KEY` stable across controller replicas and restarts.
+- Source: `src/supervaizer/protocol/a2a/job_parameters.py`, [v2 contract](../2026_05_SUPERVAIZER_v2.md#studio-parameters-at-job-start).
+- Verification: `tests/test_a2a.py`, `tests/test_local_mode_a2a.py`, `tests/test_contracts.py`.
+
 ## Allow Studio to start a job on a schedule
 
 - Purpose: Let Studio offer a schedule for an agent that accepts scheduled starts.
@@ -178,7 +187,7 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
   2. Start the server.
   3. Confirm registration on `/manage/server`.
 - Expected result: Studio receives `server.register`. `details.server_id` is the stable server identity. `details.url` is `public_url`.
-- Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer v2 A2A requires workspace authorization`. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
+- Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer v2 A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
 - Source: `src/supervaizer/account.py`, `src/supervaizer/server.py`, `src/supervaizer/studio_handshake.py`
 - Verification: `tests/test_admin_routes.py`, `tests/test_routes.py`
 - Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` when more than one process must keep the same identity.

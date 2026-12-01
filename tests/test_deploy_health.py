@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import httpx
 import pytest
@@ -51,6 +51,71 @@ def mock_async_health_client(
         return_value=client_context,
     )
     return client_class, client
+
+
+def test_multiple_health_checks_keep_credentials_and_retry_settings(
+    mocker: MockerFixture,
+) -> None:
+    client_class, client = mock_sync_health_client(
+        mocker,
+        httpx.Response(503),
+        httpx.Response(200),
+        httpx.Response(200),
+        httpx.Response(200),
+        httpx.Response(503),
+        httpx.Response(503),
+    )
+    sleep = mocker.patch("supervaizer.deploy.health.time.sleep")
+    verifier = HealthVerifier(HealthCheckConfig(max_retries=1))
+    config = HealthCheckConfig(
+        timeout=7,
+        max_retries=3,
+        base_delay=0.1,
+        max_delay=0.25,
+        backoff_multiplier=3.0,
+        success_threshold=2,
+    )
+
+    results = verifier.verify_multiple_endpoints(
+        "https://service.test/", ["/health", "/ready"], "test-key", config
+    )
+
+    assert results["/health"].status == HealthStatus.HEALTHY
+    assert results["/ready"].status == HealthStatus.UNHEALTHY
+    assert results["/ready"].error_message == "Endpoint /ready returned 503"
+    assert client_class.call_args_list == [call(timeout=7)] * 6
+    assert client.get.call_args_list == [
+        call("https://service.test" + endpoint, headers={"X-API-Key": "test-key"})
+        for endpoint in ["/health"] * 3 + ["/ready"] * 3
+    ]
+    assert sleep.call_args_list == [call(0.1), call(0.25)] * 2
+
+
+def test_health_summary_counts_unequal_results_and_averages_healthy_times() -> None:
+    results = {
+        "/health": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.2),
+        "/ready": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.6),
+        "/metrics": HealthCheckResult(status=HealthStatus.TIMEOUT, response_time=99.0),
+    }
+
+    summary = HealthVerifier().get_health_summary(results)
+
+    assert summary["overall_status"] == HealthStatus.UNHEALTHY
+    assert summary["total_endpoints"] == 3
+    assert summary["healthy_endpoints"] == 2
+    assert summary["unhealthy_endpoints"] == 1
+    assert summary["success_rate"] == pytest.approx(2 / 3)
+    assert summary["average_response_time"] == pytest.approx(0.4)
+    assert summary["details"] == results
+
+
+def test_health_summary_reports_one_healthy_endpoint_as_fully_successful() -> None:
+    summary = HealthVerifier().get_health_summary({
+        "/health": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.2)
+    })
+
+    assert summary["overall_status"] == HealthStatus.HEALTHY
+    assert summary["success_rate"] == 1.0
 
 
 class TestHealthCheckConfig:
@@ -241,3 +306,116 @@ def test_display_health_results_prints_table(mocker: MockerFixture) -> None:
     display_health_results(results)
 
     console.print.assert_called_once()
+
+
+def test_health_check_keeps_service_base_path(mocker: MockerFixture) -> None:
+    _, client = mock_sync_health_client(mocker, httpx.Response(200))
+    config = HealthCheckConfig(endpoints=["/health"])
+
+    result = HealthVerifier(config).verify_health(
+        "https://service.test/TeamX/", "api-key"
+    )
+
+    assert result.status == HealthStatus.HEALTHY
+    client.get.assert_called_once_with(
+        "https://service.test/TeamX/health", headers={"X-API-Key": "api-key"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_health_check_keeps_service_base_path(
+    mocker: MockerFixture,
+) -> None:
+    _, client = mock_async_health_client(mocker, httpx.Response(200))
+    config = HealthCheckConfig(endpoints=["/health"])
+
+    result = await HealthVerifier(config)._verify_health_async(
+        "https://service.test/TeamX/", "api-key"
+    )
+
+    assert result.status == HealthStatus.HEALTHY
+    client.get.assert_awaited_once_with(
+        "https://service.test/TeamX/health", headers={"X-API-Key": "api-key"}
+    )
+
+
+def test_health_check_does_not_sleep_after_last_attempt(mocker: MockerFixture) -> None:
+    sleep = mocker.patch("supervaizer.deploy.health.time.sleep")
+    _, client = mock_sync_health_client(
+        mocker, httpx.Response(503), httpx.Response(503)
+    )
+    config = HealthCheckConfig(max_retries=2, base_delay=2)
+
+    result = HealthVerifier(config).verify_health("https://service.test")
+
+    assert result.status == HealthStatus.UNHEALTHY
+    assert client.get.call_count == 2
+    sleep.assert_called_once_with(2)
+
+
+@pytest.mark.asyncio
+async def test_async_health_check_does_not_sleep_after_last_attempt(
+    mocker: MockerFixture,
+) -> None:
+    sleep = mocker.patch("supervaizer.deploy.health.asyncio.sleep")
+    _, client = mock_async_health_client(
+        mocker, httpx.Response(503), httpx.Response(503)
+    )
+    config = HealthCheckConfig(max_retries=2, base_delay=2)
+
+    result = await HealthVerifier(config)._verify_health_async(
+        "https://service.test", None
+    )
+
+    assert result.status == HealthStatus.UNHEALTHY
+    assert client.get.await_count == 2
+    sleep.assert_awaited_once_with(2)
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(HealthStatus.HEALTHY, True), (HealthStatus.UNHEALTHY, False)],
+)
+def test_simple_health_check_forwards_configuration_and_returns_status(
+    mocker: MockerFixture, status: HealthStatus, expected: bool
+) -> None:
+    verifier_class = mocker.patch(
+        "supervaizer.deploy.health.HealthVerifier", autospec=True
+    )
+    verifier = verifier_class.return_value
+    verifier.verify_health.return_value = HealthCheckResult(
+        status=status, response_time=0
+    )
+
+    result = verify_service_health(
+        "https://service.test", "api-key", timeout=3, max_retries=2
+    )
+
+    config = verifier_class.call_args.args[0]
+    assert config.timeout == 3
+    assert config.max_retries == 2
+    verifier.verify_health.assert_called_once_with("https://service.test", "api-key")
+    assert result is expected
+
+
+def test_health_verifier_preserves_explicit_configuration() -> None:
+    config = HealthCheckConfig(timeout=3, max_retries=2)
+
+    assert HealthVerifier(config).config is config
+
+
+def test_public_async_health_wrapper_uses_override_and_key(
+    mocker: MockerFixture,
+) -> None:
+    client_class, client = mock_async_health_client(mocker, httpx.Response(200))
+    config = HealthCheckConfig(timeout=7, endpoints=["/ready"])
+
+    result = HealthVerifier().verify_health_async(
+        "https://service.test", "api-key", config
+    )
+
+    assert result.status == HealthStatus.HEALTHY
+    client_class.assert_called_once_with(timeout=7)
+    client.get.assert_awaited_once_with(
+        "https://service.test/ready", headers={"X-API-Key": "api-key"}
+    )
