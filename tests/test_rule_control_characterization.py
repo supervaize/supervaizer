@@ -87,6 +87,90 @@ def _checkpoint(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "checkpoints", [None, {}, {"other:after": {"effect_completed": True}}]
+)
+async def test_recovery_rejects_missing_occurrence_without_advancing(
+    isolated_rule_case_state: None,
+    account_fixture: Account,
+    mocker: MockerFixture,
+    checkpoints: dict[str, Any] | None,
+) -> None:
+    del isolated_rule_case_state
+    case = _case(account_fixture, "missing-recovery-case")
+    if checkpoints is not None:
+        case.metadata["_rule_checkpoints"] = checkpoints
+    advance = mocker.AsyncMock()
+
+    with pytest.raises(RuleCheckpointRecoveryRequired):
+        await _recovery_with_timeout(
+            case=case, occurrence_id="missing", result="result", advance=advance
+        )
+
+    advance.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("started", "completed", "expected_advances"),
+    [(False, False, 1), (True, True, 0)],
+)
+async def test_recovery_advances_only_when_not_already_completed(
+    isolated_rule_case_state: None,
+    account_fixture: Account,
+    mocker: MockerFixture,
+    started: bool,
+    completed: bool,
+    expected_advances: int,
+) -> None:
+    del isolated_rule_case_state
+    case = _case(account_fixture, "completed-recovery-case")
+    case.metadata["_rule_checkpoints"] = {
+        "occurrence:after": {
+            "effect_completed": True,
+            "status": "allow",
+            "advancement_started": started,
+            "advancement_completed": completed,
+        }
+    }
+    advance = mocker.AsyncMock()
+
+    assert (
+        await _recovery_with_timeout(
+            case=case, occurrence_id="occurrence", result="result", advance=advance
+        )
+        == "result"
+    )
+    assert advance.await_count == expected_advances
+    if expected_advances:
+        advance.assert_awaited_once_with("result")
+
+
+@pytest.mark.asyncio
+async def test_recovery_rejects_ambiguous_advancement_without_replaying(
+    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+) -> None:
+    del isolated_rule_case_state
+    case = _case(account_fixture, "ambiguous-recovery-case")
+    case.metadata["_rule_checkpoints"] = {
+        "occurrence:after": {
+            "effect_completed": True,
+            "status": "allow",
+            "advancement_started": True,
+            "advancement_completed": False,
+        }
+    }
+    advance = mocker.AsyncMock()
+
+    with pytest.raises(RuleCheckpointRecoveryRequired):
+        await _recovery_with_timeout(
+            case=case, occurrence_id="occurrence", result="result", advance=advance
+        )
+
+    advance.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_guarded_step_waits_for_before_resume_then_records_after_and_advance(
     isolated_rule_case_state: None,
     account_fixture: Account,

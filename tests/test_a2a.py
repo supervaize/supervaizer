@@ -821,6 +821,36 @@ def test_a2a_bootstrap_ignores_client_supplied_workspace_authorization(
     assert handler.call_args.args[0].workspace_authorization is None
 
 
+@pytest.mark.parametrize(
+    "token",
+    ["A.e30.eA", "e30.A.eA", "e30.e30.A", "bm90LWpzb24.e30.eA"],
+)
+def test_a2a_rejects_malformed_token_parts_before_action(
+    server_fixture: Server, mocker: Any, token: str
+) -> None:
+    agent = server_fixture.agents[0]
+    _enable_workspace_authorization_eddsa(server_fixture)
+    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
+    register_v2_action_handler(server_fixture, "job.start", handler)
+
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_workspace_headers(server_fixture, token),
+        json={
+            "jsonrpc": "2.0",
+            "id": "rpc-malformed-token",
+            "method": SUPERVAIZER_ACTION_INVOKE_METHOD,
+            "params": _v2_action_payload(action="job.start", agent_slug=agent.slug),
+        },
+    )
+
+    assert response.status_code == 200
+    error = response.json()["error"]
+    assert error["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
+    assert error["data"]["code"] == "workspace_authorization_malformed"
+    handler.assert_not_called()
+
+
 def test_a2a_workspace_authorization_valid_token_reaches_action_handler(
     server_fixture: Server,
 ) -> None:
