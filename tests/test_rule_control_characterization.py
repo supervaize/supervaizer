@@ -8,6 +8,7 @@
 
 import asyncio
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 import pytest
@@ -84,6 +85,80 @@ def _checkpoint(
         snapshot_hash="snapshot-1",
         input_hash="provider-hash",
     )
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_retry_accepts_previously_persisted_context_hash(
+    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+) -> None:
+    del isolated_rule_case_state
+    case = _case(account_fixture, "persisted-context-case")
+    case.metadata["_rule_checkpoints"] = {
+        "retry:before": {
+            "context_hash": "19955e696df703c28419cb6acc2c0a011a3dd3540fd08a472a8a13fa65a60d5b",
+            "snapshot_hash": "snapshot-1",
+            "step_id": "send-message",
+            "status": "checking",
+        }
+    }
+    gate = _gate(account_fixture)
+    mocker.patch.object(
+        gate,
+        "checkpoint",
+        new=mocker.AsyncMock(
+            side_effect=[
+                _checkpoint("allow", "before-retry"),
+                _checkpoint("allow", "after-retry"),
+            ]
+        ),
+    )
+    effect = mocker.AsyncMock(return_value="sent")
+
+    result = await _guarded_step_with_timeout(
+        gate=gate,
+        case=case,
+        step_id="send-message",
+        occurrence_id="retry",
+        before_context={"recipient": "alice", "message": "hello"},
+        effect=effect,
+        after_context=lambda value: {"sent": value},
+    )
+
+    assert result == "sent"
+    effect.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_accepts_datetime_in_context(
+    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+) -> None:
+    del isolated_rule_case_state
+    case = _case(account_fixture, "datetime-context-case")
+    gate = _gate(account_fixture)
+    mocker.patch.object(
+        gate,
+        "checkpoint",
+        new=mocker.AsyncMock(
+            side_effect=[
+                _checkpoint("allow", "before-datetime"),
+                _checkpoint("allow", "after-datetime"),
+            ]
+        ),
+    )
+    effect = mocker.AsyncMock(return_value="sent")
+
+    result = await _guarded_step_with_timeout(
+        gate=gate,
+        case=case,
+        step_id="send-message",
+        occurrence_id="datetime",
+        before_context={"scheduled_at": datetime(2026, 1, 2, tzinfo=UTC)},
+        effect=effect,
+        after_context=lambda value: {"sent": value},
+    )
+
+    assert result == "sent"
+    effect.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
