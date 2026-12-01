@@ -164,6 +164,110 @@ def test_account_sync_helpers_use_send_event_sync(
     assert all(body["source"] == {"job": JOB_ID} for body in sent)
 
 
+@pytest.mark.asyncio
+async def test_async_job_update_sends_all_changes_to_studio(
+    account_fixture: Account, mocker: MockerFixture
+) -> None:
+    post = mocker.patch(
+        "supervaizer.account_service._httpx_client.post", new=mocker.AsyncMock()
+    )
+    post.return_value.text = "{}"
+    post.return_value.raise_for_status = mocker.Mock()
+
+    await account_fixture.push_job_update(
+        JOB_ID,
+        job={"status": "in_progress"},
+        cases=[V2CaseSnapshot(id="case-1", status="completed")],
+        removed_cases=[{"id": "case-0", "reason": "duplicate"}],
+        reason="phase complete",
+    )
+
+    post.assert_awaited_once()
+    payload = post.await_args.kwargs["json"]
+    assert payload["source"] == {"job": JOB_ID}
+    assert payload["workspace"] == account_fixture.workspace_id
+    assert payload["event_type"] == "supervaizer.v2.job.updated"
+    assert payload["details"] == {
+        "job": {"status": "in_progress"},
+        "cases": [{"id": "case-1", "status": "completed"}],
+        "removed_cases": [{"id": "case-0", "reason": "duplicate"}],
+        "reason": "phase complete",
+    }
+
+
+def test_sync_job_update_sends_all_changes_to_studio(
+    account_fixture: Account, mocker: MockerFixture
+) -> None:
+    post = mocker.patch("supervaizer.account_service._sync_httpx_client.post")
+    post.return_value.text = "{}"
+
+    account_fixture.push_job_update_sync(
+        JOB_ID,
+        job={"status": "in_progress"},
+        cases=[{"id": "case-1", "status": "completed"}],
+        removed_cases=[{"id": "case-0", "reason": "duplicate"}],
+        reason="phase complete",
+    )
+
+    post.assert_called_once()
+    payload = post.call_args.kwargs["json"]
+    assert payload["source"] == {"job": JOB_ID}
+    assert payload["workspace"] == account_fixture.workspace_id
+    assert payload["event_type"] == "supervaizer.v2.job.updated"
+    assert payload["details"] == {
+        "job": {"status": "in_progress"},
+        "cases": [{"id": "case-1", "status": "completed"}],
+        "removed_cases": [{"id": "case-0", "reason": "duplicate"}],
+        "reason": "phase complete",
+    }
+
+
+@pytest.mark.asyncio
+async def test_async_job_refresh_sends_input_and_reason_to_studio(
+    account_fixture: Account, mocker: MockerFixture
+) -> None:
+    post = mocker.patch(
+        "supervaizer.account_service._httpx_client.post", new=mocker.AsyncMock()
+    )
+    post.return_value.text = "{}"
+    post.return_value.raise_for_status = mocker.Mock()
+
+    await account_fixture.request_job_refresh(
+        JOB_ID, input={"cursor": "page-2"}, reason="external change"
+    )
+
+    post.assert_awaited_once()
+    payload = post.await_args.kwargs["json"]
+    assert payload["source"] == {"job": JOB_ID}
+    assert payload["workspace"] == account_fixture.workspace_id
+    assert payload["event_type"] == "supervaizer.v2.job.refresh_requested"
+    assert payload["details"] == {
+        "input": {"cursor": "page-2"},
+        "reason": "external change",
+    }
+
+
+def test_sync_job_refresh_sends_input_and_reason_to_studio(
+    account_fixture: Account, mocker: MockerFixture
+) -> None:
+    post = mocker.patch("supervaizer.account_service._sync_httpx_client.post")
+    post.return_value.text = "{}"
+
+    account_fixture.request_job_refresh_sync(
+        JOB_ID, input={"cursor": "page-2"}, reason="external change"
+    )
+
+    post.assert_called_once()
+    payload = post.call_args.kwargs["json"]
+    assert payload["source"] == {"job": JOB_ID}
+    assert payload["workspace"] == account_fixture.workspace_id
+    assert payload["event_type"] == "supervaizer.v2.job.refresh_requested"
+    assert payload["details"] == {
+        "input": {"cursor": "page-2"},
+        "reason": "external change",
+    }
+
+
 def test_job_update_serializes_case_timestamps_for_studio(
     account_fixture: Account,
 ) -> None:
