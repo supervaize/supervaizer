@@ -107,6 +107,14 @@ def test_mission_metadata_decodes_urlsafe_unpadded_unicode(
     assert decode_mission_metadata_header(header) == {"x": value}
 
 
+@pytest.mark.parametrize("metadata", [None, [], "text"])
+def test_mission_metadata_encode_rejects_non_object_with_header_name(
+    metadata: Any,
+) -> None:
+    with pytest.raises(ValueError, match="X-Supervaize-Mission-Metadata.*JSON object"):
+        encode_mission_metadata_header(metadata)
+
+
 def test_mission_metadata_preserves_multiple_nested_fields() -> None:
     metadata = {
         "region": "west",
