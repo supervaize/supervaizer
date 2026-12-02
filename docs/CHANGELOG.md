@@ -8,11 +8,24 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **Graph and metric catalog** — Dashboard widgets accept optional `description`, `kind` (`chart`, `table`, `metric`) and `default_visible`, so Studio can list the graphs an agent sends and let the mission manager show or hide each one per job. Unset fields are not sent; existing registrations are unchanged. See `docs/2026_05_SUPERVAIZER_v2.md`.
+- **Agent-defined Studio views** (PR #202) — Optional typed `presentation` on registration: labels, collection view and layout choices, Basic A2UI surface ids, and optional case and step tags with explicit omit and clear. Registrations without `presentation` serialize as before. Studio owns authorization and guardrail decisions for A2UI actions and tag visibility. See `docs/2026_05_SUPERVAIZER_v2.md`.
+- **Graph and metric catalog** (PR #203) — Dashboard widgets accept optional `description`, `kind` (`chart`, `table`, `metric`) and `default_visible`, so Studio can list the graphs an agent sends and let the mission manager show or hide each one per job. Unset fields are not sent; existing registrations are unchanged. See `docs/2026_05_SUPERVAIZER_v2.md`.
 
 ### Changed
 
-- **Dashboard ids** — A registration fails when two dashboards share an id, or when two widgets share a surface, a `kind`, and an id. An omitted `kind` counts as `chart`. The same id on another surface, or with another `kind`, is a different choice. Studio keys visibility on that composite.
+- **Dashboard catalog keys** (PR #203, #204) — A registration fails when two dashboards share an id, or when two widgets share a surface, a `kind`, and an id. An omitted `kind` counts as `chart`. The same id on another surface, or with another `kind`, is a different choice. Studio keys visibility on that composite.
+- **Parallel tests** — pytest runs on one worker per CPU (`pytest-xdist`, `-n auto`). `TEST_WORKERS` overrides `just test` (`0` stays in one process). Mutation runs stay on one worker.
+
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 1925  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 50s   |
 
 ## [1.13.0] - 2026-12-01
 

@@ -67,6 +67,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-mock>=3.16.0",
     "pytest-sugar>=1.1.1",
+    "pytest-xdist>=3.8.0",
     "pytest>=9.1.1",
     "respx>=0.23.1",
     "ruff>=0.16.10",
@@ -74,7 +75,6 @@ dev = [
     "types-deprecated>=1.3.1",
     "types-PyYAML>=6.0.0",
     "types-python-slugify>=8.0.2.20240310",
-
 ]
 
 [tool.pytest.ini_options]
@@ -83,7 +83,9 @@ markers = [
     "db: calls to the database",
     "current: test under development",
 ]
-#addopts = "--cov=supervaizer --cov-report=term --cov-report=html"
+# Coverage stays opt-in (`just test-cov`). `-n auto` is one worker per CPU.
+# `just test` can override it with TEST_WORKERS (0 runs in-process).
+addopts = "-n auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["src"]
@@ -198,7 +200,7 @@ forkserver_warmup = "collect"
 # The singleton decorator replaces classes before mutmut can register their methods.
 do_not_mutate = ["src/supervaizer/storage.py", "src/supervaizer/job.py", "src/supervaizer/case.py"]
 also_copy = ["tools", "skills", "docs", "README.md"]
-pytest_add_cli_args = ["-p", "no:sugar", "-p", "tools.mutmut_pytest"]
+pytest_add_cli_args = ["-p", "no:sugar", "-p", "tools.mutmut_pytest", "-n0"]
 # Mutmut wraps __init__, so these tests cannot access its original globals.
 pytest_add_cli_args_test_selection = [
     "--deselect=tests/test_server.py::test_server_lifespan_cancels_scheduled_step_task",
