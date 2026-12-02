@@ -577,7 +577,7 @@ The entry points to an item of the runtime `Dashboard` document:
 - The widget `id` equals the id of the runtime item. `kind` selects the namespace: `chart` → `widgets[].id`, `table` → `datasets[].id`, `metric` → `datasets[].metrics[].id`.
 
 ```python
-dashboards=[
+dashboards = [
     {
         "id": "job_overview",
         "label": "Job Overview",
