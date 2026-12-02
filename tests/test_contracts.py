@@ -1167,6 +1167,84 @@ def test_v2_dashboard_accepts_same_widget_id_for_two_kinds() -> None:
     assert [widget.kind for widget in dashboard.widgets] == ["chart", "table"]
 
 
+def test_v2_registration_accepts_two_charts_with_different_ids() -> None:
+    registration = build_v2_agent_registration(
+        agent_slug="catalog-agent",
+        display_name="Catalog Agent",
+        a2ui_catalog_version="catalog-agent.1",
+        dashboards=[
+            {
+                "id": "overview",
+                "label": "Overview",
+                "widgets": [
+                    {"id": "rows", "title": "Rows"},
+                    {"id": "sessions", "title": "Sessions", "kind": "chart"},
+                ],
+            }
+        ],
+    )
+
+    assert [widget.id for widget in registration.dashboards[0].widgets] == [
+        "rows",
+        "sessions",
+    ]
+
+
+def test_v2_registration_rejects_duplicate_catalog_key_on_one_surface() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="Duplicate catalog id 'mission.analytics:chart:rows'",
+    ):
+        build_v2_agent_registration(
+            agent_slug="catalog-agent",
+            display_name="Catalog Agent",
+            a2ui_catalog_version="catalog-agent.1",
+            dashboards=[
+                {
+                    "id": "overview",
+                    "label": "Overview",
+                    "widgets": [{"id": "rows", "title": "Rows"}],
+                },
+                {
+                    "id": "detail",
+                    "label": "Detail",
+                    "widgets": [{"id": "rows", "title": "Rows", "kind": "chart"}],
+                },
+            ],
+        )
+
+
+def test_v2_registration_accepts_same_id_for_two_kinds_on_one_surface() -> None:
+    registration = build_v2_agent_registration(
+        agent_slug="catalog-agent",
+        display_name="Catalog Agent",
+        a2ui_catalog_version="catalog-agent.1",
+        dashboards=[
+            {
+                "id": "charts",
+                "label": "Charts",
+                "surface": "job.analytics",
+                "widgets": [
+                    {"id": "sessions", "title": "Sessions chart", "kind": "chart"}
+                ],
+            },
+            {
+                "id": "tables",
+                "label": "Tables",
+                "surface": "job.analytics",
+                "widgets": [
+                    {"id": "sessions", "title": "Sessions table", "kind": "table"}
+                ],
+            },
+        ],
+    )
+
+    assert [dashboard.id for dashboard in registration.dashboards] == [
+        "charts",
+        "tables",
+    ]
+
+
 def test_v2_dashboards_accept_same_widget_id_in_two_dashboards() -> None:
     registration = build_v2_agent_registration(
         agent_slug="catalog-agent",

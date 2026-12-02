@@ -1522,6 +1522,24 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
         return self
 
     @model_validator(mode="after")
+    def validate_unique_catalog_keys(self) -> SupervaizerV2AgentRegistrationContract:
+        """Studio keys a show/hide choice on surface, kind, and widget id.
+
+        An omitted kind is chart, the same default Studio applies. The same
+        id on another surface, or the same id with another kind, is a
+        different choice.
+        """
+        _require_unique_ids(
+            (
+                f"{dashboard.surface}:{widget.kind or 'chart'}:{widget.id}"
+                for dashboard in self.dashboards
+                for widget in dashboard.widgets
+            ),
+            "catalog",
+        )
+        return self
+
+    @model_validator(mode="after")
     def validate_setup_plan_help_actions(
         self,
     ) -> SupervaizerV2AgentRegistrationContract:

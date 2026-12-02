@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- **Dashboard ids** — A registration now fails when two dashboards share an id or two widgets of one dashboard share a `kind` and an id. Studio keys the choice on the dashboard surface, the `kind` and the widget id.
+- **Dashboard ids** — A registration fails when two dashboards share an id, or when two widgets share a surface, a `kind`, and an id. An omitted `kind` counts as `chart`. The same id on another surface, or with another `kind`, is a different choice. Studio keys visibility on that composite.
 
 ## [1.13.0] - 2026-12-01
 

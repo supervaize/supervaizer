@@ -663,7 +663,7 @@ dashboards = [
 ]
 ```
 
-Ids are stable keys. Keep an id when you change a title or a spec. Studio keys the choice on the dashboard surface, the `kind`, and the id, and filters the runtime `Dashboard` with it. A runtime item with no catalog entry stays visible. In one dashboard, two widgets of the same `kind` cannot share an id, and a dashboard id must be unique in the registration; a duplicate fails at registration build.
+Ids are stable keys. Keep an id when you change a title or a spec. Studio keys the choice on the dashboard surface, the `kind`, and the id, and filters the runtime `Dashboard` with it. A runtime item with no catalog entry stays visible. Two widgets that share a surface, a `kind`, and an id are the same choice, including when they sit on different dashboards, and a duplicate fails at registration build. An omitted `kind` counts as `chart`. The same id on another surface, or the same id with another `kind`, is a different choice. A dashboard id must be unique in the registration.
 
 ## Surfaces
 
