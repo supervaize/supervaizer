@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-02
+
 What's new, with examples: `docs/release_notes_v1_14_0.md`.
 
 ### Added
