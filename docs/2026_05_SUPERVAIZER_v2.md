@@ -157,7 +157,7 @@ A Basic collection surface can return an A2UI `Table`. Each row identifies a cas
 }
 ```
 
-Declare each action in the agent registration with its scope and mutation flag. Studio resolves agent case IDs to visible Studio cases. Studio checks the workspace grant and the caller's permissions. For changes, Studio also enforces job admission and supplies applicable guardrails. A contact name opens the Studio case independently of other row actions.
+Register each generic row action with job scope and its mutation flag. List its ID in `presentation.basic.row_actions`. For this example, use `["interview.inspect"]`. Studio reserves these IDs for actions offered on a specific visible row. Use a distinct ID for a separate campaign-wide operation. Studio resolves agent case IDs to visible Studio cases. Studio checks the workspace grant and the caller's permissions. For changes, Studio also enforces job admission and supplies applicable guardrails. A contact name opens the Studio case independently of other row actions.
 
 Surface and artifact handlers must honor the `input.case_scope` supplied by Studio. When `limited` is true, use only `visible_case_ids`. Apply this restriction to counts, file names, and file contents. Bind each artifact to its stored job and case before returning its contents.
 

@@ -488,6 +488,32 @@ def test_build_v2_agent_registration_defaults_identity_and_urls() -> None:
     )
 
 
+@pytest.mark.parametrize("scope", ["job", "workspace"])
+def test_basic_row_actions_require_registered_job_scope(scope: str) -> None:
+    def register():
+        return build_v2_agent_registration(
+            agent_slug="aidan",
+            display_name="Aidan",
+            a2ui_catalog_version="1",
+            actions=[{"id": "interview.inspect", "scope": scope, "mutating": False}],
+            surfaces=["contacts"],
+            presentation={
+                "basic": {
+                    "case_collection_surface": "contacts",
+                    "row_actions": ["interview.inspect"],
+                }
+            },
+        )
+
+    if scope == "workspace":
+        with pytest.raises(ValidationError, match="row_actions"):
+            register()
+    else:
+        assert register().model_dump(mode="json")["presentation"]["basic"][
+            "row_actions"
+        ] == ["interview.inspect"]
+
+
 def test_v2_registration_agent_presentation_round_trips() -> None:
     registration = build_v2_agent_registration(
         agent_slug="aidan",

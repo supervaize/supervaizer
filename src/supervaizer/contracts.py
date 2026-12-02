@@ -831,6 +831,7 @@ class V2BasicPresentation(ContractModel):
     job_surface: str | None = Field(default=None, exclude_if=_is_none)
     case_collection_surface: str | None = Field(default=None, exclude_if=_is_none)
     case_surface: str | None = Field(default=None, exclude_if=_is_none)
+    row_actions: list[str] = Field(default_factory=list, exclude_if=_is_empty)
 
     @field_validator("job_surface", "case_collection_surface", "case_surface")
     @classmethod
@@ -1511,6 +1512,13 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
         basic = self.presentation.basic if self.presentation is not None else None
         if basic is None:
             return
+        job_actions = {
+            action.id for action in self.capabilities.actions if action.scope == "job"
+        }
+        if set(basic.row_actions) - job_actions:
+            raise ValueError(
+                "presentation.basic.row_actions must reference declared job-scoped actions"
+            )
         declared = set(self.capabilities.surfaces)
         for surface in (
             basic.job_surface,
