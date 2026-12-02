@@ -22,22 +22,24 @@ precommit:
 precommit-autoupdate:
     uv run python -m pre_commit autoupdate
 
-# Run tests with coverage
+# Run tests with coverage.
+# TEST_WORKERS overrides the pytest-xdist count (0 = in-process).
 test-cov *args:
-    pytest --cov=supervaizer --cov-report=term --cov-report=html {{args}}
+    pytest --cov=supervaizer --cov-report=term --cov-report=html -n "${TEST_WORKERS:-auto}" {{args}}
 
 
-# Run tests without coverage
+# Run tests without coverage.
+# TEST_WORKERS overrides the pytest-xdist count (0 = in-process).
 test *args:
-    uv run pytest --no-cov {{args}}
+    uv run pytest --no-cov -n "${TEST_WORKERS:-auto}" {{args}}
 
 # Run tests without coverage
 test-no-cov *args:
-    uv run pytest --no-cov {{args}}
+    uv run pytest --no-cov -n "${TEST_WORKERS:-auto}" {{args}}
 
 # Run only previously failed tests
 test-failed:
-    uv run pytest --lf --no-cov
+    uv run pytest --lf --no-cov -n "${TEST_WORKERS:-auto}"
 
 # Run mutation tests
 mutmut target="run" *args:

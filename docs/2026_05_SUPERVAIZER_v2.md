@@ -103,6 +103,64 @@ The v2 registration is exposed in the A2A Agent Card under `supervaizer.v2`.
 
 This does not replace the existing Studio server registration process. Server identity, public key exchange, and encrypted payload handling still belong to the normal Studio registration path. The v2 extension tells Studio how to operate the already-registered controller.
 
+### Agent presentation
+
+Pass `presentation=` to describe the terms and views Studio offers for the agent. The block is optional, so registrations without it keep the standard Studio vocabulary and display controls.
+
+```python
+presentation = {
+    "labels": {
+        "mission": {"singular": "Project", "plural": "Projects"},
+        "job": {"singular": "Campaign", "plural": "Campaigns"},
+        "case": {"singular": "Contact", "plural": "Contacts"},
+        "step": {"singular": "Step", "plural": "Steps"},
+    },
+    "collection": {
+        "views": ["list", "board"],
+        "default_view": "list",
+        "layouts": ["horizontal", "vertical"],
+        "default_layout": "vertical",
+    },
+    "basic": {
+        "job_surface": "job.basic",
+        "case_collection_surface": "case.collection.basic",
+        "case_surface": "case.basic",
+    },
+}
+```
+
+`views` accepts `board`, `list`, and `calendar`. `layouts` accepts `horizontal`, `vertical`, `deliverables`, and `dialog`. A default must be listed in its matching available values. Basic surface ids must be declared in `surfaces=`. Studio still checks a user's permissions and applicable guardrails before it runs any action from an A2UI surface.
+
+#### Contact links and row actions
+
+A Basic collection surface can return an A2UI `Table`. Each row identifies a case using its **agent case ID**, the same ID sent in the case snapshot. Use a `case_link` column for navigation. Put each optional row action in an `action` column. Omit the action cell when the action is unavailable for that row.
+
+```json
+{
+  "type": "Table",
+  "columns": [
+    {"id": "contact", "type": "case_link", "label": "Contact"},
+    {"id": "inspect", "type": "action", "label": "Interview"}
+  ],
+  "rows": [
+    {
+      "case_id": "enrollment-42",
+      "contact": {"label": "Sam Reed"},
+      "inspect": {
+        "label": "Check interview",
+        "action": "interview.inspect",
+        "input": {},
+        "target": {"case_id": "enrollment-42"}
+      }
+    }
+  ]
+}
+```
+
+Register each generic row action with job scope and its mutation flag. List its ID in `presentation.basic.row_actions`. For this example, use `["interview.inspect"]`. Studio reserves these IDs for actions offered on a specific visible row. Use a distinct ID for a separate campaign-wide operation. Studio resolves agent case IDs to visible Studio cases. Studio checks the workspace grant and the caller's permissions. For changes, Studio also enforces job admission and supplies applicable guardrails. A contact name opens the Studio case independently of other row actions.
+
+Surface and artifact handlers must honor the `input.case_scope` supplied by Studio. When `limited` is true, use only `visible_case_ids`. Apply this restriction to counts, file names, and file contents. Bind each artifact to its stored job and case before returning its contents.
+
 ### Introduction
 
 An agent may pass `introduction=` to `Agent` (a `V2AgentIntroduction` or a dict). Studio renders the roster entry and the chat opening from this block alone. Without it the agent shows with `name` and `description` only, as before.
@@ -559,6 +617,54 @@ registration = build_v2_agent_registration(
 )
 ```
 
+### Graph and metric catalog
+
+The widgets of the declared dashboards are the catalog of graphs and metrics the agent can send. Studio lists them in the mission details. The mission manager shows or hides each one. Studio owns that choice; the SDK only declares what is available.
+
+A catalog entry is a widget with `id`, `title`, and three optional fields:
+
+- `kind`: `chart`, `table`, or `metric`. When omitted, Studio reads the entry as a `chart`.
+- `description`: one or two sentences for the mission manager.
+- `default_visible`: the visibility before the mission manager makes a choice. When omitted, the widget is visible.
+
+A field that is not set is not sent, so registrations that do not use the catalog fields are unchanged. `data`, `layout`, and `visualization` stay optional; a catalog entry does not need them.
+
+The entry points to an item of the runtime `Dashboard` document:
+
+- `dashboards[].surface` names the surface whose `Dashboard` carries the item (`mission.analytics` or `job.analytics`). To list an item on two surfaces, declare it in two dashboards.
+- The widget `id` equals the id of the runtime item. `kind` selects the namespace: `chart` → `widgets[].id`, `table` → `datasets[].id`, `metric` → `datasets[].metrics[].id`.
+
+```python
+dashboards = [
+    {
+        "id": "job_overview",
+        "label": "Job Overview",
+        "surface": "job.analytics",
+        "widgets": [
+            {
+                "id": "sessions_by_day",
+                "title": "Sessions by day",
+                "kind": "chart",
+                "description": "Completed sessions per day.",
+            },
+            {
+                "id": "sessions",
+                "title": "Sessions",
+                "kind": "table",
+            },
+            {
+                "id": "completion_rate",
+                "title": "Completion rate",
+                "kind": "metric",
+                "default_visible": False,
+            },
+        ],
+    }
+]
+```
+
+Ids are stable keys. Keep an id when you change a title or a spec. Studio keys the choice on the dashboard surface, the `kind`, and the id, and filters the runtime `Dashboard` with it. A runtime item with no catalog entry stays visible. Two widgets that share a surface, a `kind`, and an id are the same choice, including when they sit on different dashboards, and a duplicate fails at registration build. An omitted `kind` counts as `chart`. The same id on another surface, or the same id with another `kind`, is a different choice. A dashboard id must be unique in the registration.
+
 ## Surfaces
 
 Surfaces are named UI entry points. A surface handler returns an A2UI document.
@@ -802,6 +908,8 @@ await account.push_job_update(
 - `cases`: case snapshots to create or update. A `V2CaseSnapshot` is sent with the fields you set. Omit `steps` to keep the steps Studio has; `steps=[]` means the case has no step.
 - `removed_cases`: `{"id": ..., "reason": ...}` for each case to remove.
 - `reason`: a short text for the Studio event log.
+
+Case and step snapshots also accept optional `tags`. Omit `tags` to preserve the current tags. Send a list to replace the tags assigned by this agent. Send `tags=[]` to remove its assignments. Studio preserves unrelated tags assigned by a participant. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
 
 Rules for a live job page:
 

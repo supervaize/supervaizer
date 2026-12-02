@@ -1,6 +1,6 @@
 # Product feature map
 
-> **Updated:** 2026-11-09
+> **Updated:** 2026-12-02
 
 Compact index of what a person is trying to do with Supervaizer. Each entry names the workflow, where it starts, who can use it, what should happen, and where the code and pytest evidence live.
 
@@ -155,6 +155,28 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Source: `src/supervaizer/protocol/a2a/controller.py`
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`
 - Known caveats: A2UI version and `a2ui_catalog_version` are pinned on the registration. Incompatible versions should fail in Studio, not be best-effort rendered.
+
+## Describe an agent's Studio presentation
+
+- Purpose: Let an agent name its work and select the Basic surfaces and case collection views Studio may show.
+- Entry point: `presentation=` on `build_v2_agent_registration()`.
+- Access: Agent developers declare the block. Studio checks participant permissions and guardrails when it renders or runs actions.
+- Preconditions: Every `presentation.basic` surface is present in `surfaces=`. A selected default is listed in the matching available views or layouts.
+- Expected result: The registration includes labels, collection controls and Basic surface ids. Existing agents omit the block and retain Studio defaults.
+- Important states: Case and step `tags` omit on a snapshot leaves stored tags unchanged. An empty list clears them. Studio owns any tag-based visibility decision.
+- Source: `src/supervaizer/contracts.py`, [v2 contract](../2026_05_SUPERVAIZER_v2.md#agent-presentation).
+- Verification: `tests/test_contracts.py::test_v2_registration_agent_presentation_round_trips`, `tests/test_contracts.py::test_v2_snapshot_tags_omit_or_clear_explicitly`.
+
+## Declare a graph and metric catalog
+
+- Purpose: Name the graphs, tables, and metrics an agent can send, so Studio can list them and store a show or hide choice.
+- Entry point: `dashboards=` on `build_v2_agent_registration()`.
+- Access: Agent developers declare the widgets. Studio stores the choice and filters the runtime Dashboard. Supervaizer does not render that choice.
+- Preconditions: Dashboard ids are unique in the registration. On one surface, a `kind` and a widget id are unique together. An omitted `kind` counts as `chart`.
+- Expected result: A widget may carry `description`, `kind` (`chart`, `table`, `metric`), and `default_visible`. Unset fields are omitted from the payload. Studio reads an absent `kind` as `chart` and an absent `default_visible` as visible.
+- Important states: A duplicate dashboard id, or a duplicate surface + kind + widget id, fails when the registration is built. The same widget id on another surface is a different choice. The same id with another `kind` on one surface is a different choice.
+- Source: `src/supervaizer/contracts.py`, [v2 contract](../2026_05_SUPERVAIZER_v2.md#graph-and-metric-catalog).
+- Verification: `tests/test_contracts.py::test_v2_dashboard_widget_omits_unset_catalog_fields`, `tests/test_contracts.py::test_v2_dashboard_rejects_duplicate_widget_ids`, `tests/test_contracts.py::test_v2_registration_rejects_duplicate_catalog_key_on_one_surface`.
 
 ## Watch v2 effects
 

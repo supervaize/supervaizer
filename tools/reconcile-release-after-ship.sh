@@ -6,7 +6,8 @@
 # 3. Merge `origin/main` into a `chore/sync-main-<tag>` branch cut from `origin/develop`,
 #    push it, and open a PR to `develop`. `develop` requires PRs, so the script never
 #    pushes it. Merge that PR with a merge commit, not a squash.
-# 4. Overwrite GitHub Release notes using the matching changelog section.
+# 4. Overwrite GitHub Release notes using the matching changelog section. When
+#    `docs/release_notes_v<X>_<Y>_<Z>.md` exists for the version, it goes first.
 #
 # This script is intentionally side-effecting (git merge + branch push + PR + GitHub
 # release edit), but it will refuse to run with a dirty working tree.
@@ -144,6 +145,12 @@ for j in range(start + 1, len(lines)):
         break
 
 block = "\\n".join(lines[start:end]).strip()
+
+# Optional release notes for this version (docs/release_notes_v1_14_0.md) go first.
+release_notes = Path(f"docs/release_notes_v{version.replace('.', '_')}.md")
+if release_notes.exists():
+    block = release_notes.read_text(encoding="utf-8").strip() + "\\n\\n" + block
+
 print(block)
 PY
 )"

@@ -325,7 +325,7 @@ The admin interface and agent workbench are mounted at `/manage` (`admin_interfa
 Run tests and checks:
 
 ```bash
-just test        # pytest, no coverage
+just test        # pytest, parallel, no coverage
 just precommit   # ruff check, ruff format, mypy, hooks
 ```
 
