@@ -773,6 +773,86 @@ class V2AgentCapabilities(ContractModel):
         return self
 
 
+class V2PresentationLabel(ContractModel):
+    """Agent-defined singular and plural labels for one Studio entity."""
+
+    singular: str = Field(max_length=V2_SHORT_TEXT_MAX_LENGTH)
+    plural: str = Field(max_length=V2_SHORT_TEXT_MAX_LENGTH)
+
+    @field_validator("singular", "plural", mode="before")
+    @classmethod
+    def strip_label(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("presentation labels must not be blank")
+        return value
+
+
+class V2AgentPresentationLabels(ContractModel):
+    """Optional labels for the four protocol entities shown in Studio."""
+
+    mission: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+    job: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+    case: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+    step: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+
+
+class V2CollectionPresentation(ContractModel):
+    """Views and layouts that Studio may offer for a job's case collection."""
+
+    views: list[Literal["board", "list", "calendar"]] = Field(default_factory=list)
+    default_view: Literal["board", "list", "calendar"] | None = Field(
+        default=None, exclude_if=_is_none
+    )
+    layouts: list[Literal["horizontal", "vertical", "deliverables", "dialog"]] = Field(
+        default_factory=list
+    )
+    default_layout: (
+        Literal["horizontal", "vertical", "deliverables", "dialog"] | None
+    ) = Field(default=None, exclude_if=_is_none)
+
+    @model_validator(mode="after")
+    def validate_defaults_are_available(self) -> V2CollectionPresentation:
+        if self.default_view is not None and self.default_view not in self.views:
+            raise ValueError(
+                "presentation.collection.default_view must be listed in views"
+            )
+        if self.default_layout is not None and self.default_layout not in self.layouts:
+            raise ValueError(
+                "presentation.collection.default_layout must be listed in layouts"
+            )
+        return self
+
+
+class V2BasicPresentation(ContractModel):
+    """A2UI surfaces that replace the matching Basic Studio views."""
+
+    job_surface: str | None = Field(default=None, exclude_if=_is_none)
+    case_collection_surface: str | None = Field(default=None, exclude_if=_is_none)
+    case_surface: str | None = Field(default=None, exclude_if=_is_none)
+    row_actions: list[str] = Field(default_factory=list, exclude_if=_is_empty)
+
+    @field_validator("job_surface", "case_collection_surface", "case_surface")
+    @classmethod
+    def require_named_surface(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("presentation surface ids must not be blank")
+        return value
+
+
+class V2AgentPresentation(ContractModel):
+    """How Studio presents an agent's work to Basic and Full users."""
+
+    labels: V2AgentPresentationLabels | None = Field(default=None, exclude_if=_is_none)
+    collection: V2CollectionPresentation | None = Field(
+        default=None, exclude_if=_is_none
+    )
+    basic: V2BasicPresentation | None = Field(default=None, exclude_if=_is_none)
+
+
 def _described_surface_definitions(
     surfaces: list[str],
     definitions: list[V2SurfaceDefinition],
@@ -1397,6 +1477,7 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
     versions: V2ProtocolVersions
     a2a: V2A2AController
     capabilities: V2AgentCapabilities = Field(default_factory=V2AgentCapabilities)
+    presentation: V2AgentPresentation | None = Field(default=None, exclude_if=_is_none)
     job_policy: V2JobPolicy = Field(default_factory=V2JobPolicy)
     resources: list[V2ResourceDefinition] = Field(default_factory=list)
     datasets: list[V2DatasetDefinition] = Field(default_factory=list)
@@ -1412,6 +1493,7 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
         Checked on the assembled registration, where derived and declared
         actions are already merged, not on the step model alone.
         """
+        self._validate_presentation_surfaces()
         setup = self.job_policy.setup
         if setup is None or not isinstance(setup.plan, V2SetupPlan):
             return self
@@ -1425,6 +1507,28 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
                         "capabilities.actions with kind='help'"
                     )
         return self
+
+    def _validate_presentation_surfaces(self) -> None:
+        basic = self.presentation.basic if self.presentation is not None else None
+        if basic is None:
+            return
+        job_actions = {
+            action.id for action in self.capabilities.actions if action.scope == "job"
+        }
+        if set(basic.row_actions) - job_actions:
+            raise ValueError(
+                "presentation.basic.row_actions must reference declared job-scoped actions"
+            )
+        declared = set(self.capabilities.surfaces)
+        for surface in (
+            basic.job_surface,
+            basic.case_collection_surface,
+            basic.case_surface,
+        ):
+            if surface is not None and surface not in declared:
+                raise ValueError(
+                    f"presentation.basic references undeclared surface {surface!r}"
+                )
 
 
 def build_v2_agent_registration(
@@ -1447,6 +1551,7 @@ def build_v2_agent_registration(
     rule_checkpoints: V2RuleCheckpointCapability | dict[str, Any] | None = None,
     scheduled_start: bool = False,
     encrypted_job_parameters: bool = False,
+    presentation: V2AgentPresentation | dict[str, Any] | None = None,
     job_policy: V2JobPolicy | dict[str, Any] | None = None,
     a2ui_version: str = SUPERVAIZER_V2_A2UI_VERSION,
     a2a_version: str = SUPERVAIZER_V2_A2A_VERSION,
@@ -1472,6 +1577,7 @@ def build_v2_agent_registration(
     workspace_binding_definition = _workspace_binding(workspace_binding)
     agent_method_definitions = _agent_methods(agent_methods)
     job_policy_definition = _job_policy(job_policy)
+    presentation_definition = _contract_or_none(presentation, V2AgentPresentation)
     declared_surface_ids, surface_definitions = _split_surface_declarations(surfaces)
 
     capability_surfaces = _unique_strings([
@@ -1526,6 +1632,7 @@ def build_v2_agent_registration(
             scheduled_start=scheduled_start,
             encrypted_job_parameters=encrypted_job_parameters,
         ),
+        presentation=presentation_definition,
         job_policy=job_policy_definition,
         resources=resource_definitions,
         datasets=dataset_definitions,
@@ -2020,6 +2127,12 @@ class V2StepSnapshot(ContractModel):
     is_final: bool | None = Field(default=None, exclude_if=_is_none)
     awaiting: V2AwaitingState | None = None
     outputs: list[V2ArtifactRef] = Field(default_factory=list)
+    tags: list[str] | None = Field(default=None, exclude_if=_is_none)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str] | None) -> list[str] | None:
+        return _validated_tags(value)
 
 
 class V2CaseSnapshot(ContractModel):
@@ -2033,6 +2146,23 @@ class V2CaseSnapshot(ContractModel):
     finished_at: datetime | None = Field(default=None, exclude_if=_is_none)
     metadata: dict[str, Any] = Field(default_factory=dict)
     steps: list[V2StepSnapshot] = Field(default_factory=list)
+    tags: list[str] | None = Field(default=None, exclude_if=_is_none)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str] | None) -> list[str] | None:
+        return _validated_tags(value)
+
+
+def _validated_tags(value: list[str] | None) -> list[str] | None:
+    if value is None:
+        return None
+    normalized = [tag.strip() for tag in value]
+    if any(not tag for tag in normalized):
+        raise ValueError("tags must not contain blank values")
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("tags must not contain duplicates")
+    return normalized
 
 
 class V2JobSource(ContractModel):

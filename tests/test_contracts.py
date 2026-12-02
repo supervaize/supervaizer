@@ -260,6 +260,32 @@ def test_v2_snapshot_optional_fields_stay_off_the_wire_when_unset() -> None:
     assert full["steps"][0]["is_final"] is True
 
 
+def test_v2_snapshot_tags_omit_or_clear_explicitly() -> None:
+    unset = V2CaseSnapshot(
+        id="c", steps=[V2StepSnapshot(id="s", activity="operation", status="completed")]
+    ).model_dump(mode="json")
+    cleared = V2CaseSnapshot(
+        id="c",
+        tags=[],
+        steps=[
+            V2StepSnapshot(id="s", activity="operation", status="completed", tags=[])
+        ],
+    ).model_dump(mode="json")
+    tagged = V2CaseSnapshot(id="c", tags=[" review "]).model_dump(mode="json")
+
+    assert "tags" not in unset
+    assert "tags" not in unset["steps"][0]
+    assert cleared["tags"] == []
+    assert cleared["steps"][0]["tags"] == []
+    assert tagged["tags"] == ["review"]
+
+
+@pytest.mark.parametrize("tags", [[""], ["review", "review"]])
+def test_v2_snapshot_tags_reject_blank_or_duplicate_values(tags: list[str]) -> None:
+    with pytest.raises(ValidationError, match="tags must not"):
+        V2CaseSnapshot(id="c", tags=tags)
+
+
 def test_v2_action_result_validates_job_state() -> None:
     with pytest.raises(ValidationError):
         V2ActionResult.model_validate({
@@ -460,6 +486,98 @@ def test_build_v2_agent_registration_defaults_identity_and_urls() -> None:
     assert (
         explicit.a2a.agent_card_url == "/.well-known/agents/v1/hello-world_agent.json"
     )
+
+
+@pytest.mark.parametrize("scope", ["job", "workspace"])
+def test_basic_row_actions_require_registered_job_scope(scope: str) -> None:
+    def register():
+        return build_v2_agent_registration(
+            agent_slug="aidan",
+            display_name="Aidan",
+            a2ui_catalog_version="1",
+            actions=[{"id": "interview.inspect", "scope": scope, "mutating": False}],
+            surfaces=["contacts"],
+            presentation={
+                "basic": {
+                    "case_collection_surface": "contacts",
+                    "row_actions": ["interview.inspect"],
+                }
+            },
+        )
+
+    if scope == "workspace":
+        with pytest.raises(ValidationError, match="row_actions"):
+            register()
+    else:
+        assert register().model_dump(mode="json")["presentation"]["basic"][
+            "row_actions"
+        ] == ["interview.inspect"]
+
+
+def test_v2_registration_agent_presentation_round_trips() -> None:
+    registration = build_v2_agent_registration(
+        agent_slug="aidan",
+        display_name="Aidan",
+        a2ui_catalog_version="aidan.1",
+        surfaces=["job.basic", "case.collection.basic", "case.basic"],
+        presentation={
+            "labels": {
+                "mission": {"singular": "Project", "plural": "Projects"},
+                "job": {"singular": "Campaign", "plural": "Campaigns"},
+                "case": {"singular": "Contact", "plural": "Contacts"},
+            },
+            "collection": {
+                "views": ["list", "board"],
+                "default_view": "list",
+                "layouts": ["vertical", "dialog"],
+                "default_layout": "vertical",
+            },
+            "basic": {
+                "job_surface": "job.basic",
+                "case_collection_surface": "case.collection.basic",
+                "case_surface": "case.basic",
+            },
+        },
+    )
+
+    payload = registration.model_dump(mode="json")
+    assert payload["presentation"]["labels"]["case"] == {
+        "singular": "Contact",
+        "plural": "Contacts",
+    }
+    assert payload["presentation"]["collection"]["default_view"] == "list"
+    assert (
+        SupervaizerV2AgentRegistrationContract.model_validate(payload).model_dump(
+            mode="json"
+        )
+        == payload
+    )
+
+
+def test_v2_registration_presentation_rejects_unavailable_values_and_surfaces() -> None:
+    with pytest.raises(ValidationError, match="default_view must be listed"):
+        build_v2_agent_registration(
+            agent_slug="aidan",
+            display_name="Aidan",
+            a2ui_catalog_version="aidan.1",
+            presentation={"collection": {"views": ["list"], "default_view": "board"}},
+        )
+
+    with pytest.raises(ValidationError, match="references undeclared surface"):
+        build_v2_agent_registration(
+            agent_slug="aidan",
+            display_name="Aidan",
+            a2ui_catalog_version="aidan.1",
+            presentation={"basic": {"job_surface": "job.basic"}},
+        )
+
+    with pytest.raises(ValidationError, match="presentation labels must not be blank"):
+        build_v2_agent_registration(
+            agent_slug="aidan",
+            display_name="Aidan",
+            a2ui_catalog_version="aidan.1",
+            presentation={"labels": {"case": {"singular": " ", "plural": "Cases"}}},
+        )
 
 
 @pytest.mark.parametrize("enabled", [None, False, True])

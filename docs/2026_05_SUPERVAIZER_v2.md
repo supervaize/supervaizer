@@ -103,6 +103,64 @@ The v2 registration is exposed in the A2A Agent Card under `supervaizer.v2`.
 
 This does not replace the existing Studio server registration process. Server identity, public key exchange, and encrypted payload handling still belong to the normal Studio registration path. The v2 extension tells Studio how to operate the already-registered controller.
 
+### Agent presentation
+
+Pass `presentation=` to describe the terms and views Studio offers for the agent. The block is optional, so registrations without it keep the standard Studio vocabulary and display controls.
+
+```python
+presentation = {
+    "labels": {
+        "mission": {"singular": "Project", "plural": "Projects"},
+        "job": {"singular": "Campaign", "plural": "Campaigns"},
+        "case": {"singular": "Contact", "plural": "Contacts"},
+        "step": {"singular": "Step", "plural": "Steps"},
+    },
+    "collection": {
+        "views": ["list", "board"],
+        "default_view": "list",
+        "layouts": ["horizontal", "vertical"],
+        "default_layout": "vertical",
+    },
+    "basic": {
+        "job_surface": "job.basic",
+        "case_collection_surface": "case.collection.basic",
+        "case_surface": "case.basic",
+    },
+}
+```
+
+`views` accepts `board`, `list`, and `calendar`. `layouts` accepts `horizontal`, `vertical`, `deliverables`, and `dialog`. A default must be listed in its matching available values. Basic surface ids must be declared in `surfaces=`. Studio still checks a user's permissions and applicable guardrails before it runs any action from an A2UI surface.
+
+#### Contact links and row actions
+
+A Basic collection surface can return an A2UI `Table`. Each row identifies a case using its **agent case ID**, the same ID sent in the case snapshot. Use a `case_link` column for navigation. Put each optional row action in an `action` column. Omit the action cell when the action is unavailable for that row.
+
+```json
+{
+  "type": "Table",
+  "columns": [
+    {"id": "contact", "type": "case_link", "label": "Contact"},
+    {"id": "inspect", "type": "action", "label": "Interview"}
+  ],
+  "rows": [
+    {
+      "case_id": "enrollment-42",
+      "contact": {"label": "Sam Reed"},
+      "inspect": {
+        "label": "Check interview",
+        "action": "interview.inspect",
+        "input": {},
+        "target": {"case_id": "enrollment-42"}
+      }
+    }
+  ]
+}
+```
+
+Register each generic row action with job scope and its mutation flag. List its ID in `presentation.basic.row_actions`. For this example, use `["interview.inspect"]`. Studio reserves these IDs for actions offered on a specific visible row. Use a distinct ID for a separate campaign-wide operation. Studio resolves agent case IDs to visible Studio cases. Studio checks the workspace grant and the caller's permissions. For changes, Studio also enforces job admission and supplies applicable guardrails. A contact name opens the Studio case independently of other row actions.
+
+Surface and artifact handlers must honor the `input.case_scope` supplied by Studio. When `limited` is true, use only `visible_case_ids`. Apply this restriction to counts, file names, and file contents. Bind each artifact to its stored job and case before returning its contents.
+
 ### Introduction
 
 An agent may pass `introduction=` to `Agent` (a `V2AgentIntroduction` or a dict). Studio renders the roster entry and the chat opening from this block alone. Without it the agent shows with `name` and `description` only, as before.
@@ -802,6 +860,8 @@ await account.push_job_update(
 - `cases`: case snapshots to create or update. A `V2CaseSnapshot` is sent with the fields you set. Omit `steps` to keep the steps Studio has; `steps=[]` means the case has no step.
 - `removed_cases`: `{"id": ..., "reason": ...}` for each case to remove.
 - `reason`: a short text for the Studio event log.
+
+Case and step snapshots also accept optional `tags`. Omit `tags` to preserve the current tags. Send a list to replace the tags assigned by this agent. Send `tags=[]` to remove its assignments. Studio preserves unrelated tags assigned by a participant. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
 
 Rules for a live job page:
 
