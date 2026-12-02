@@ -131,6 +131,36 @@ presentation = {
 
 `views` accepts `board`, `list`, and `calendar`. `layouts` accepts `horizontal`, `vertical`, `deliverables`, and `dialog`. A default must be listed in its matching available values. Basic surface ids must be declared in `surfaces=`. Studio still checks a user's permissions and applicable guardrails before it runs any action from an A2UI surface.
 
+#### Contact links and row actions
+
+A Basic collection surface can return an A2UI `Table`. Each row identifies a case using its **agent case ID**, the same ID sent in the case snapshot. Use a `case_link` column for navigation. Put each optional row action in an `action` column. Omit the action cell when the action is unavailable for that row.
+
+```json
+{
+  "type": "Table",
+  "columns": [
+    {"id": "contact", "type": "case_link", "label": "Contact"},
+    {"id": "inspect", "type": "action", "label": "Interview"}
+  ],
+  "rows": [
+    {
+      "case_id": "enrollment-42",
+      "contact": {"label": "Sam Reed"},
+      "inspect": {
+        "label": "Check interview",
+        "action": "interview.inspect",
+        "input": {},
+        "target": {"case_id": "enrollment-42"}
+      }
+    }
+  ]
+}
+```
+
+Declare each action in the agent registration with its scope and mutation flag. Studio resolves agent case IDs to visible Studio cases. Studio checks the workspace grant and the caller's permissions. For changes, Studio also enforces job admission and supplies applicable guardrails. A contact name opens the Studio case independently of other row actions.
+
+Surface and artifact handlers must honor the `input.case_scope` supplied by Studio. When `limited` is true, use only `visible_case_ids`. Apply this restriction to counts, file names, and file contents. Bind each artifact to its stored job and case before returning its contents.
+
 ### Introduction
 
 An agent may pass `introduction=` to `Agent` (a `V2AgentIntroduction` or a dict). Studio renders the roster entry and the chat opening from this block alone. Without it the agent shows with `name` and `description` only, as before.
