@@ -559,6 +559,49 @@ registration = build_v2_agent_registration(
 )
 ```
 
+### Graph and metric catalog
+
+The widgets of the declared dashboards are the catalog of graphs and metrics the agent can send. Studio lists them in the mission details. The mission manager shows or hides each one per job. Studio owns that choice and keys it on (`dashboard.id`, `widget.id`); the SDK only declares what is available.
+
+Three optional widget fields describe a catalog entry:
+
+- `description`: one or two sentences for the mission manager.
+- `kind`: `table`, `chart`, `insight`, or `metric`. When omitted, Studio derives it from `visualization.type` (`table` → `table`, `metric` → `metric`, `vega-lite` and `custom` → `chart`). An `insight` is a text finding; declare it with `visualization.type = "custom"`.
+- `default_visible`: the visibility before the mission manager makes a choice. When omitted, the widget is visible.
+
+A field that is not set is not sent, so registrations that do not use the catalog fields are unchanged.
+
+```python
+dashboards=[
+    {
+        "id": "job_overview",
+        "label": "Job Overview",
+        "surface": "job.analytics",
+        "widgets": [
+            {
+                "id": "progress_chart",
+                "title": "Progress",
+                "description": "Completed cases per day.",
+                "kind": "chart",
+                "data": {"mode": "ref", "datasetId": "progress_metrics"},
+                "visualization": {"type": "vega-lite", "spec": {"mark": "bar"}},
+            },
+            {
+                "id": "key_findings",
+                "title": "Key findings",
+                "description": "A written summary of the results.",
+                "kind": "insight",
+                "default_visible": False,
+                "data": {"mode": "action", "action": "insights.summarize"},
+                "visualization": {"type": "custom"},
+            },
+        ],
+    }
+]
+```
+
+Widget ids are stable keys. Keep an id when you change a title or a spec. A widget id must be unique in its dashboard, and a dashboard id must be unique in the registration; a duplicate fails at registration build. The analytics surface keeps the same widget ids in its `Dashboard` document so Studio can apply the per-job choice.
+
 ## Surfaces
 
 Surfaces are named UI entry points. A surface handler returns an A2UI document.
