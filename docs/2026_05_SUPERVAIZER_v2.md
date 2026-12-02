@@ -108,7 +108,7 @@ This does not replace the existing Studio server registration process. Server id
 Pass `presentation=` to describe the terms and views Studio offers for the agent. The block is optional, so registrations without it keep the standard Studio vocabulary and display controls.
 
 ```python
-presentation={
+presentation = {
     "labels": {
         "mission": {"singular": "Project", "plural": "Projects"},
         "job": {"singular": "Campaign", "plural": "Campaigns"},
