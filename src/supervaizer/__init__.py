@@ -149,6 +149,17 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "V2A2UISubmitDefinition": ("supervaizer.contracts", "V2A2UISubmitDefinition"),
     "V2ActionDefinition": ("supervaizer.contracts", "V2ActionDefinition"),
     "V2AgentCapabilities": ("supervaizer.contracts", "V2AgentCapabilities"),
+    "V2AgentPresentation": ("supervaizer.contracts", "V2AgentPresentation"),
+    "V2AgentPresentationLabels": (
+        "supervaizer.contracts",
+        "V2AgentPresentationLabels",
+    ),
+    "V2BasicPresentation": ("supervaizer.contracts", "V2BasicPresentation"),
+    "V2CollectionPresentation": (
+        "supervaizer.contracts",
+        "V2CollectionPresentation",
+    ),
+    "V2PresentationLabel": ("supervaizer.contracts", "V2PresentationLabel"),
     "V2RuleCheckpointCapability": (
         "supervaizer.contracts",
         "V2RuleCheckpointCapability",

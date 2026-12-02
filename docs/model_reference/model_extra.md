@@ -1,6 +1,6 @@
 # Model Reference extra
 
-**Version:** 1.9.0
+**Version:** 1.13.0
 
 ### `contracts.BillableConsumption`
 
@@ -57,6 +57,48 @@ Inherits from TelemetryModel which defines the core telemetry attributes:
     - category: The TelemetryCategory enum for the functional area (system, application, etc)
     - severity: The TelemetrySeverity enum indicating importance (debug, info, warning, etc)
     - details: A dictionary containing telemetry-specific details
+
+_No additional fields beyond parent class._
+
+### `contracts.V2CaseSnapshot`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `lane` | `str` | 'work' |  |
+| `title` | `str` | `None` |  |
+| `status` | `str` | `None` |  |
+| `external_id` | `str` | `None` |  |
+| `started_at` | `datetime` | `None` |  |
+| `finished_at` | `datetime` | `None` |  |
+| `metadata` | `dict[str, Any]` | — |  |
+| `steps` | `list[contracts.V2StepSnapshot]` | — |  |
+| `tags` | `list[str]` | `None` |  |
+
+### `event.V2JobRefreshRequestedEvent`
+
+**Inherits from:** [`event.Event`](#eventevent)
+
+Ask Studio to call ``job.sync`` on the agent for one job.
+
+Tests in tests/test_v2_job_events.py
+
+_No additional fields beyond parent class._
+
+### `event.V2JobUpdatedEvent`
+
+**Inherits from:** [`event.Event`](#eventevent)
+
+Push a Supervaizer v2 job, case and step patch to Studio.
+
+Studio applies only the keys that are present. A case is sent with the
+fields the agent set: a case without ``steps`` keeps its steps in Studio.
+
+Tests in tests/test_v2_job_events.py
 
 _No additional fields beyond parent class._
 
@@ -295,6 +337,7 @@ _No additional fields beyond parent class._
 | `versions` | `V2ProtocolVersions` | **required** |  |
 | `a2a` | `V2A2AController` | **required** |  |
 | `capabilities` | `V2AgentCapabilities` | — |  |
+| `presentation` | `V2AgentPresentation` | `None` |  |
 | `job_policy` | `V2JobPolicy` | — |  |
 | `resources` | `list[contracts.V2ResourceDefinition]` | — |  |
 | `datasets` | `list[contracts.V2DatasetDefinition]` | — |  |
@@ -348,6 +391,7 @@ something the caller controls.
 | `step_id` | `str` | `None` |  |
 | `mission` | `V2MissionContext` | `None` |  |
 | `workspace_authorization` | `V2VerifiedWorkspaceContext` | `None` |  |
+| `encrypted_agent_parameters` | `str` | `None` |  |
 
 ### `contracts.V2AgentFullDescription`
 
@@ -927,6 +971,7 @@ A2UI-shaped resource import surface consumed by Studio.
 | `artifact_types` | `list[contracts.V2ArtifactTypeDefinition]` | — |  |
 | `rule_checkpoints` | `ForwardRef('V2RuleCheckpointCapability | None')` | `None` |  |
 | `scheduled_start` | `bool` | False |  |
+| `encrypted_job_parameters` | `bool` | False |  |
 
 ### `contracts.V2AgentIdentity`
 
@@ -939,6 +984,35 @@ A2UI-shaped resource import surface consumed by Studio.
 | `id` | `str` | **required** |  |
 | `slug` | `str` | **required** |  |
 | `display_name` | `str` | **required** |  |
+
+### `contracts.V2AgentPresentation`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+How Studio presents an agent's work to Basic and Full users.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `labels` | `V2AgentPresentationLabels` | `None` |  |
+| `collection` | `V2CollectionPresentation` | `None` |  |
+| `basic` | `V2BasicPresentation` | `None` |  |
+
+### `contracts.V2AgentPresentationLabels`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Optional labels for the four protocol entities shown in Studio.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `mission` | `V2PresentationLabel` | `None` |  |
+| `job` | `V2PresentationLabel` | `None` |  |
+| `case` | `V2PresentationLabel` | `None` |  |
+| `step` | `V2PresentationLabel` | `None` |  |
 
 ### `contracts.V2ArtifactRef`
 
@@ -1003,6 +1077,21 @@ A2UI-shaped resource import surface consumed by Studio.
 | `fields` | `list[contracts.V2AwaitingFieldDefinition]` | — |  |
 | `reopenable` | `bool` | False | Whether an already-answered step may be reopened and resubmitted with edited values. |
 
+### `contracts.V2BasicPresentation`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+A2UI surfaces that replace the matching Basic Studio views.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `job_surface` | `str` | `None` |  |
+| `case_collection_surface` | `str` | `None` |  |
+| `case_surface` | `str` | `None` |  |
+| `row_actions` | `list[str]` | — |  |
+
 ### `contracts.V2CaseLaneDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -1015,23 +1104,20 @@ A2UI-shaped resource import surface consumed by Studio.
 | `label` | `str` | **required** |  |
 | `default` | `bool` | False |  |
 
-### `contracts.V2CaseSnapshot`
+### `contracts.V2CollectionPresentation`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Views and layouts that Studio may offer for a job's case collection.
 
 #### Model Fields
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `id` | `str` | **required** |  |
-| `lane` | `str` | 'work' |  |
-| `title` | `str` | `None` |  |
-| `status` | `str` | `None` |  |
-| `external_id` | `str` | `None` |  |
-| `started_at` | `datetime` | `None` |  |
-| `finished_at` | `datetime` | `None` |  |
-| `metadata` | `dict[str, Any]` | — |  |
-| `steps` | `list[contracts.V2StepSnapshot]` | — |  |
+| `views` | `list[Literal['board', 'list', 'calendar']]` | — |  |
+| `default_view` | `typing.Literal['board', 'list', 'calendar']` | `None` |  |
+| `layouts` | `list[Literal['horizontal', 'vertical', 'deliverables', 'dialog']]` | — |  |
+| `default_layout` | `typing.Literal['horizontal', 'vertical', 'deliverables', 'dialog']` | `None` |  |
 
 ### `contracts.V2ContextAssignment`
 
@@ -1106,12 +1192,23 @@ A cost range or an explicit unknown, never a single number.
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
+One graph or metric an agent can send to Studio.
+
+Studio lists the widgets of a registration as a catalog and keeps the
+show/hide choice. ``id`` equals the id of the runtime Dashboard item and
+``kind`` selects its namespace (chart: widgets, table: datasets, metric:
+dataset metrics). The three optional catalog fields are omitted from the
+payload when unset; Studio reads an absent ``kind`` as ``chart``.
+
 #### Model Fields
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `id` | `str` | **required** |  |
 | `title` | `str` | **required** |  |
+| `description` | `str` | `None` |  |
+| `kind` | `typing.Literal['chart', 'table', 'metric']` | `None` |  |
+| `default_visible` | `bool` | `None` |  |
 | `data` | `V2DashboardWidgetDataRef` | `None` |  |
 | `layout` | `dict[str, Any]` | — |  |
 | `visualization` | `V2DashboardWidgetVisualization` | — |  |
@@ -1360,6 +1457,19 @@ Agent override that mounts an A2UI surface on a full resource view.
 | `view` | `str` | **required** | Generated resource view replaced by the mount (e.g. import, edit). |
 | `surface` | `str` | **required** | Registered A2UI surface id served for this resource view. |
 
+### `contracts.V2PresentationLabel`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Agent-defined singular and plural labels for one Studio entity.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `singular` | `str` | **required** |  |
+| `plural` | `str` | **required** |  |
+
 ### `contracts.V2ProtocolVersions`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -1543,6 +1653,7 @@ Typed setup plan; serializes to `confirmation_required` and `steps[]`.
 | `is_final` | `bool` | `None` |  |
 | `awaiting` | `V2AwaitingState` | `None` |  |
 | `outputs` | `list[contracts.V2ArtifactRef]` | — |  |
+| `tags` | `list[str]` | `None` |  |
 
 ### `contracts.V2Suggestion`
 
@@ -2000,7 +2111,7 @@ Standard error response model
 | `error` | `str` | **required** |  |
 | `error_type` | `<enum 'ErrorType'>` | **required** |  |
 | `detail` | `str` | `None` |  |
-| `timestamp` | `datetime` | datetime.datetime(2026, 10, 30, 9, 9, 43, 241638) |  |
+| `timestamp` | `datetime` | datetime.datetime(2026, 12, 2, 19, 8, 3, 761096) |  |
 | `status_code` | `int` | **required** |  |
 
 ### `routes.RegistrationRefreshRequest`
@@ -2068,4 +2179,4 @@ A base class for creating Pydantic models.
 | `jti` | `str` | `None` |  |
 
 
-*Uploaded on 2026-10-30 09:09:43*
+*Uploaded on 2026-12-02 19:08:03*

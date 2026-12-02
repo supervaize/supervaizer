@@ -4,7 +4,7 @@
 - Command: `just ship <patch|minor|major>`. It runs `just precommit`, creates `release/<part>-<timestamp>` from `origin/main`, merges `origin/develop` with `--no-ff`, pushes, and opens the PR to `main`. CI bumps the version after the merge, not the ship PR.
 - Merge rule: merge commit. The subject must carry the bump token, or CI publishes without a bump:
   `gh pr merge <N> --merge --subject "[MINOR] chore: merge develop to main (#<N>)"`
-- Release notes: `docs/CHANGELOG.md` `Unreleased`. `bump-my-version` in CI rotates it to `## [X.Y.Z] - <UTC date>`. `just ship-reconcile` copies that section into the GitHub release.
+- Release notes: `docs/CHANGELOG.md` `Unreleased`. `bump-my-version` in CI rotates it to `## [X.Y.Z] - <UTC date>`. `just ship-reconcile` copies that section into the GitHub release. An optional `docs/release_notes_vX_Y_Z.md` ("What's new" text for that version) goes first in the GitHub release; it must be on `develop` before the ship.
 - Deploys to: PyPI through `.github/workflows/publish-pypi.yml`, on every push to `main`. The `publish` job waits for the GitHub Environment `pypi` (reviewer `alain-sv`, environment id `8053067545`).
 - Live check:
   - `https://pypi.org/pypi/supervaizer/X.Y.Z/json` lists the wheel and the sdist.
