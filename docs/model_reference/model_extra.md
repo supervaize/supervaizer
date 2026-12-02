@@ -1192,12 +1192,23 @@ A cost range or an explicit unknown, never a single number.
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
+One graph or metric an agent can send to Studio.
+
+Studio lists the widgets of a registration as a catalog and keeps the
+show/hide choice. ``id`` equals the id of the runtime Dashboard item and
+``kind`` selects its namespace (chart: widgets, table: datasets, metric:
+dataset metrics). The three optional catalog fields are omitted from the
+payload when unset; Studio reads an absent ``kind`` as ``chart``.
+
 #### Model Fields
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `id` | `str` | **required** |  |
 | `title` | `str` | **required** |  |
+| `description` | `str` | `None` |  |
+| `kind` | `typing.Literal['chart', 'table', 'metric']` | `None` |  |
+| `default_visible` | `bool` | `None` |  |
 | `data` | `V2DashboardWidgetDataRef` | `None` |  |
 | `layout` | `dict[str, Any]` | — |  |
 | `visualization` | `V2DashboardWidgetVisualization` | — |  |
