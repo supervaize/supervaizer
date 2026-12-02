@@ -999,42 +999,54 @@ def test_v2_dashboard_widget_serializes_catalog_fields() -> None:
         id="summary",
         title="Summary",
         description="Main findings of the job.",
-        kind="insight",
+        kind="metric",
         default_visible=False,
-        visualization={"type": "custom"},
     )
 
     dumped = widget.model_dump(mode="json")
 
     assert (dumped["description"], dumped["kind"], dumped["default_visible"]) == (
         "Main findings of the job.",
-        "insight",
+        "metric",
         False,
     )
 
 
-@pytest.mark.parametrize("kind", ["table", "chart", "insight", "metric"])
+@pytest.mark.parametrize("kind", ["chart", "table", "metric"])
 def test_v2_dashboard_widget_accepts_catalog_kind(kind: str) -> None:
     assert V2DashboardWidgetDefinition(id="w", title="W", kind=kind).kind == kind
 
 
 def test_v2_dashboard_widget_rejects_unknown_kind() -> None:
     with pytest.raises(ValidationError):
-        V2DashboardWidgetDefinition(id="w", title="W", kind="gauge")
+        V2DashboardWidgetDefinition(id="w", title="W", kind="insight")
 
 
 def test_v2_dashboard_rejects_duplicate_widget_ids() -> None:
     with pytest.raises(
-        ValidationError, match="Duplicate dashboard 'overview' widget id 'rows'"
+        ValidationError, match="Duplicate dashboard 'overview' widget id 'chart:rows'"
     ):
         V2DashboardDefinition(
             id="overview",
             label="Overview",
             widgets=[
                 {"id": "rows", "title": "Rows"},
-                {"id": "rows", "title": "Rows again"},
+                {"id": "rows", "title": "Rows again", "kind": "chart"},
             ],
         )
+
+
+def test_v2_dashboard_accepts_same_widget_id_for_two_kinds() -> None:
+    dashboard = V2DashboardDefinition(
+        id="overview",
+        label="Overview",
+        widgets=[
+            {"id": "sessions", "title": "Sessions chart", "kind": "chart"},
+            {"id": "sessions", "title": "Sessions table", "kind": "table"},
+        ],
+    )
+
+    assert [widget.kind for widget in dashboard.widgets] == ["chart", "table"]
 
 
 def test_v2_dashboards_accept_same_widget_id_in_two_dashboards() -> None:

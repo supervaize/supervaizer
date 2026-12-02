@@ -561,15 +561,20 @@ registration = build_v2_agent_registration(
 
 ### Graph and metric catalog
 
-The widgets of the declared dashboards are the catalog of graphs and metrics the agent can send. Studio lists them in the mission details. The mission manager shows or hides each one per job. Studio owns that choice and keys it on (`dashboard.id`, `widget.id`); the SDK only declares what is available.
+The widgets of the declared dashboards are the catalog of graphs and metrics the agent can send. Studio lists them in the mission details. The mission manager shows or hides each one. Studio owns that choice; the SDK only declares what is available.
 
-Three optional widget fields describe a catalog entry:
+A catalog entry is a widget with `id`, `title`, and three optional fields:
 
+- `kind`: `chart`, `table`, or `metric`. When omitted, Studio reads the entry as a `chart`.
 - `description`: one or two sentences for the mission manager.
-- `kind`: `table`, `chart`, `insight`, or `metric`. When omitted, Studio derives it from `visualization.type` (`table` → `table`, `metric` → `metric`, `vega-lite` and `custom` → `chart`). An `insight` is a text finding; declare it with `visualization.type = "custom"`.
 - `default_visible`: the visibility before the mission manager makes a choice. When omitted, the widget is visible.
 
-A field that is not set is not sent, so registrations that do not use the catalog fields are unchanged.
+A field that is not set is not sent, so registrations that do not use the catalog fields are unchanged. `data`, `layout`, and `visualization` stay optional; a catalog entry does not need them.
+
+The entry points to an item of the runtime `Dashboard` document:
+
+- `dashboards[].surface` names the surface whose `Dashboard` carries the item (`mission.analytics` or `job.analytics`). To list an item on two surfaces, declare it in two dashboards.
+- The widget `id` equals the id of the runtime item. `kind` selects the namespace: `chart` → `widgets[].id`, `table` → `datasets[].id`, `metric` → `datasets[].metrics[].id`.
 
 ```python
 dashboards=[
@@ -579,28 +584,28 @@ dashboards=[
         "surface": "job.analytics",
         "widgets": [
             {
-                "id": "progress_chart",
-                "title": "Progress",
-                "description": "Completed cases per day.",
+                "id": "sessions_by_day",
+                "title": "Sessions by day",
                 "kind": "chart",
-                "data": {"mode": "ref", "datasetId": "progress_metrics"},
-                "visualization": {"type": "vega-lite", "spec": {"mark": "bar"}},
+                "description": "Completed sessions per day.",
             },
             {
-                "id": "key_findings",
-                "title": "Key findings",
-                "description": "A written summary of the results.",
-                "kind": "insight",
+                "id": "sessions",
+                "title": "Sessions",
+                "kind": "table",
+            },
+            {
+                "id": "completion_rate",
+                "title": "Completion rate",
+                "kind": "metric",
                 "default_visible": False,
-                "data": {"mode": "action", "action": "insights.summarize"},
-                "visualization": {"type": "custom"},
             },
         ],
     }
 ]
 ```
 
-Widget ids are stable keys. Keep an id when you change a title or a spec. A widget id must be unique in its dashboard, and a dashboard id must be unique in the registration; a duplicate fails at registration build. The analytics surface keeps the same widget ids in its `Dashboard` document so Studio can apply the per-job choice.
+Ids are stable keys. Keep an id when you change a title or a spec. Studio keys the choice on the dashboard surface, the `kind`, and the id, and filters the runtime `Dashboard` with it. A runtime item with no catalog entry stays visible. In one dashboard, two widgets of the same `kind` cannot share an id, and a dashboard id must be unique in the registration; a duplicate fails at registration build.
 
 ## Surfaces
 

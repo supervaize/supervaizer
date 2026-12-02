@@ -1350,14 +1350,16 @@ class V2DashboardWidgetDefinition(ContractModel):
     """One graph or metric an agent can send to Studio.
 
     Studio lists the widgets of a registration as a catalog and keeps the
-    show/hide choice per job, keyed on (dashboard id, widget id). The three
-    optional catalog fields are omitted from the payload when unset.
+    show/hide choice. ``id`` equals the id of the runtime Dashboard item and
+    ``kind`` selects its namespace (chart: widgets, table: datasets, metric:
+    dataset metrics). The three optional catalog fields are omitted from the
+    payload when unset; Studio reads an absent ``kind`` as ``chart``.
     """
 
     id: str
     title: str
     description: str | None = Field(default=None, exclude_if=_is_none)
-    kind: Literal["table", "chart", "insight", "metric"] | None = Field(
+    kind: Literal["chart", "table", "metric"] | None = Field(
         default=None, exclude_if=_is_none
     )
     default_visible: bool | None = Field(default=None, exclude_if=_is_none)
@@ -1377,7 +1379,7 @@ class V2DashboardDefinition(ContractModel):
     @model_validator(mode="after")
     def validate_unique_widget_ids(self) -> V2DashboardDefinition:
         _require_unique_ids(
-            (widget.id for widget in self.widgets),
+            (f"{widget.kind or 'chart'}:{widget.id}" for widget in self.widgets),
             f"dashboard {self.id!r} widget",
         )
         return self
