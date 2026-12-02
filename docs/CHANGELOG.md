@@ -6,19 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### What's new
-
-An agent can now adapt how Studio shows its work. Each declaration is optional, and a registration without them does not change.
-
-- **Your own names** — Rename the mission, the job, the case and the step, in singular and plural (`presentation.labels`). Example: a mission becomes a "Project", a job a "Campaign" and a case a "Contact".
-- **Insights per mission** — Declare each chart, table and metric the agent can send, with a title, a description and a default visibility. Studio lists them in the mission details, and the mission manager shows or hides each one for the mission.
-- **Case views and layouts** — Select the views Studio offers for the cases of a job (`list`, `board`, `calendar`), the layouts (`horizontal`, `vertical`, `deliverables`, `dialog`) and the default of each (`presentation.collection`).
-- **Your own Basic screens** — Replace the Basic job, case list and case screens with A2UI surfaces of the agent (`presentation.basic`). A table row can open its Studio case and offer actions.
-- **Tags** — Send `tags` on case and step snapshots. Studio decides if a tag changes visibility or permissions.
-
-**Studio support** — These declarations require the companion Studio release.
-
-**Check before you upgrade** — A registration now fails when two dashboards share an id, or when two widgets on one surface share a `kind` and an id (an omitted `kind` counts as `chart`). This can break an existing agent after the upgrade. Remove the duplicate, or give it a different id, before you upgrade.
+What's new, with examples: `docs/release_notes_v1_14_0.md`.
 
 ### Added
 
