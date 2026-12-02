@@ -831,7 +831,7 @@ await account.push_job_update(
 - `removed_cases`: `{"id": ..., "reason": ...}` for each case to remove.
 - `reason`: a short text for the Studio event log.
 
-Case and step snapshots also accept optional `tags`. Omit `tags` to retain tags already stored by Studio. Send `tags=[]` to clear them. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
+Case and step snapshots also accept optional `tags`. Omit `tags` to preserve the current tags. Send a list to replace the tags assigned by this agent. Send `tags=[]` to remove its assignments. Studio preserves unrelated tags assigned by a participant. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
 
 Rules for a live job page:
 
