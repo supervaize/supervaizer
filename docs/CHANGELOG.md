@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Graph and metric catalog** — Dashboard widgets accept optional `description`, `kind` (`chart`, `table`, `metric`) and `default_visible`, so Studio can list the graphs an agent sends and let the mission manager show or hide each one per job. Unset fields are not sent; existing registrations are unchanged. See `docs/2026_05_SUPERVAIZER_v2.md`.
+
+### Changed
+
+- **Dashboard ids** — A registration now fails when two dashboards share an id or two widgets of one dashboard share a `kind` and an id. Studio keys the choice on the dashboard surface, the `kind` and the widget id.
+
 ## [1.13.0] - 2026-12-01
 
 ### Added

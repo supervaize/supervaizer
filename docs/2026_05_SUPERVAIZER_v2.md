@@ -617,6 +617,54 @@ registration = build_v2_agent_registration(
 )
 ```
 
+### Graph and metric catalog
+
+The widgets of the declared dashboards are the catalog of graphs and metrics the agent can send. Studio lists them in the mission details. The mission manager shows or hides each one. Studio owns that choice; the SDK only declares what is available.
+
+A catalog entry is a widget with `id`, `title`, and three optional fields:
+
+- `kind`: `chart`, `table`, or `metric`. When omitted, Studio reads the entry as a `chart`.
+- `description`: one or two sentences for the mission manager.
+- `default_visible`: the visibility before the mission manager makes a choice. When omitted, the widget is visible.
+
+A field that is not set is not sent, so registrations that do not use the catalog fields are unchanged. `data`, `layout`, and `visualization` stay optional; a catalog entry does not need them.
+
+The entry points to an item of the runtime `Dashboard` document:
+
+- `dashboards[].surface` names the surface whose `Dashboard` carries the item (`mission.analytics` or `job.analytics`). To list an item on two surfaces, declare it in two dashboards.
+- The widget `id` equals the id of the runtime item. `kind` selects the namespace: `chart` → `widgets[].id`, `table` → `datasets[].id`, `metric` → `datasets[].metrics[].id`.
+
+```python
+dashboards = [
+    {
+        "id": "job_overview",
+        "label": "Job Overview",
+        "surface": "job.analytics",
+        "widgets": [
+            {
+                "id": "sessions_by_day",
+                "title": "Sessions by day",
+                "kind": "chart",
+                "description": "Completed sessions per day.",
+            },
+            {
+                "id": "sessions",
+                "title": "Sessions",
+                "kind": "table",
+            },
+            {
+                "id": "completion_rate",
+                "title": "Completion rate",
+                "kind": "metric",
+                "default_visible": False,
+            },
+        ],
+    }
+]
+```
+
+Ids are stable keys. Keep an id when you change a title or a spec. Studio keys the choice on the dashboard surface, the `kind`, and the id, and filters the runtime `Dashboard` with it. A runtime item with no catalog entry stays visible. In one dashboard, two widgets of the same `kind` cannot share an id, and a dashboard id must be unique in the registration; a duplicate fails at registration build.
+
 ## Surfaces
 
 Surfaces are named UI entry points. A surface handler returns an A2UI document.

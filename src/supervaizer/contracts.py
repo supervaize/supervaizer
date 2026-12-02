@@ -1389,6 +1389,14 @@ class V2DatasetDefinition(ContractModel):
     display: V2ResourceDisplayDefinition | None = None
 
 
+def _require_unique_ids(ids: Iterable[str], what: str) -> None:
+    seen: set[str] = set()
+    for item_id in ids:
+        if item_id in seen:
+            raise ValueError(f"Duplicate {what} id {item_id!r}")
+        seen.add(item_id)
+
+
 class V2DashboardWidgetDataRef(ContractModel):
     mode: Literal["ref", "action", "inline"] = "ref"
     datasetId: str | None = None
@@ -1419,8 +1427,22 @@ class V2DashboardWidgetVisualization(ContractModel):
 
 
 class V2DashboardWidgetDefinition(ContractModel):
+    """One graph or metric an agent can send to Studio.
+
+    Studio lists the widgets of a registration as a catalog and keeps the
+    show/hide choice. ``id`` equals the id of the runtime Dashboard item and
+    ``kind`` selects its namespace (chart: widgets, table: datasets, metric:
+    dataset metrics). The three optional catalog fields are omitted from the
+    payload when unset; Studio reads an absent ``kind`` as ``chart``.
+    """
+
     id: str
     title: str
+    description: str | None = Field(default=None, exclude_if=_is_none)
+    kind: Literal["chart", "table", "metric"] | None = Field(
+        default=None, exclude_if=_is_none
+    )
+    default_visible: bool | None = Field(default=None, exclude_if=_is_none)
     data: V2DashboardWidgetDataRef | None = None
     layout: dict[str, Any] = Field(default_factory=dict)
     visualization: V2DashboardWidgetVisualization = Field(
@@ -1433,6 +1455,14 @@ class V2DashboardDefinition(ContractModel):
     label: str
     surface: str = "mission.analytics"
     widgets: list[V2DashboardWidgetDefinition] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_unique_widget_ids(self) -> V2DashboardDefinition:
+        _require_unique_ids(
+            (f"{widget.kind or 'chart'}:{widget.id}" for widget in self.widgets),
+            f"dashboard {self.id!r} widget",
+        )
+        return self
 
 
 class V2WorkspaceBindingExistingDefinition(ContractModel):
@@ -1483,6 +1513,13 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
     datasets: list[V2DatasetDefinition] = Field(default_factory=list)
     dashboards: list[V2DashboardDefinition] = Field(default_factory=list)
     workspace_binding: V2WorkspaceBindingDefinition | None = None
+
+    @model_validator(mode="after")
+    def validate_unique_dashboard_ids(self) -> SupervaizerV2AgentRegistrationContract:
+        _require_unique_ids(
+            (dashboard.id for dashboard in self.dashboards), "dashboard"
+        )
+        return self
 
     @model_validator(mode="after")
     def validate_setup_plan_help_actions(

@@ -41,6 +41,7 @@ from supervaizer.contracts import (
     V2CaseSnapshot,
     V2ContextAssignment,
     V2ContextAssignmentItem,
+    V2DashboardDefinition,
     V2DashboardWidgetDataRef,
     V2DashboardWidgetDefinition,
     V2DashboardWidgetVisualization,
@@ -1097,6 +1098,109 @@ def test_v2_dashboard_widget_requires_vega_lite_spec() -> None:
 def test_v2_dashboard_widget_rejects_unknown_visualization() -> None:
     with pytest.raises(ValidationError):
         V2DashboardWidgetVisualization(type="agent-specific-chart")
+
+
+def test_v2_dashboard_widget_omits_unset_catalog_fields() -> None:
+    widget = V2DashboardWidgetDefinition(id="rows", title="Rows")
+
+    assert widget.model_dump(mode="json") == {
+        "id": "rows",
+        "title": "Rows",
+        "data": None,
+        "layout": {},
+        "visualization": {"type": "table", "spec": None},
+    }
+
+
+def test_v2_dashboard_widget_serializes_catalog_fields() -> None:
+    widget = V2DashboardWidgetDefinition(
+        id="summary",
+        title="Summary",
+        description="Main findings of the job.",
+        kind="metric",
+        default_visible=False,
+    )
+
+    dumped = widget.model_dump(mode="json")
+
+    assert (dumped["description"], dumped["kind"], dumped["default_visible"]) == (
+        "Main findings of the job.",
+        "metric",
+        False,
+    )
+
+
+@pytest.mark.parametrize("kind", ["chart", "table", "metric"])
+def test_v2_dashboard_widget_accepts_catalog_kind(kind: str) -> None:
+    assert V2DashboardWidgetDefinition(id="w", title="W", kind=kind).kind == kind
+
+
+def test_v2_dashboard_widget_rejects_unknown_kind() -> None:
+    with pytest.raises(ValidationError):
+        V2DashboardWidgetDefinition(id="w", title="W", kind="insight")
+
+
+def test_v2_dashboard_rejects_duplicate_widget_ids() -> None:
+    with pytest.raises(
+        ValidationError, match="Duplicate dashboard 'overview' widget id 'chart:rows'"
+    ):
+        V2DashboardDefinition(
+            id="overview",
+            label="Overview",
+            widgets=[
+                {"id": "rows", "title": "Rows"},
+                {"id": "rows", "title": "Rows again", "kind": "chart"},
+            ],
+        )
+
+
+def test_v2_dashboard_accepts_same_widget_id_for_two_kinds() -> None:
+    dashboard = V2DashboardDefinition(
+        id="overview",
+        label="Overview",
+        widgets=[
+            {"id": "sessions", "title": "Sessions chart", "kind": "chart"},
+            {"id": "sessions", "title": "Sessions table", "kind": "table"},
+        ],
+    )
+
+    assert [widget.kind for widget in dashboard.widgets] == ["chart", "table"]
+
+
+def test_v2_dashboards_accept_same_widget_id_in_two_dashboards() -> None:
+    registration = build_v2_agent_registration(
+        agent_slug="catalog-agent",
+        display_name="Catalog Agent",
+        a2ui_catalog_version="catalog-agent.1",
+        dashboards=[
+            {
+                "id": "mission",
+                "label": "Mission",
+                "widgets": [{"id": "rows", "title": "Rows"}],
+            },
+            {
+                "id": "job",
+                "label": "Job",
+                "surface": "job.analytics",
+                "widgets": [{"id": "rows", "title": "Rows"}],
+            },
+        ],
+    )
+
+    assert [dashboard.id for dashboard in registration.dashboards] == ["mission", "job"]
+
+
+def test_v2_registration_rejects_duplicate_dashboard_ids() -> None:
+    with pytest.raises(ValidationError, match="Duplicate dashboard id 'overview'"):
+        build_v2_agent_registration(
+            agent_slug="catalog-agent",
+            display_name="Catalog Agent",
+            a2ui_catalog_version="catalog-agent.1",
+            dashboards=[
+                {"id": "overview", "label": "Overview"},
+                {"id": "overview", "label": "Overview again"},
+            ],
+        )
 
 
 def test_v2_awaiting_state_declares_typed_form_fields() -> None:
