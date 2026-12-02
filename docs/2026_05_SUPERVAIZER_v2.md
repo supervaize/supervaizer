@@ -103,6 +103,34 @@ The v2 registration is exposed in the A2A Agent Card under `supervaizer.v2`.
 
 This does not replace the existing Studio server registration process. Server identity, public key exchange, and encrypted payload handling still belong to the normal Studio registration path. The v2 extension tells Studio how to operate the already-registered controller.
 
+### Agent presentation
+
+Pass `presentation=` to describe the terms and views Studio offers for the agent. The block is optional, so registrations without it keep the standard Studio vocabulary and display controls.
+
+```python
+presentation={
+    "labels": {
+        "mission": {"singular": "Project", "plural": "Projects"},
+        "job": {"singular": "Campaign", "plural": "Campaigns"},
+        "case": {"singular": "Contact", "plural": "Contacts"},
+        "step": {"singular": "Step", "plural": "Steps"},
+    },
+    "collection": {
+        "views": ["list", "board"],
+        "default_view": "list",
+        "layouts": ["horizontal", "vertical"],
+        "default_layout": "vertical",
+    },
+    "basic": {
+        "job_surface": "job.basic",
+        "case_collection_surface": "case.collection.basic",
+        "case_surface": "case.basic",
+    },
+}
+```
+
+`views` accepts `board`, `list`, and `calendar`. `layouts` accepts `horizontal`, `vertical`, `deliverables`, and `dialog`. A default must be listed in its matching available values. Basic surface ids must be declared in `surfaces=`. Studio still checks a user's permissions and applicable guardrails before it runs any action from an A2UI surface.
+
 ### Introduction
 
 An agent may pass `introduction=` to `Agent` (a `V2AgentIntroduction` or a dict). Studio renders the roster entry and the chat opening from this block alone. Without it the agent shows with `name` and `description` only, as before.
@@ -802,6 +830,8 @@ await account.push_job_update(
 - `cases`: case snapshots to create or update. A `V2CaseSnapshot` is sent with the fields you set. Omit `steps` to keep the steps Studio has; `steps=[]` means the case has no step.
 - `removed_cases`: `{"id": ..., "reason": ...}` for each case to remove.
 - `reason`: a short text for the Studio event log.
+
+Case and step snapshots also accept optional `tags`. Omit `tags` to retain tags already stored by Studio. Send `tags=[]` to clear them. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
 
 Rules for a live job page:
 

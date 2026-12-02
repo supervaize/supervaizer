@@ -156,6 +156,17 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`
 - Known caveats: A2UI version and `a2ui_catalog_version` are pinned on the registration. Incompatible versions should fail in Studio, not be best-effort rendered.
 
+## Describe an agent's Studio presentation
+
+- Purpose: Let an agent name its work and select the Basic surfaces and case collection views Studio may show.
+- Entry point: `presentation=` on `build_v2_agent_registration()`.
+- Access: Agent developers declare the block. Studio checks participant permissions and guardrails when it renders or runs actions.
+- Preconditions: Every `presentation.basic` surface is present in `surfaces=`. A selected default is listed in the matching available views or layouts.
+- Expected result: The registration includes labels, collection controls and Basic surface ids. Existing agents omit the block and retain Studio defaults.
+- Important states: Case and step `tags` omit on a snapshot leaves stored tags unchanged. An empty list clears them. Studio owns any tag-based visibility decision.
+- Source: `src/supervaizer/contracts.py`, [v2 contract](../2026_05_SUPERVAIZER_v2.md#agent-presentation).
+- Verification: `tests/test_contracts.py::test_v2_registration_agent_presentation_round_trips`, `tests/test_contracts.py::test_v2_snapshot_tags_omit_or_clear_explicitly`.
+
 ## Watch v2 effects
 
 - Purpose: Follow action effects as they happen.
