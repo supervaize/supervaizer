@@ -23,7 +23,7 @@ DEFAULT_QUEUE_SIZE = 100
 HEARTBEAT_SECONDS = 15.0
 
 
-def subscribe_v2_events(
+def subscribe_events(
     server: Server,
     *,
     max_size: int = DEFAULT_QUEUE_SIZE,
@@ -34,22 +34,22 @@ def subscribe_v2_events(
     return queue
 
 
-def unsubscribe_v2_events(server: Server, queue: asyncio.Queue[dict[str, Any]]) -> None:
+def unsubscribe_events(server: Server, queue: asyncio.Queue[dict[str, Any]]) -> None:
     _event_subscribers(server).discard(queue)
 
 
-def publish_v2_event(server: Server, event: str, data: dict[str, Any]) -> None:
+def publish_event(server: Server, event: str, data: dict[str, Any]) -> None:
     payload = {"event": event, "data": data}
     for queue in tuple(_event_subscribers(server)):
         _enqueue_event(queue, payload)
 
 
-async def stream_v2_events(
+async def stream_events(
     server: Server,
     *,
     request: Request | None = None,
 ) -> AsyncIterator[dict[str, str]]:
-    queue = subscribe_v2_events(server)
+    queue = subscribe_events(server)
     try:
         yield _sse_event("supervaizer.connected", {"status": "connected"})
         while True:
@@ -62,15 +62,15 @@ async def stream_v2_events(
                 continue
             yield _sse_event(event["event"], event["data"])
     finally:
-        unsubscribe_v2_events(server, queue)
+        unsubscribe_events(server, queue)
 
 
 def _event_subscribers(server: Server) -> set[asyncio.Queue[dict[str, Any]]]:
     state = server.app.state
-    subscribers = getattr(state, "supervaizer_v2_event_subscribers", None)
+    subscribers = getattr(state, "event_subscribers", None)
     if subscribers is None:
         subscribers = set()
-        state.supervaizer_v2_event_subscribers = subscribers
+        state.event_subscribers = subscribers
     return subscribers
 
 

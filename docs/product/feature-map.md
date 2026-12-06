@@ -6,11 +6,11 @@ Compact index of what a person is trying to do with Supervaizer. Each entry name
 
 This is not a screen catalog. Page filters, form fields, and click-by-click steps stay in the linked doc or test. There is no screenshot catalog and no browser end-to-end suite; verification links are pytest modules. When a workflow, route, or access rule changes, update the entry in the same change.
 
-Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md) and [Protocols](../2026_05_PROTOCOLS.md). The admin page table stays in [Admin interface](../2025_08_ADMIN_README.md).
+Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and [Protocols](../2026_05_PROTOCOLS.md). The admin page table stays in [Admin interface](../2025_08_ADMIN_README.md).
 
 ## Run the controller locally
 
-- Purpose: See a v2 controller on this machine without Studio.
+- Purpose: See a controller on this machine without Studio.
 - Entry points:
   - `supervaizer start --local`
   - No control file: Hello World alone. With `supervaizer_control.py`: that server plus Hello World.
@@ -23,7 +23,7 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Important states: The bypass is off when the server has a `supervisor_account`, when workspace auth is enabled, or when issuer, audience, public key, or JWKS URL is nonempty. `SUPERVAIZER_WORKSPACE_AUTH_LEEWAY_SECONDS` does not count. `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` leaves the bypass on. With the verifier enabled, a missing token is JSON-RPC `-32030` and `error.data.code` `workspace_authorization_missing`. With no enabled verifier, `error.data.code` is `workspace_authorization_not_configured`.
 - Source: `src/supervaizer/cli.py`, `src/supervaizer/examples/local_server.py`, `src/supervaizer/workspace_authorization.py`
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_cli.py`
-- Known caveats: The bypass covers `/a2a` actions and surfaces only. Data-resource routes never bypass. Do not expose the port: the key is well known, and a non-loopback `--host` publishes it. The public [supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world) repo is still the v1 `AgentMethod` style; model new agents on the built-in agent.
+- Known caveats: The bypass covers `/a2a` actions and surfaces only. Data-resource routes never bypass. Do not expose the port: the key is well known, and a non-loopback `--host` publishes it. The public [supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world) repo follows the registration + action/surface contract.
 
 ## Log in to Studio from the terminal
 
@@ -45,7 +45,7 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 
 ## Integrate an agent with the coding-agent skill
 
-- Purpose: Wire an existing Python agent to Supervaizer v2 and production Studio using the bundled integration skill and CLI helper (for humans and coding agents).
+- Purpose: Wire an existing Python agent to Supervaizer and production Studio using the bundled integration skill and CLI helper (for humans and coding agents).
 - Entry points:
   - Skill: `skills/supervaizer-integration/SKILL.md` (plugin id `supervaizer-integration@supervaizer`)
   - Helper: `python skills/supervaizer-integration/scripts/supervaize_cli_helper.py` (`analyze-agent`, `spec-template`, `scaffold-integration`, `env-status`, `discover-controller`, `load-surface`, `invoke-action`)
@@ -86,21 +86,20 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Purpose: List the agents on a controller and read one Agent Card.
 - Entry points:
   - `GET /.well-known/agents.json`
-  - `GET /.well-known/agents/v{version}/{agent_slug}_agent.json`
-  - Legacy card: `GET /.well-known/agents/{agent_slug}_agent.json`
+  - `GET /.well-known/agents/{agent_slug}_agent.json`
   - `GET /.well-known/health`
 - Access: Public. No API key.
 - Preconditions: The server is running. Per-agent cards exist only for agents registered on that server.
 - Main flow:
   1. Fetch `/.well-known/agents.json`.
   2. Fetch the card URL for one slug.
-- Expected result: The list names every agent. A card for a v2 agent includes the `supervaizer.v2` extension. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page.
+- Expected result: The list names every agent. A card includes the `supervaizer` extension with the registration object. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page.
 - Important states: `version_info.changelog_url` is present only when the agent sets `release_notes_url`. There is no logo route and no `/changelog/{slug}` route.
 - Source: `src/supervaizer/protocol/a2a/routes.py`, `src/supervaizer/protocol/a2a/model.py`
-- Verification: `tests/test_a2a.py`, `tests/test_v2_only_agents.py`
+- Verification: `tests/test_a2a.py`, `tests/test_registration_only_agents.py`
 - Known caveats: The card is Supervaizer's `schema_version: a2a_2023_v1` document, not the upstream A2A AgentCard schema. The instructions page is under `/api` and needs `X-API-Key`.
 
-## Invoke a v2 action
+## Invoke an action
 
 - Purpose: Run a declared action such as `job.start` or `step.awaiting.submit`.
 - Entry points:
@@ -117,27 +116,27 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`
 - Known caveats: Pass `agent_slug` on every handler. Local mode adds Hello World, so a multi-agent server cannot infer the slug. A bare action id defaults to `mutating=True, scope="job"`.
 
-## Receive encrypted Studio Agent Parameters on a v2 job start
+## Receive encrypted Studio Agent Parameters on job start
 
-- Entry point: `encrypted_job_parameters=True` on `build_v2_agent_registration()` and declared `Agent.parameters_setup`.
+- Entry point: `encrypted_job_parameters=True` on `build_agent_registration()` and declared `Agent.parameters_setup`.
 - Access: An authenticated `job.start` action with a Studio workspace grant. The local-mode token bypass cannot receive encrypted parameters.
 - Expected result: The handler reads configured parameters from `request.agent_parameters` as request-scoped `SecretStr` values. Parameters stay out of process environment, job state, and action input.
 - Important states: Invalid or mismatched envelopes fail before the handler runs. Keep `SUPERVAIZER_PRIVATE_KEY` stable across controller replicas and restarts.
-- Source: `src/supervaizer/protocol/a2a/job_parameters.py`, [v2 contract](../2026_05_SUPERVAIZER_v2.md#studio-parameters-at-job-start).
+- Source: `src/supervaizer/protocol/a2a/job_parameters.py`, [contract](../2026_05_SUPERVAIZER.md#studio-parameters-at-job-start).
 - Verification: `tests/test_a2a.py`, `tests/test_local_mode_a2a.py`, `tests/test_contracts.py`.
 
 ## Allow Studio to start a job on a schedule
 
 - Purpose: Let Studio offer a schedule for an agent that accepts scheduled starts.
-- Entry point: `scheduled_start=True` on `build_v2_agent_registration()`.
+- Entry point: `scheduled_start=True` on `build_agent_registration()`.
 - Access: Studio invokes the existing `job.start` action with its normal workspace authorization.
-- Preconditions: The v2 agent declares `job.start` and honors `idempotency_key` for each occurrence.
+- Preconditions: The agent declares `job.start` and honors `idempotency_key` for each occurrence.
 - Main flow: The agent advertises `capabilities.scheduled_start: true`; Studio owns the clock and invokes `job.start` when due.
 - Expected result: A retry with the same key returns the original job. A manual start can arrive while a scheduled job runs.
 - Important states: The default and explicit `False` omit the key. `scheduled_start=True` without a declared `job.start` fails validation. Removing the capability pauses schedules until a mission manager resumes them.
 - Source: `src/supervaizer/contracts.py`, `docs/2026_10_SCHEDULED_START.md`
 - Verification: `tests/test_contracts.py::test_v2_scheduled_start_registration_round_trip`
-- Known caveats: v1 agents cannot advertise this capability. The agent does not parse cron or declare `job.schedule`.
+- Known caveats: Agents without `job.start` cannot advertise this capability. The agent does not parse cron or declare `job.schedule`.
 
 ## Load a surface
 
@@ -158,24 +157,25 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 
 ## Describe an agent's Studio presentation
 
-- Purpose: Let an agent name its work and select the Basic surfaces and case collection views Studio may show.
-- Entry point: `presentation=` on `build_v2_agent_registration()`.
+- Purpose: Let an agent name its work and select the Basic surfaces, case collection views, and individual case step layouts Studio may show.
+- Entry point: `presentation=` on `build_agent_registration()`.
 - Access: Agent developers declare the block. Studio checks participant permissions and guardrails when it renders or runs actions.
 - Preconditions: Every `presentation.basic` surface is present in `surfaces=`. A selected default is listed in the matching available views or layouts.
-- Expected result: The registration includes labels, collection controls and Basic surface ids. Existing agents omit the block and retain Studio defaults.
+- Expected result: The registration includes labels, collection controls, case step layouts, and Basic surface ids. Existing agents omit the block and retain Studio defaults.
+- Case layouts: One allowed layout hides the selector. When users open a case, Studio uses the agent default if one exists. Users can sort the steps.
 - Important states: Case and step `tags` omit on a snapshot leaves stored tags unchanged. An empty list clears them. Studio owns any tag-based visibility decision.
-- Source: `src/supervaizer/contracts.py`, [v2 contract](../2026_05_SUPERVAIZER_v2.md#agent-presentation).
-- Verification: `tests/test_contracts.py::test_v2_registration_agent_presentation_round_trips`, `tests/test_contracts.py::test_v2_snapshot_tags_omit_or_clear_explicitly`.
+- Source: `src/supervaizer/contracts.py`, [contract](../2026_05_SUPERVAIZER.md#agent-presentation).
+- Verification: `tests/test_contracts.py::test_v2_registration_agent_presentation_round_trips`, `tests/test_contracts.py::test_v2_case_presentation_round_trips`, `tests/test_contracts.py::test_v2_case_presentation_rejects_unavailable_default`, `tests/test_contracts.py::test_v2_snapshot_tags_omit_or_clear_explicitly`.
 
 ## Declare a graph and metric catalog
 
 - Purpose: Name the graphs, tables, and metrics an agent can send, so Studio can list them and store a show or hide choice.
-- Entry point: `dashboards=` on `build_v2_agent_registration()`.
+- Entry point: `dashboards=` on `build_agent_registration()`.
 - Access: Agent developers declare the widgets. Studio stores the choice and filters the runtime Dashboard. Supervaizer does not render that choice.
 - Preconditions: Dashboard ids are unique in the registration. On one surface, a `kind` and a widget id are unique together. An omitted `kind` counts as `chart`.
 - Expected result: A widget may carry `description`, `kind` (`chart`, `table`, `metric`), and `default_visible`. Unset fields are omitted from the payload. Studio reads an absent `kind` as `chart` and an absent `default_visible` as visible.
 - Important states: A duplicate dashboard id, or a duplicate surface + kind + widget id, fails when the registration is built. The same widget id on another surface is a different choice. The same id with another `kind` on one surface is a different choice.
-- Source: `src/supervaizer/contracts.py`, [v2 contract](../2026_05_SUPERVAIZER_v2.md#graph-and-metric-catalog).
+- Source: `src/supervaizer/contracts.py`, [contract](../2026_05_SUPERVAIZER.md#graph-and-metric-catalog).
 - Verification: `tests/test_contracts.py::test_v2_dashboard_widget_omits_unset_catalog_fields`, `tests/test_contracts.py::test_v2_dashboard_rejects_duplicate_widget_ids`, `tests/test_contracts.py::test_v2_registration_rejects_duplicate_catalog_key_on_one_surface`.
 
 ## Watch v2 effects
@@ -189,7 +189,7 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
   1. Open the SSE stream.
   2. Invoke an action on `POST /a2a`.
   3. Read the effect events.
-- Expected result: The stream emits Supervaizer v2 effects for observers.
+- Expected result: The stream emits Supervaizer effects for observers.
 - Important states: A key without read scope gets HTTP 403.
 - Source: `src/supervaizer/protocol/a2a/routes.py`, `src/supervaizer/protocol/a2a/events.py`
 - Verification: `tests/test_a2a.py`
@@ -209,7 +209,7 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
   2. Start the server.
   3. Confirm registration on `/manage/server`.
 - Expected result: Studio receives `server.register`. `details.server_id` is the stable server identity. `details.url` is `public_url`.
-- Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer v2 A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
+- Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
 - Source: `src/supervaizer/account.py`, `src/supervaizer/server.py`, `src/supervaizer/studio_handshake.py`
 - Verification: `tests/test_admin_routes.py`, `tests/test_routes.py`
 - Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` when more than one process must keep the same identity.
@@ -218,10 +218,10 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 
 - Purpose: Show the progress of a running v2 job in Studio without a manual update.
 - Entry points:
-  - `Account.push_job_update` / `push_job_update_sync` (event `supervaizer.v2.job.updated`)
-  - `Account.request_job_refresh` / `request_job_refresh_sync` (event `supervaizer.v2.job.refresh_requested`)
+  - `Account.push_job_update` / `push_job_update_sync` (event `supervaizer.job.updated`)
+  - `Account.request_job_refresh` / `request_job_refresh_sync` (event `supervaizer.job.refresh_requested`)
 - Access: The Studio account API key, as for all controller events.
-- Preconditions: The job is a Supervaizer v2 job in the account workspace. The agent has the Studio job id (`V2ActionRequest.job_id`).
+- Preconditions: The job is a Supervaizer job in the account workspace. The agent has the Studio job id (`ActionRequest.job_id`).
 - Main flow:
   1. Return `status="in_progress"` from `job.start` and create the case with one `in_progress` step.
   2. Call `push_job_update` at each phase with the job patch and the changed cases.
@@ -229,7 +229,7 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Expected result: Studio applies the patch and updates the open job page. After `request_job_refresh`, Studio calls `job.sync`.
 - Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started".
 - Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`
-- Verification: `tests/test_v2_job_events.py`
+- Verification: `tests/test_job_events.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
 
 ## Report billable consumption to Studio
@@ -292,7 +292,7 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 
 - Purpose: Publish agent-owned business objects that Studio operates through A2A actions.
 - Entry points:
-  - Registration field `resources=[...]` on `build_v2_agent_registration`
+  - Registration field `resources=[...]` on `build_agent_registration`
   - Invoke `resource.<id>.<operation>` via `POST /a2a`
 - Access: Same as [Invoke a v2 action](#invoke-a-v2-action).
 - Preconditions: Handlers are registered for the derived actions. Local mode requires an explicit `agent_slug` when Hello World is also loaded.
@@ -324,26 +324,23 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Verification: `tests/test_admin_routes.py`
 - Known caveats: Jobs are not created from the job list. `/admin` and `ADMIN_ALLOWED_IPS` are gone. The API key on the server is what allows the UI to be mounted; requests to `/manage` do not send it.
 
-## Start a job from the workbench
+## Open the workbench for an agent
 
-- Purpose: Run a v1 agent from the admin UI without Studio.
+- Purpose: Inspect local jobs and parameters for an agent from `/manage` without Studio.
 - Entry points:
   - Agents → an agent → Workbench
   - Direct route: `/manage/agents/{slug}/workbench`
-  - Start: `POST /manage/agents/{slug}/workbench/start`
   - Live updates: `GET /manage/agents/{slug}/workbench/jobs/{job_id}/ws`
 - Access: Same Tailscale or local-loopback rule as the rest of `/manage`.
-- Preconditions: The agent defines v1 `methods`, including `job_start`.
+- Preconditions: The agent declares `registration`. Jobs are started with `POST /a2a`, not the workbench.
 - Main flow:
   1. Open the workbench for the agent.
-  2. Fill parameters and job fields.
-  3. Start the job.
-  4. Follow the job, answer a human-in-the-loop prompt, or execute, cancel, or schedule a step.
-- Expected result: A v1 job is created and the job view updates over the WebSocket (`monitor`, `console`, `jobs`, `terminal`).
-- Important states: An agent with no `methods` gets HTTP 400, `Agent has no methods defined: the workbench runs v1 jobs only`, and no job is stored. Missing `job_stop` or `job_status` disables those controls.
+  2. Follow an existing job, cancel or schedule a step, or read the console.
+- Expected result: The job view updates over the WebSocket (`monitor`, `console`, `jobs`, `terminal`).
+- Important states: `POST .../workbench/start` is gone (HTTP 404). Stop, status, and HITL answer routes that existed only for `Agent.methods` are gone.
 - Source: `src/supervaizer/admin/workbench_routes.py`
-- Verification: `tests/test_workbench_routes.py`, `tests/test_v2_only_agents.py` (`test_workbench_start_rejects_v2_only_agent_without_creating_a_job`)
-- Known caveats: v2-only agents are operated through `POST /a2a`, not this screen. The workbench does not talk to Studio when it starts a job.
+- Verification: `tests/test_workbench_monitor.py`, `tests/test_registration_only_agents.py` (`test_workbench_start_rejects_registration_only_agent_without_creating_a_job`)
+- Known caveats: Start a job with `POST /a2a` (`job.start`). The workbench does not talk to Studio.
 
 ## Watch server logs
 
@@ -381,37 +378,23 @@ Protocol and model detail stays in [Supervaizer v2](../2026_05_SUPERVAIZER_v2.md
 - Verification: `tests/test_storage.py`
 - Known caveats: Decrypted `agent_parameters` are not written. Old rows can still contain them because upsert merges. Locks are process-local. There is no caching middleware and no migration. Serverless disks should leave this off. Set `SUPERVAIZER_PRIVATE_KEY` and `SUPERVAIZER_SERVER_ID` separately; they are not in the file.
 
-## Validate v1 inputs before job start
+## Validate agent parameters
 
-- Purpose: Check agent parameters and `job_start` fields before `POST .../jobs`.
+- Purpose: Check declared agent parameters before a job uses them.
 - Entry points:
   - `POST /api/supervaizer/agents/{agent_slug}/validate-agent-parameters`
-  - `POST /api/supervaizer/agents/{agent_slug}/validate-method-fields`
 - Access: `X-API-Key` with write scope. Mounted only with a Studio account or local mode.
-- Preconditions: v1 `Parameter` setup and `AgentMethod.fields`. v2 agents validate inside their own handlers instead.
+- Preconditions: `Parameter` setup on the agent. Action handlers validate their own inputs.
 - Main flow:
-  1. Post the encrypted agent parameters or the job fields.
-  2. Read `valid`, `errors`, and `invalid_parameters` or `invalid_fields`.
+  1. Post the encrypted agent parameters.
+  2. Read `valid`, `errors`, and `invalid_parameters`.
 - Expected result: HTTP 200 either way. `valid` is false when a required value is missing or null, or a type does not match.
-- Important states: Job start itself does not call these checks. An agent with no parameter setup returns `valid: true`. Unknown method names report `Agent has no methods defined` or `Method 'X' not found`.
+- Important states: An agent with no parameter setup returns `valid: true`. The old `validate-method-fields` route is gone with `Agent.methods`.
 - Source: `src/supervaizer/routes.py`, `docs/2025_08_PARAMETER_VALIDATION.md`
-- Verification: `tests/test_validation_endpoints.py`
-- Known caveats: v2-only agents keep these routes and the instructions page, and they do not get `/jobs`, `/stop`, or `/status`. String type labels such as `"str"` are not type-checked. `True` passes an `int` check.
+- Verification: `tests/test_route_factory_characterization.py`
+- Known caveats: String type labels such as `"str"` are not type-checked. `True` passes an `int` check.
 
-## Trigger a v1 custom method
 
-- Purpose: Start a job that runs one named v1 custom method of an agent.
-- Entry points: `POST /api/supervaizer/agents/{agent_slug}/custom/{method}`, one route per key of `agent.methods.custom`
-- Access: `X-API-Key` with write scope. Mounted only with a Studio account or local mode.
-- Preconditions: The agent defines v1 `methods.custom`. v2-only agents do not get these routes.
-- Main flow:
-  1. Post a JSON object with `job_context` and, optionally, `job_fields` and `encrypted_agent_parameters`.
-  2. The route schedules `agent.job_start` in the background with the method name from the route path.
-- Expected result: HTTP 200 with `job_id`, `status`, and the message `Custom method '{method}' job started for agent {name}`.
-- Important states: A missing `job_context`, a body that is not an object, an empty `job_id`, or a bad agent-parameter shape returns HTTP 400. A known `job_context.job_id` reuses that job.
-- Source: `src/supervaizer/routes.py` (`create_agent_custom_routes`), `src/supervaizer/job_service.py` (`service_job_custom`)
-- Verification: `tests/test_server.py` (`test_custom_method_endpoint_accepts_dict_body`, `test_custom_method_endpoint_binds_its_own_method_name`)
-- Known caveats: Before PR #134, every custom route ran the last method in `agent.methods.custom`. The OpenAPI request body is untyped.
 
 ## Smoke-test the container
 

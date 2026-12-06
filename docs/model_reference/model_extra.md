@@ -1,6 +1,6 @@
 # Model Reference extra
 
-**Version:** 1.13.0
+**Version:** 1.14.0
 
 ### `contracts.BillableConsumption`
 
@@ -22,6 +22,25 @@ One billable quantity an agent used for a Studio job.
 | `description` | `str` | `None` | Short plain text; no personal data. |
 | `occurred_at` | `AwareDatetime` | **required** | When the consumption happened; timezone-aware ISO 8601. |
 
+### `contracts.CaseSnapshot`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `lane` | `str` | 'work' |  |
+| `title` | `str` | `None` |  |
+| `status` | `str` | `None` |  |
+| `external_id` | `str` | `None` |  |
+| `started_at` | `datetime` | `None` |  |
+| `finished_at` | `datetime` | `None` |  |
+| `metadata` | `dict[str, Any]` | — |  |
+| `steps` | `list[contracts.StepSnapshot]` | — |  |
+| `tags` | `list[str]` | `None` |  |
+
 ### `contracts.ConsumptionReceipt`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -35,6 +54,29 @@ Studio's answer for one record of a consumption report.
 | `idempotency_key` | `str` | **required** |  |
 | `status` | `Literal['accepted', 'duplicate', 'rejected']` | **required** | accepted: booked. duplicate: the key was received before; nothing is booked again. rejected: final, do not resend. |
 | `reason` | `str` | `None` | Why a record was rejected, such as unknown_sku. |
+
+### `event.JobRefreshRequestedEvent`
+
+**Inherits from:** [`event.Event`](#eventevent)
+
+Ask Studio to call ``job.sync`` on the agent for one job.
+
+Tests in tests/test_job_events.py
+
+_No additional fields beyond parent class._
+
+### `event.JobUpdatedEvent`
+
+**Inherits from:** [`event.Event`](#eventevent)
+
+Push a Supervaizer v2 job, case and step patch to Studio.
+
+Studio applies only the keys that are present. A case is sent with the
+fields the agent set: a case without ``steps`` keeps its steps in Studio.
+
+Tests in tests/test_job_events.py
+
+_No additional fields beyond parent class._
 
 ### `common.SvBaseModel`
 
@@ -57,48 +99,6 @@ Inherits from TelemetryModel which defines the core telemetry attributes:
     - category: The TelemetryCategory enum for the functional area (system, application, etc)
     - severity: The TelemetrySeverity enum indicating importance (debug, info, warning, etc)
     - details: A dictionary containing telemetry-specific details
-
-_No additional fields beyond parent class._
-
-### `contracts.V2CaseSnapshot`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `lane` | `str` | 'work' |  |
-| `title` | `str` | `None` |  |
-| `status` | `str` | `None` |  |
-| `external_id` | `str` | `None` |  |
-| `started_at` | `datetime` | `None` |  |
-| `finished_at` | `datetime` | `None` |  |
-| `metadata` | `dict[str, Any]` | — |  |
-| `steps` | `list[contracts.V2StepSnapshot]` | — |  |
-| `tags` | `list[str]` | `None` |  |
-
-### `event.V2JobRefreshRequestedEvent`
-
-**Inherits from:** [`event.Event`](#eventevent)
-
-Ask Studio to call ``job.sync`` on the agent for one job.
-
-Tests in tests/test_v2_job_events.py
-
-_No additional fields beyond parent class._
-
-### `event.V2JobUpdatedEvent`
-
-**Inherits from:** [`event.Event`](#eventevent)
-
-Push a Supervaizer v2 job, case and step patch to Studio.
-
-Studio applies only the keys that are present. A case is sent with the
-fields the agent set: a case without ``steps`` keeps its steps in Studio.
-
-Tests in tests/test_v2_job_events.py
 
 _No additional fields beyond parent class._
 
@@ -127,51 +127,130 @@ Studio's answer to a consumption report: one receipt per record, in order.
 |---|---|---|---|
 | `results` | `list[contracts.ConsumptionReceipt]` | **required** |  |
 
-### `agent.AgentCustomMethodParams`
+### `contracts.ActionDefinition`
 
-**Inherits from:** [`agent.AgentMethodParams`](#agentagentmethodparams)
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Declared metadata for one invokable agent action.
+
+Consumers authorize, group and filter actions from these fields. They must
+never be inferred from the identifier string: `id` is caller-supplied on
+invocation, so pattern-matching it turns an authorization decision into
+something the caller controls.
 
 #### Model Fields
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `method_name` | `str` | **required** |  |
+| `id` | `str` | **required** | Action identifier used to invoke the action. |
+| `mutating` | `bool` | True | Whether invoking the action changes agent-side state. Defaults to True so an undeclared action requires write permission. |
+| `scope` | `Literal['workspace', 'mission', 'job']` | 'job' | Context the action operates within. |
+| `label` | `str` | `None` | Short caption a consumer may show instead of one derived from the id. Plain text; display only, never an authorization input. |
+| `description` | `str` | `None` | One or two plain-language sentences a consumer may show as help text, such as a tooltip. Plain text; display only, never an authorization input. |
+| `kind` | `Literal['command', 'help']` | 'command' | `help` actions propose or check a draft for `target_field` and must declare `mutating=False`. Omitted when `command`. |
+| `target_field` | `str` | `None` | Setup field id whose draft a `help` action result fills. |
+| `dry_run` | `bool` | False | Test run defined by outcome: may create temporary agent-side data and incur model cost, never sends external communication and never appears in results or sync counts. Omitted when False. |
 
-### `agent.AgentJobContextBase`
+### `contracts.ActionMethod`
 
-Base model for agent job context parameters
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `job_context` | `JobContext` | **required** |  |
-| `job_fields` | `dict[str, Any]` | **required** |  |
-
-### `agent.AgentMethodParams`
-
-Method parameters for agent operations.
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `params` | `dict[str, Any]` | — | A simple key-value dictionary of parameters what will be passed to the AgentMethod.method as kwargs |
-
-### `agent.AgentMethods`
-
-**Inherits from:** [`agent.AgentMethodsAbstract`](#agentagentmethodsabstract)
-
-_No additional fields beyond parent class._
-
-### `agent.AgentMethodsAbstract`
-
-A base class for creating Pydantic models.
+#### Model Fields
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `job_start` | `AgentMethod` | **required** |  |
-| `job_stop` | `AgentMethod` | `None` |  |
-| `job_status` | `AgentMethod` | `None` |  |
-| `human_answer` | `AgentMethod` | `None` |  |
-| `chat` | `AgentMethod` | `None` |  |
-| `custom` | `dict[str, supervaizer.agent.AgentMethod]` | `None` |  |
+| `method` | `str` | **required** |  |
+| `params` | `dict[str, Any]` | — |  |
+| `description` | `str` | `None` |  |
+| `is_async` | `bool` | False |  |
+| `timeout` | `int` | 600 |  |
+
+### `contracts.ActionMethods`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `refresh` | `ActionMethod` | `None` |  |
+| `custom` | `dict[str, contracts.ActionMethod]` | — |  |
+
+### `contracts.ActionRequest`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `request_id` | `str` | **required** |  |
+| `actor` | `ActorContext` | **required** |  |
+| `workspace` | `WorkspaceContext` | **required** |  |
+| `mission_id` | `str` | **required** |  |
+| `agent_slug` | `str` | **required** |  |
+| `surface` | `str` | **required** |  |
+| `action` | `str` | **required** |  |
+| `input` | `dict[str, Any]` | — |  |
+| `idempotency_key` | `str` | `None` |  |
+| `draft_session_id` | `str` | `None` |  |
+| `job_id` | `str` | `None` |  |
+| `case_id` | `str` | `None` |  |
+| `step_id` | `str` | `None` |  |
+| `mission` | `MissionContext` | `None` |  |
+| `workspace_authorization` | `VerifiedWorkspaceContext` | `None` |  |
+| `encrypted_agent_parameters` | `str` | `None` |  |
+
+### `contracts.AgentFullDescription`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Long-form description a consumer shows on the agent detail page.
+
+The SDK only types and bounds the content. The consumer sanitizes HTML
+(and the HTML it renders from markdown) before display.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `format` | `Literal['markdown', 'html']` | 'markdown' | Markup of ``content``. |
+| `content` | `str` | **required** | Markdown or HTML body, 1 to 100,000 characters, not whitespace only. Not sanitized by the SDK; the consumer sanitizes it. |
+
+### `contracts.AgentIntroduction`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Plain-text roster block a consumer renders before any job exists.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `tagline` | `str` | **required** |  |
+| `summary` | `str` | **required** | What the agent does, in one or two sentences. |
+| `example_goals` | `list[str]` | **required** | Suggested first requests a consumer may offer verbatim. |
+| `avatar_url` | `str` | `None` |  |
+
+### `contracts.AgentRegistration`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `supervaizer_contract_version` | `Literal[2]` | 2 |  |
+| `agent` | `AgentIdentity` | **required** |  |
+| `versions` | `ProtocolVersions` | **required** |  |
+| `a2a` | `A2AController` | **required** |  |
+| `capabilities` | `AgentCapabilities` | — |  |
+| `presentation` | `AgentPresentation` | `None` |  |
+| `job_policy` | `JobPolicy` | — |  |
+| `resources` | `list[contracts.ResourceDefinition]` | — |  |
+| `datasets` | `list[contracts.DatasetDefinition]` | — |  |
+| `dashboards` | `list[contracts.DashboardDefinition]` | — |  |
+| `workspace_binding` | `WorkspaceBindingDefinition` | `None` |  |
 
 ### `agent.AgentResponse`
 
@@ -190,7 +269,6 @@ Response model for agent endpoints - values provided by Agent.registration_info
 | `api_path` | `str` | **required** |  |
 | `description` | `str` | **required** |  |
 | `tags` | `list[str]` | `None` |  |
-| `methods` | `AgentMethods` | `None` |  |
 | `parameters_setup` | `list[dict[str, typing.Any]]` | `None` |  |
 | `server_agent_id` | `str` | `None` |  |
 | `server_agent_status` | `str` | `None` |  |
@@ -211,16 +289,6 @@ The catalog carries no prices: the owner workspace prices each SKU in Studio.
 | `sku` | `str` | **required** | SKU id: 1 to 64 lowercase letters, digits or underscores. |
 | `unit` | `str` | **required** | Unit one quantity counts, such as minute or token (1 to 32). |
 | `description` | `str` | '' | Plain text shown with the SKU. |
-
-### `case.CaseNodes`
-
-**Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `nodes` | `list[case.CaseNode]` | [] |  |
 
 ### `data_resource.DataResource`
 
@@ -324,131 +392,6 @@ _No additional fields beyond parent class._
 
 _No additional fields beyond parent class._
 
-### `contracts.SupervaizerV2AgentRegistrationContract`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `supervaizer_contract_version` | `Literal[2]` | 2 |  |
-| `agent` | `V2AgentIdentity` | **required** |  |
-| `versions` | `V2ProtocolVersions` | **required** |  |
-| `a2a` | `V2A2AController` | **required** |  |
-| `capabilities` | `V2AgentCapabilities` | — |  |
-| `presentation` | `V2AgentPresentation` | `None` |  |
-| `job_policy` | `V2JobPolicy` | — |  |
-| `resources` | `list[contracts.V2ResourceDefinition]` | — |  |
-| `datasets` | `list[contracts.V2DatasetDefinition]` | — |  |
-| `dashboards` | `list[contracts.V2DashboardDefinition]` | — |  |
-| `workspace_binding` | `V2WorkspaceBindingDefinition` | `None` |  |
-
-### `contracts.V2ActionDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Declared metadata for one invokable agent action.
-
-Consumers authorize, group and filter actions from these fields. They must
-never be inferred from the identifier string: `id` is caller-supplied on
-invocation, so pattern-matching it turns an authorization decision into
-something the caller controls.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** | Action identifier used to invoke the action. |
-| `mutating` | `bool` | True | Whether invoking the action changes agent-side state. Defaults to True so an undeclared action requires write permission. |
-| `scope` | `Literal['workspace', 'mission', 'job']` | 'job' | Context the action operates within. |
-| `label` | `str` | `None` | Short caption a consumer may show instead of one derived from the id. Plain text; display only, never an authorization input. |
-| `description` | `str` | `None` | One or two plain-language sentences a consumer may show as help text, such as a tooltip. Plain text; display only, never an authorization input. |
-| `kind` | `Literal['command', 'help']` | 'command' | `help` actions propose or check a draft for `target_field` and must declare `mutating=False`. Omitted when `command`. |
-| `target_field` | `str` | `None` | Setup field id whose draft a `help` action result fills. |
-| `dry_run` | `bool` | False | Test run defined by outcome: may create temporary agent-side data and incur model cost, never sends external communication and never appears in results or sync counts. Omitted when False. |
-
-### `contracts.V2ActionRequest`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `request_id` | `str` | **required** |  |
-| `actor` | `V2ActorContext` | **required** |  |
-| `workspace` | `V2WorkspaceContext` | **required** |  |
-| `mission_id` | `str` | **required** |  |
-| `agent_slug` | `str` | **required** |  |
-| `surface` | `str` | **required** |  |
-| `action` | `str` | **required** |  |
-| `input` | `dict[str, Any]` | — |  |
-| `idempotency_key` | `str` | `None` |  |
-| `draft_session_id` | `str` | `None` |  |
-| `job_id` | `str` | `None` |  |
-| `case_id` | `str` | `None` |  |
-| `step_id` | `str` | `None` |  |
-| `mission` | `V2MissionContext` | `None` |  |
-| `workspace_authorization` | `V2VerifiedWorkspaceContext` | `None` |  |
-| `encrypted_agent_parameters` | `str` | `None` |  |
-
-### `contracts.V2AgentFullDescription`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Long-form description a consumer shows on the agent detail page.
-
-The SDK only types and bounds the content. The consumer sanitizes HTML
-(and the HTML it renders from markdown) before display.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `format` | `Literal['markdown', 'html']` | 'markdown' | Markup of ``content``. |
-| `content` | `str` | **required** | Markdown or HTML body, 1 to 100,000 characters, not whitespace only. Not sanitized by the SDK; the consumer sanitizes it. |
-
-### `contracts.V2AgentIntroduction`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Plain-text roster block a consumer renders before any job exists.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `tagline` | `str` | **required** |  |
-| `summary` | `str` | **required** | What the agent does, in one or two sentences. |
-| `example_goals` | `list[str]` | **required** | Suggested first requests a consumer may offer verbatim. |
-| `avatar_url` | `str` | `None` |  |
-
-### `contracts.V2AgentMethod`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `method` | `str` | **required** |  |
-| `params` | `dict[str, Any]` | — |  |
-| `description` | `str` | `None` |  |
-| `is_async` | `bool` | False |  |
-| `timeout` | `int` | 600 |  |
-
-### `contracts.V2AgentMethods`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `refresh` | `V2AgentMethod` | `None` |  |
-| `custom` | `dict[str, contracts.V2AgentMethod]` | — |  |
-
 ### `case.Case`
 
 **Inherits from:** [`case.CaseAbstractModel`](#casecaseabstractmodel)
@@ -515,6 +458,16 @@ Returns:
 | `scheduled_params` | `dict[str, typing.Any]` | `None` |  |
 | `scheduled_status` | `str` | `None` |  |
 
+### `case.CaseNodes`
+
+**Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `nodes` | `list[case.CaseNode]` | [] |  |
+
 ### `context.ContextCitation`
 
 **Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
@@ -575,7 +528,7 @@ Returns:
 | `score` | `int` | 0 |  |
 | `citation` | `ContextCitation` | `None` |  |
 
-### `contracts.AgentMethodContract`
+### `contracts.A2AController`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -583,16 +536,12 @@ Returns:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `name` | `str` | **required** |  |
-| `method` | `str` | **required** |  |
-| `params` | `dict[str, typing.Any]` | `None` |  |
-| `fields` | `list[supervaizer.contracts.AgentMethodFieldContract | dict[str, typing.Any]]` | `None` |  |
-| `description` | `str` | `None` |  |
-| `is_async` | `bool` | False |  |
-| `timeout` | `int` | 600 |  |
-| `nodes` | `dict[str, typing.Any]` | `None` |  |
+| `agent_card_url` | `str` | **required** |  |
+| `controller_url` | `str` | **required** |  |
+| `transport` | `A2ATransport` | — |  |
+| `external_interop` | `A2AExternalInterop` | — |  |
 
-### `contracts.AgentMethodFieldContract`
+### `contracts.A2AExternalInterop`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -600,16 +549,55 @@ Returns:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `name` | `str` | **required** |  |
-| `type` | `str` | `None` |  |
-| `field_type` | `str` | 'CharField' |  |
-| `description` | `str` | `None` |  |
-| `choices` | `list[typing.Any]` | `None` |  |
-| `default` | `Any` | `None` |  |
-| `widget` | `str` | `None` |  |
+| `inbound_tasks` | `bool` | False |  |
+| `outbound_delegation` | `bool` | False |  |
+
+### `contracts.A2ATransport`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `json_rpc` | `bool` | True |  |
+| `sse` | `bool` | True |  |
+| `push_notifications` | `bool` | False |  |
+
+### `contracts.A2UIResourceImportColumn`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | `None` |  |
+| `type` | `str` | 'string' |  |
 | `required` | `bool` | False |  |
 
-### `contracts.AgentMethodsContract`
+### `contracts.A2UIResourceImportDocument`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+A2UI-shaped resource import surface consumed by Studio.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `Literal['ResourceImport']` | 'ResourceImport' |  |
+| `id` | `str` | **required** |  |
+| `title` | `str` | **required** |  |
+| `resource` | `str` | **required** |  |
+| `accepted_formats` | `list[Literal['csv', 'xlsx']]` | — |  |
+| `fields` | `list[contracts.ResourceFieldDefinition]` | — |  |
+| `columns` | `list[contracts.A2UIResourceImportColumn]` | — |  |
+| `submit` | `A2UISubmitDefinition` | **required** |  |
+| `state` | `dict[str, Any]` | — |  |
+
+### `contracts.A2UISubmitDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -617,18 +605,103 @@ Returns:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `job_start` | `AgentMethodContract` | **required** |  |
-| `job_stop` | `AgentMethodContract` | `None` |  |
-| `job_status` | `AgentMethodContract` | `None` |  |
-| `human_answer` | `AgentMethodContract` | `None` |  |
-| `chat` | `AgentMethodContract` | `None` |  |
-| `custom` | `dict[str, supervaizer.contracts.AgentMethodContract]` | `None` |  |
+| `action` | `str` | **required** |  |
+| `label` | `str` | `None` |  |
+
+### `contracts.ActionResult`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `status` | `Literal['ok', 'error']` | **required** |  |
+| `effects` | `list[contracts.Effect]` | — |  |
+| `job_state` | `ForwardRef('JobStateSnapshot | None')` | `None` |  |
+| `replay_safety` | `ReplaySafetyMetadata` | `None` |  |
+| `setup_plan` | `dict[str, typing.Any]` \| `SetupPlan` | `None` |  |
+| `draft` | `FieldDraft` | `None` |  |
+| `dry_run` | `DryRunOutcome` | `None` |  |
+
+### `contracts.ActorContext`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `user_id` | `str` | **required** |  |
+
+### `contracts.AgentCapabilities`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `surfaces` | `list[str]` | — |  |
+| `surface_definitions` | `list[contracts.SurfaceDefinition]` | — | Display text for declared surfaces, at most one per id. Omitted from the serialized registration when empty. |
+| `actions` | `list[contracts.ActionDefinition]` | — |  |
+| `case_lanes` | `list[contracts.CaseLaneDefinition]` | — |  |
+| `artifact_types` | `list[contracts.ArtifactTypeDefinition]` | — |  |
+| `rule_checkpoints` | `ForwardRef('RuleCheckpointCapability | None')` | `None` |  |
+| `scheduled_start` | `bool` | False |  |
+| `encrypted_job_parameters` | `bool` | False |  |
+
+### `contracts.AgentIdentity`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `slug` | `str` | **required** |  |
+| `display_name` | `str` | **required** |  |
+
+### `contracts.AgentPresentation`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+How Studio presents an agent's work to Basic and Full users.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `labels` | `AgentPresentationLabels` | `None` |  |
+| `collection` | `CollectionPresentation` | `None` |  |
+| `case` | `CasePresentation` | `None` |  |
+| `basic` | `BasicPresentation` | `None` |  |
+
+### `contracts.AgentPresentationLabels`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Optional labels for the four protocol entities shown in Studio.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `mission` | `PresentationLabel` | `None` |  |
+| `job` | `PresentationLabel` | `None` |  |
+| `case` | `PresentationLabel` | `None` |  |
+| `step` | `PresentationLabel` | `None` |  |
 
 ### `contracts.AgentRegistrationContract`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
 Minimal schema for agent registration payloads consumed by Studio.
+
+The v1 ``methods`` field has been removed. Job operations are declared via
+the v2 registration (``Agent.registration``, ``AgentRegistration``) and
+invoked via POST /a2a with action surfaces.
 
 #### Model Fields
 
@@ -639,12 +712,114 @@ Minimal schema for agent registration payloads consumed by Studio.
 | `name` | `str` | **required** |  |
 | `api_path` | `str` | **required** |  |
 | `release_notes_url` | `str` | `None` |  |
-| `methods` | `AgentMethodsContract` \| `dict[str, typing.Any]` | — |  |
 | `parameters_setup` | `list[dict[str, Any]]` | — |  |
 | `data_resources` | `list[contracts.DataResourceContract | dict[str, Any]]` | — |  |
-| `introduction` | `ForwardRef('V2AgentIntroduction | None')` | `None` | Roster text a consumer shows for the agent; omitted when unset. |
-| `full_description` | `ForwardRef('V2AgentFullDescription | None')` | `None` | Long-form markdown or HTML a consumer shows on the agent detail page; omitted when unset. The SDK only types and bounds it; the consumer sanitizes it before rendering. |
+| `introduction` | `ForwardRef('AgentIntroduction | None')` | `None` | Roster text a consumer shows for the agent; omitted when unset. |
+| `full_description` | `ForwardRef('AgentFullDescription | None')` | `None` | Long-form markdown or HTML a consumer shows on the agent detail page; omitted when unset. The SDK only types and bounds it; the consumer sanitizes it before rendering. |
 | `billing_catalog` | `ForwardRef('list[BillingCatalogItem] | None')` | `None` | Billable SKUs the agent may report consumption for; omitted when unset. No prices: the owner workspace prices each SKU in Studio. |
+
+### `contracts.ArtifactRef`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `type` | `str` | **required** |  |
+| `title` | `str` | `None` |  |
+| `external_id` | `str` | `None` |  |
+| `media_type` | `str` | `None` |  |
+
+### `contracts.ArtifactTypeDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `renderer_surface` | `str` | `None` |  |
+
+### `contracts.AwaitingFieldDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `type` | `str` | 'boolean' |  |
+| `required` | `bool` | False |  |
+| `item_fields` | `list[supervaizer.contracts.SetupFieldDefinition]` | `None` |  |
+| `default` | `Any` | `None` |  |
+| `description` | `str` | `None` |  |
+| `placeholder` | `str` | `None` |  |
+| `multiline` | `bool` | False |  |
+| `min_rows` | `int` | `None` |  |
+| `options` | `list[supervaizer.contracts.FieldOption]` | `None` |  |
+| `options_source` | `ResourceFieldOptionsSource` | `None` |  |
+| `depends_on` | `FieldDependsOn` | `None` |  |
+| `validation` | `FieldValidation` | `None` |  |
+
+### `contracts.AwaitingState`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `reason` | `str` | **required** |  |
+| `surface` | `str` | **required** |  |
+| `action` | `str` | **required** |  |
+| `fields` | `list[contracts.AwaitingFieldDefinition]` | — |  |
+| `reopenable` | `bool` | False | Whether an already-answered step may be reopened and resubmitted with edited values. |
+
+### `contracts.BasicPresentation`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+A2UI surfaces that replace the matching Basic Studio views.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `job_surface` | `str` | `None` |  |
+| `case_collection_surface` | `str` | `None` |  |
+| `case_surface` | `str` | `None` |  |
+| `row_actions` | `list[str]` | — |  |
+
+### `contracts.CaseLaneDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `default` | `bool` | False |  |
+
+### `contracts.CasePresentation`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Layouts that Studio may offer for an individual case's steps.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `layouts` | `list[Literal['horizontal', 'vertical']]` | — |  |
+| `default_layout` | `typing.Literal['horizontal', 'vertical']` | `None` |  |
 
 ### `contracts.CaseUpdateEvent`
 
@@ -671,6 +846,47 @@ Minimal schema for agent registration payloads consumed by Studio.
 | `answer` | `dict[str, Any]` | **required** |  |
 | `message` | `str` | `None` |  |
 
+### `contracts.CollectionPresentation`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Views and layouts that Studio may offer for a job's case collection.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `views` | `list[Literal['board', 'list', 'calendar']]` | — |  |
+| `default_view` | `typing.Literal['board', 'list', 'calendar']` | `None` |  |
+| `layouts` | `list[Literal['horizontal', 'vertical', 'deliverables', 'dialog']]` | — |  |
+| `default_layout` | `typing.Literal['horizontal', 'vertical', 'deliverables', 'dialog']` | `None` |  |
+
+### `contracts.ContextAssignment`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `items` | `list[contracts.ContextAssignmentItem]` | **required** |  |
+| `mission_id` | `str` | `None` |  |
+| `job_id` | `str` | **required** |  |
+| `assigned_at` | `str` | **required** |  |
+
+### `contracts.ContextAssignmentItem`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `ref` | `str` | **required** |  |
+| `version` | `int` | **required** |  |
+| `scope` | `Literal['workspace', 'mission']` | **required** |  |
+| `title` | `str` | **required** |  |
+
 ### `contracts.ContractModel`
 
 Base class for SDK-owned wire contract models.
@@ -691,6 +907,85 @@ Canonical controller surface advertised by a Supervaizer server.
 | `api_base_path` | `str` | '/api' |  |
 | `endpoints` | `dict[str, str]` | — |  |
 
+### `contracts.CostEstimate`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+A cost range or an explicit unknown, never a single number.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `status` | `Literal['estimated', 'unknown']` | **required** |  |
+| `unit` | `str` | `None` | Free label shown verbatim, such as USD, tokens or credits. |
+| `min` | `float` | `None` |  |
+| `max` | `float` | `None` |  |
+| `basis` | `str` | `None` | Plain text, for example 'for 50 responses'. |
+
+### `contracts.DashboardDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `surface` | `str` | 'mission.analytics' |  |
+| `widgets` | `list[contracts.DashboardWidgetDefinition]` | — |  |
+
+### `contracts.DashboardWidgetDataRef`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `mode` | `Literal['ref', 'action', 'inline']` | 'ref' |  |
+| `datasetId` | `str` | `None` |  |
+| `action` | `str` | `None` |  |
+| `input` | `dict[str, Any]` | — |  |
+| `values` | `list[dict[str, typing.Any]]` \| `dict[str, typing.Any]` | `None` |  |
+
+### `contracts.DashboardWidgetDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+One graph or metric an agent can send to Studio.
+
+Studio lists the widgets of a registration as a catalog and keeps the
+show/hide choice. ``id`` equals the id of the runtime Dashboard item and
+``kind`` selects its namespace (chart: widgets, table: datasets, metric:
+dataset metrics). The three optional catalog fields are omitted from the
+payload when unset; Studio reads an absent ``kind`` as ``chart``.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `title` | `str` | **required** |  |
+| `description` | `str` | `None` |  |
+| `kind` | `typing.Literal['chart', 'table', 'metric']` | `None` |  |
+| `default_visible` | `bool` | `None` |  |
+| `data` | `DashboardWidgetDataRef` | `None` |  |
+| `layout` | `dict[str, Any]` | — |  |
+| `visualization` | `DashboardWidgetVisualization` | — |  |
+
+### `contracts.DashboardWidgetVisualization`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `Literal['table', 'metric', 'vega-lite', 'custom']` | 'table' |  |
+| `spec` | `dict[str, typing.Any]` | `None` |  |
+
 ### `contracts.DataResourceContextContract`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -702,7 +997,7 @@ Canonical controller surface advertised by a Supervaizer server.
 | `workspace_id` | `str` | `None` |  |
 | `workspace_slug` | `str` | `None` |  |
 | `mission_id` | `str` | `None` |  |
-| `mission` | `V2MissionContext` | `None` |  |
+| `mission` | `MissionContext` | `None` |  |
 | `agent_slug` | `str` | `None` |  |
 | `request_id` | `str` | `None` |  |
 
@@ -755,6 +1050,177 @@ Structured response shape for DataResource list operations.
 |---|---|---|---|
 | `items` | `list[dict[str, Any]]` | — |  |
 
+### `contracts.DatasetDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `auto_surface` | `bool` | False |  |
+| `scope` | `Literal['workspace', 'mission', 'job']` | 'workspace' |  |
+| `display` | `ResourceDisplayDefinition` | `None` |  |
+
+### `contracts.DryRunOutcome`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+What a dry-run action left behind.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `expires_at` | `datetime` | `None` |  |
+| `deletable` | `bool` | **required** |  |
+| `cost_incurred` | `CostEstimate` | `None` |  |
+
+### `contracts.Effect`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `str` | **required** |  |
+| `job_id` | `str` | `None` |  |
+| `case_id` | `str` | `None` |  |
+| `step_id` | `str` | `None` |  |
+| `resource` | `str` | `None` |  |
+| `dataset` | `str` | `None` |  |
+| `artifact_id` | `str` | `None` |  |
+| `status` | `str` | `None` |  |
+| `message` | `str` | `None` |  |
+| `count` | `int` | `None` |  |
+| `item` | `dict[str, typing.Any]` | `None` |  |
+| `items` | `list[dict[str, typing.Any]]` | `None` |  |
+| `rows` | `list[dict[str, typing.Any]]` | `None` |  |
+| `errors` | `list[dict[str, typing.Any]]` | `None` |  |
+| `gaps` | `list[dict[str, typing.Any]]` | `None` |  |
+| `summary` | `dict[str, typing.Any]` | `None` |  |
+| `case` | `dict[str, typing.Any]` | `None` |  |
+| `data` | `dict[str, typing.Any]` | `None` |  |
+
+### `contracts.FieldDependsOn`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Activate a field only while a parent field holds one of the listed values.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `field` | `str` | **required** | Parent field id; parents may chain. |
+| `in_` | `list[str]` | **required** | Stringified parent values that activate this field. |
+
+### `contracts.FieldDraft`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Help-action output: a proposed value for one setup field, never auto-applied.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `field` | `str` | **required** | Target setup field id. |
+| `value` | `Any` | `None` | Proposed value; None for a validate-only result. |
+| `suggestions` | `list[contracts.Suggestion]` | — |  |
+
+### `contracts.FieldOption`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+One selectable choice. Bare strings are rejected so labels stay explicit.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `value` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+
+### `contracts.FieldValidation`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Rules a consumer enforces before submit. Each rule must fit the field type.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `min_length` | `int` | `None` |  |
+| `max_length` | `int` | `None` |  |
+| `pattern` | `str` | `None` | Regular expression, ECMAScript-safe subset. |
+| `min` | `float` | `None` |  |
+| `max` | `float` | `None` |  |
+| `min_items` | `int` | `None` |  |
+| `max_items` | `int` | `None` |  |
+| `message` | `str` | `None` | Shown instead of the generic validation error. |
+
+### `contracts.JobPolicy`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `default_timeout_seconds` | `int` | `None` |  |
+| `offline_start_policy` | `Literal['block']` | 'block' |  |
+| `offline_running_policy` | `Literal['fail_in_studio']` | 'fail_in_studio' |  |
+| `sync` | `JobSyncPolicy` | `None` |  |
+| `setup` | `JobSetupPolicy` | `None` |  |
+
+### `contracts.JobSetupPolicy`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Generic agent-declared job setup actions.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `preview_action` | `str` | 'job.start.preview' |  |
+| `start_action` | `str` | 'job.start' |  |
+| `submit_action` | `str` | 'step.awaiting.submit' |  |
+| `action_scopes` | `list[Literal['workspace', 'job', 'case', 'step']]` | — |  |
+| `plan` | `ForwardRef('dict[str, Any] | SetupPlan | None')` | `None` |  |
+
+### `contracts.JobSnapshot`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `agent_slug` | `str` | **required** |  |
+| `mission_id` | `str` | **required** |  |
+| `status` | `str` | **required** |  |
+| `source` | `JobSource` | **required** |  |
+
+### `contracts.JobSource`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `Literal['fresh_start', 'external']` | **required** |  |
+| `external_ref` | `str` | `None` |  |
+| `previous_job_id` | `str` | `None` |  |
+| `target_type` | `str` | `None` | Agent-declared business object type for external sources (e.g. project). Open vocabulary unlike protocol-fixed fields such as step activity. |
+
 ### `contracts.JobStartRequest`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -767,6 +1233,188 @@ Structured response shape for DataResource list operations.
 | `job_fields` | `dict[str, Any]` | — |  |
 | `encrypted_agent_parameters` | `str` | `None` |  |
 | `rule_snapshot` | `ForwardRef('RuleCheckpointSnapshot | None')` | `None` |  |
+
+### `contracts.JobStateSnapshot`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `job` | `JobSnapshot` | **required** |  |
+| `cases` | `list[contracts.CaseSnapshot]` | — |  |
+
+### `contracts.JobSyncPolicy`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `action` | `str` | 'job.sync' |  |
+| `supported_statuses` | `list[str]` | — |  |
+
+### `contracts.JobSyncResult`
+
+**Inherits from:** [`contracts.ActionResult`](#contractsactionresult)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `external_ref` | `str` | `None` |  |
+| `external_version` | `str` | `None` |  |
+| `sync_cursor` | `str` | `None` |  |
+| `observed_at` | `str` | `None` |  |
+
+### `contracts.MissionContext`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Studio mission sent with a request. The SDK does not read ``metadata`` keys.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `name` | `str` | `None` |  |
+| `metadata` | `dict[str, Any]` | — |  |
+
+### `contracts.MountedResourceViewDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Agent override that mounts an A2UI surface on a full resource view.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `view` | `str` | **required** | Generated resource view replaced by the mount (e.g. import, edit). |
+| `surface` | `str` | **required** | Registered A2UI surface id served for this resource view. |
+
+### `contracts.PresentationLabel`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Agent-defined singular and plural labels for one Studio entity.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `singular` | `str` | **required** |  |
+| `plural` | `str` | **required** |  |
+
+### `contracts.ProtocolVersions`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `a2ui_version` | `str` | **required** |  |
+| `a2ui_catalog_version` | `str` | **required** |  |
+| `a2a_version` | `str` | **required** |  |
+| `ag_ui_version` | `str` | `None` |  |
+
+### `contracts.ReplaySafetyMetadata`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `dedupe_keys` | `list[str]` | — |  |
+| `stable_external_ids_required` | `bool` | True |  |
+| `strictly_idempotent_response` | `bool` | False |  |
+| `convergent` | `bool` | True |  |
+
+### `contracts.ResourceDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `auto_surface` | `bool` | False |  |
+| `scope` | `Literal['workspace', 'mission', 'job']` | 'workspace' |  |
+| `requires_context` | `list[str]` | — |  |
+| `operations` | `list[str]` | — |  |
+| `display` | `ResourceDisplayDefinition` | `None` |  |
+| `fields` | `list[contracts.ResourceFieldDefinition]` | — |  |
+| `mounted_views` | `list[contracts.MountedResourceViewDefinition]` | — |  |
+
+### `contracts.ResourceDisplayDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `title_field` | `str` | `None` |  |
+| `columns` | `list[str]` | — |  |
+| `search_fields` | `list[str]` | — |  |
+
+### `contracts.ResourceFieldDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `type` | `str` | 'string' |  |
+| `required` | `bool` | False |  |
+| `read_only` | `bool` | False |  |
+| `multiline` | `bool` | False |  |
+| `options_source` | `ResourceFieldOptionsSource` | `None` |  |
+| `item_fields` | `list[supervaizer.contracts.SetupFieldDefinition]` | `None` |  |
+| `default` | `Any` | `None` |  |
+| `description` | `str` | `None` |  |
+| `placeholder` | `str` | `None` |  |
+| `min_rows` | `int` | `None` |  |
+| `options` | `list[supervaizer.contracts.FieldOption]` | `None` |  |
+| `depends_on` | `FieldDependsOn` | `None` |  |
+| `validation` | `FieldValidation` | `None` |  |
+
+### `contracts.ResourceFieldOptionsSource`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `Literal['resource']` | 'resource' |  |
+| `resource` | `str` | **required** |  |
+| `value_field` | `str` | 'id' |  |
+| `label_field` | `str` | `None` |  |
+
+### `contracts.RuleCheckpointCapability`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+Opt-in support for Studio before/after rule checkpoints.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `version` | `Literal[1]` | 1 |  |
+| `phases` | `list[Literal['before', 'after']]` | **required** |  |
+| `secret_refs` | `list[str]` | — |  |
 
 ### `contracts.RuleCheckpointRequest`
 
@@ -850,734 +1498,7 @@ Minimal schema for server.register details.
 | `environment` | `str` | `None` |  |
 | `agents` | `list[contracts.AgentRegistrationContract]` | — |  |
 
-### `contracts.V2A2AController`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `agent_card_url` | `str` | **required** |  |
-| `controller_url` | `str` | **required** |  |
-| `transport` | `V2A2ATransport` | — |  |
-| `external_interop` | `V2A2AExternalInterop` | — |  |
-
-### `contracts.V2A2AExternalInterop`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `inbound_tasks` | `bool` | False |  |
-| `outbound_delegation` | `bool` | False |  |
-
-### `contracts.V2A2ATransport`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `json_rpc` | `bool` | True |  |
-| `sse` | `bool` | True |  |
-| `push_notifications` | `bool` | False |  |
-
-### `contracts.V2A2UIResourceImportColumn`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | `None` |  |
-| `type` | `str` | 'string' |  |
-| `required` | `bool` | False |  |
-
-### `contracts.V2A2UIResourceImportDocument`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-A2UI-shaped resource import surface consumed by Studio.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `type` | `Literal['ResourceImport']` | 'ResourceImport' |  |
-| `id` | `str` | **required** |  |
-| `title` | `str` | **required** |  |
-| `resource` | `str` | **required** |  |
-| `accepted_formats` | `list[Literal['csv', 'xlsx']]` | — |  |
-| `fields` | `list[contracts.V2ResourceFieldDefinition]` | — |  |
-| `columns` | `list[contracts.V2A2UIResourceImportColumn]` | — |  |
-| `submit` | `V2A2UISubmitDefinition` | **required** |  |
-| `state` | `dict[str, Any]` | — |  |
-
-### `contracts.V2A2UISubmitDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `action` | `str` | **required** |  |
-| `label` | `str` | `None` |  |
-
-### `contracts.V2ActionResult`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `status` | `Literal['ok', 'error']` | **required** |  |
-| `effects` | `list[contracts.V2Effect]` | — |  |
-| `job_state` | `ForwardRef('V2JobStateSnapshot | None')` | `None` |  |
-| `replay_safety` | `V2ReplaySafetyMetadata` | `None` |  |
-| `setup_plan` | `dict[str, typing.Any]` \| `V2SetupPlan` | `None` |  |
-| `draft` | `V2FieldDraft` | `None` |  |
-| `dry_run` | `V2DryRunOutcome` | `None` |  |
-
-### `contracts.V2ActorContext`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `user_id` | `str` | **required** |  |
-
-### `contracts.V2AgentCapabilities`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `surfaces` | `list[str]` | — |  |
-| `surface_definitions` | `list[contracts.V2SurfaceDefinition]` | — | Display text for declared surfaces, at most one per id. Omitted from the serialized registration when empty. |
-| `actions` | `list[contracts.V2ActionDefinition]` | — |  |
-| `case_lanes` | `list[contracts.V2CaseLaneDefinition]` | — |  |
-| `artifact_types` | `list[contracts.V2ArtifactTypeDefinition]` | — |  |
-| `rule_checkpoints` | `ForwardRef('V2RuleCheckpointCapability | None')` | `None` |  |
-| `scheduled_start` | `bool` | False |  |
-| `encrypted_job_parameters` | `bool` | False |  |
-
-### `contracts.V2AgentIdentity`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `slug` | `str` | **required** |  |
-| `display_name` | `str` | **required** |  |
-
-### `contracts.V2AgentPresentation`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-How Studio presents an agent's work to Basic and Full users.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `labels` | `V2AgentPresentationLabels` | `None` |  |
-| `collection` | `V2CollectionPresentation` | `None` |  |
-| `basic` | `V2BasicPresentation` | `None` |  |
-
-### `contracts.V2AgentPresentationLabels`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Optional labels for the four protocol entities shown in Studio.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `mission` | `V2PresentationLabel` | `None` |  |
-| `job` | `V2PresentationLabel` | `None` |  |
-| `case` | `V2PresentationLabel` | `None` |  |
-| `step` | `V2PresentationLabel` | `None` |  |
-
-### `contracts.V2ArtifactRef`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `type` | `str` | **required** |  |
-| `title` | `str` | `None` |  |
-| `external_id` | `str` | `None` |  |
-| `media_type` | `str` | `None` |  |
-
-### `contracts.V2ArtifactTypeDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `type` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `renderer_surface` | `str` | `None` |  |
-
-### `contracts.V2AwaitingFieldDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `type` | `str` | 'boolean' |  |
-| `required` | `bool` | False |  |
-| `item_fields` | `list[supervaizer.contracts.V2SetupFieldDefinition]` | `None` |  |
-| `default` | `Any` | `None` |  |
-| `description` | `str` | `None` |  |
-| `placeholder` | `str` | `None` |  |
-| `multiline` | `bool` | False |  |
-| `min_rows` | `int` | `None` |  |
-| `options` | `list[supervaizer.contracts.V2FieldOption]` | `None` |  |
-| `options_source` | `V2ResourceFieldOptionsSource` | `None` |  |
-| `depends_on` | `V2FieldDependsOn` | `None` |  |
-| `validation` | `V2FieldValidation` | `None` |  |
-
-### `contracts.V2AwaitingState`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `reason` | `str` | **required** |  |
-| `surface` | `str` | **required** |  |
-| `action` | `str` | **required** |  |
-| `fields` | `list[contracts.V2AwaitingFieldDefinition]` | — |  |
-| `reopenable` | `bool` | False | Whether an already-answered step may be reopened and resubmitted with edited values. |
-
-### `contracts.V2BasicPresentation`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-A2UI surfaces that replace the matching Basic Studio views.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `job_surface` | `str` | `None` |  |
-| `case_collection_surface` | `str` | `None` |  |
-| `case_surface` | `str` | `None` |  |
-| `row_actions` | `list[str]` | — |  |
-
-### `contracts.V2CaseLaneDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `default` | `bool` | False |  |
-
-### `contracts.V2CollectionPresentation`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Views and layouts that Studio may offer for a job's case collection.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `views` | `list[Literal['board', 'list', 'calendar']]` | — |  |
-| `default_view` | `typing.Literal['board', 'list', 'calendar']` | `None` |  |
-| `layouts` | `list[Literal['horizontal', 'vertical', 'deliverables', 'dialog']]` | — |  |
-| `default_layout` | `typing.Literal['horizontal', 'vertical', 'deliverables', 'dialog']` | `None` |  |
-
-### `contracts.V2ContextAssignment`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `items` | `list[contracts.V2ContextAssignmentItem]` | **required** |  |
-| `mission_id` | `str` | `None` |  |
-| `job_id` | `str` | **required** |  |
-| `assigned_at` | `str` | **required** |  |
-
-### `contracts.V2ContextAssignmentItem`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `ref` | `str` | **required** |  |
-| `version` | `int` | **required** |  |
-| `scope` | `Literal['workspace', 'mission']` | **required** |  |
-| `title` | `str` | **required** |  |
-
-### `contracts.V2CostEstimate`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-A cost range or an explicit unknown, never a single number.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `status` | `Literal['estimated', 'unknown']` | **required** |  |
-| `unit` | `str` | `None` | Free label shown verbatim, such as USD, tokens or credits. |
-| `min` | `float` | `None` |  |
-| `max` | `float` | `None` |  |
-| `basis` | `str` | `None` | Plain text, for example 'for 50 responses'. |
-
-### `contracts.V2DashboardDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `surface` | `str` | 'mission.analytics' |  |
-| `widgets` | `list[contracts.V2DashboardWidgetDefinition]` | — |  |
-
-### `contracts.V2DashboardWidgetDataRef`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `mode` | `Literal['ref', 'action', 'inline']` | 'ref' |  |
-| `datasetId` | `str` | `None` |  |
-| `action` | `str` | `None` |  |
-| `input` | `dict[str, Any]` | — |  |
-| `values` | `list[dict[str, typing.Any]]` \| `dict[str, typing.Any]` | `None` |  |
-
-### `contracts.V2DashboardWidgetDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-One graph or metric an agent can send to Studio.
-
-Studio lists the widgets of a registration as a catalog and keeps the
-show/hide choice. ``id`` equals the id of the runtime Dashboard item and
-``kind`` selects its namespace (chart: widgets, table: datasets, metric:
-dataset metrics). The three optional catalog fields are omitted from the
-payload when unset; Studio reads an absent ``kind`` as ``chart``.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `title` | `str` | **required** |  |
-| `description` | `str` | `None` |  |
-| `kind` | `typing.Literal['chart', 'table', 'metric']` | `None` |  |
-| `default_visible` | `bool` | `None` |  |
-| `data` | `V2DashboardWidgetDataRef` | `None` |  |
-| `layout` | `dict[str, Any]` | — |  |
-| `visualization` | `V2DashboardWidgetVisualization` | — |  |
-
-### `contracts.V2DashboardWidgetVisualization`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `type` | `Literal['table', 'metric', 'vega-lite', 'custom']` | 'table' |  |
-| `spec` | `dict[str, typing.Any]` | `None` |  |
-
-### `contracts.V2DatasetDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `auto_surface` | `bool` | False |  |
-| `scope` | `Literal['workspace', 'mission', 'job']` | 'workspace' |  |
-| `display` | `V2ResourceDisplayDefinition` | `None` |  |
-
-### `contracts.V2DryRunOutcome`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-What a dry-run action left behind.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `expires_at` | `datetime` | `None` |  |
-| `deletable` | `bool` | **required** |  |
-| `cost_incurred` | `V2CostEstimate` | `None` |  |
-
-### `contracts.V2Effect`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `type` | `str` | **required** |  |
-| `job_id` | `str` | `None` |  |
-| `case_id` | `str` | `None` |  |
-| `step_id` | `str` | `None` |  |
-| `resource` | `str` | `None` |  |
-| `dataset` | `str` | `None` |  |
-| `artifact_id` | `str` | `None` |  |
-| `status` | `str` | `None` |  |
-| `message` | `str` | `None` |  |
-| `count` | `int` | `None` |  |
-| `item` | `dict[str, typing.Any]` | `None` |  |
-| `items` | `list[dict[str, typing.Any]]` | `None` |  |
-| `rows` | `list[dict[str, typing.Any]]` | `None` |  |
-| `errors` | `list[dict[str, typing.Any]]` | `None` |  |
-| `gaps` | `list[dict[str, typing.Any]]` | `None` |  |
-| `summary` | `dict[str, typing.Any]` | `None` |  |
-| `case` | `dict[str, typing.Any]` | `None` |  |
-| `data` | `dict[str, typing.Any]` | `None` |  |
-
-### `contracts.V2FieldDependsOn`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Activate a field only while a parent field holds one of the listed values.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `field` | `str` | **required** | Parent field id; parents may chain. |
-| `in_` | `list[str]` | **required** | Stringified parent values that activate this field. |
-
-### `contracts.V2FieldDraft`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Help-action output: a proposed value for one setup field, never auto-applied.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `field` | `str` | **required** | Target setup field id. |
-| `value` | `Any` | `None` | Proposed value; None for a validate-only result. |
-| `suggestions` | `list[contracts.V2Suggestion]` | — |  |
-
-### `contracts.V2FieldOption`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-One selectable choice. Bare strings are rejected so labels stay explicit.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `value` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-
-### `contracts.V2FieldValidation`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Rules a consumer enforces before submit. Each rule must fit the field type.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `min_length` | `int` | `None` |  |
-| `max_length` | `int` | `None` |  |
-| `pattern` | `str` | `None` | Regular expression, ECMAScript-safe subset. |
-| `min` | `float` | `None` |  |
-| `max` | `float` | `None` |  |
-| `min_items` | `int` | `None` |  |
-| `max_items` | `int` | `None` |  |
-| `message` | `str` | `None` | Shown instead of the generic validation error. |
-
-### `contracts.V2JobPolicy`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `default_timeout_seconds` | `int` | `None` |  |
-| `offline_start_policy` | `Literal['block']` | 'block' |  |
-| `offline_running_policy` | `Literal['fail_in_studio']` | 'fail_in_studio' |  |
-| `sync` | `V2JobSyncPolicy` | `None` |  |
-| `setup` | `V2JobSetupPolicy` | `None` |  |
-
-### `contracts.V2JobSetupPolicy`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Generic agent-declared job setup actions.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `preview_action` | `str` | 'job.start.preview' |  |
-| `start_action` | `str` | 'job.start' |  |
-| `submit_action` | `str` | 'step.awaiting.submit' |  |
-| `action_scopes` | `list[Literal['workspace', 'job', 'case', 'step']]` | — |  |
-| `plan` | `ForwardRef('dict[str, Any] | V2SetupPlan | None')` | `None` |  |
-
-### `contracts.V2JobSnapshot`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `agent_slug` | `str` | **required** |  |
-| `mission_id` | `str` | **required** |  |
-| `status` | `str` | **required** |  |
-| `source` | `V2JobSource` | **required** |  |
-
-### `contracts.V2JobSource`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `type` | `Literal['fresh_start', 'external']` | **required** |  |
-| `external_ref` | `str` | `None` |  |
-| `previous_job_id` | `str` | `None` |  |
-| `target_type` | `str` | `None` | Agent-declared business object type for external sources (e.g. project). Open vocabulary unlike protocol-fixed fields such as step activity. |
-
-### `contracts.V2JobStateSnapshot`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `job` | `V2JobSnapshot` | **required** |  |
-| `cases` | `list[contracts.V2CaseSnapshot]` | — |  |
-
-### `contracts.V2JobSyncPolicy`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `action` | `str` | 'job.sync' |  |
-| `supported_statuses` | `list[str]` | — |  |
-
-### `contracts.V2JobSyncResult`
-
-**Inherits from:** [`contracts.V2ActionResult`](#contractsv2actionresult)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `external_ref` | `str` | `None` |  |
-| `external_version` | `str` | `None` |  |
-| `sync_cursor` | `str` | `None` |  |
-| `observed_at` | `str` | `None` |  |
-
-### `contracts.V2MissionContext`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Studio mission sent with a request. The SDK does not read ``metadata`` keys.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `name` | `str` | `None` |  |
-| `metadata` | `dict[str, Any]` | — |  |
-
-### `contracts.V2MountedResourceViewDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Agent override that mounts an A2UI surface on a full resource view.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `view` | `str` | **required** | Generated resource view replaced by the mount (e.g. import, edit). |
-| `surface` | `str` | **required** | Registered A2UI surface id served for this resource view. |
-
-### `contracts.V2PresentationLabel`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Agent-defined singular and plural labels for one Studio entity.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `singular` | `str` | **required** |  |
-| `plural` | `str` | **required** |  |
-
-### `contracts.V2ProtocolVersions`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `a2ui_version` | `str` | **required** |  |
-| `a2ui_catalog_version` | `str` | **required** |  |
-| `a2a_version` | `str` | **required** |  |
-| `ag_ui_version` | `str` | `None` |  |
-
-### `contracts.V2ReplaySafetyMetadata`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `dedupe_keys` | `list[str]` | — |  |
-| `stable_external_ids_required` | `bool` | True |  |
-| `strictly_idempotent_response` | `bool` | False |  |
-| `convergent` | `bool` | True |  |
-
-### `contracts.V2ResourceDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `auto_surface` | `bool` | False |  |
-| `scope` | `Literal['workspace', 'mission', 'job']` | 'workspace' |  |
-| `requires_context` | `list[str]` | — |  |
-| `operations` | `list[str]` | — |  |
-| `display` | `V2ResourceDisplayDefinition` | `None` |  |
-| `fields` | `list[contracts.V2ResourceFieldDefinition]` | — |  |
-| `mounted_views` | `list[contracts.V2MountedResourceViewDefinition]` | — |  |
-
-### `contracts.V2ResourceDisplayDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `title_field` | `str` | `None` |  |
-| `columns` | `list[str]` | — |  |
-| `search_fields` | `list[str]` | — |  |
-
-### `contracts.V2ResourceFieldDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `type` | `str` | 'string' |  |
-| `required` | `bool` | False |  |
-| `read_only` | `bool` | False |  |
-| `multiline` | `bool` | False |  |
-| `options_source` | `V2ResourceFieldOptionsSource` | `None` |  |
-| `item_fields` | `list[supervaizer.contracts.V2SetupFieldDefinition]` | `None` |  |
-| `default` | `Any` | `None` |  |
-| `description` | `str` | `None` |  |
-| `placeholder` | `str` | `None` |  |
-| `min_rows` | `int` | `None` |  |
-| `options` | `list[supervaizer.contracts.V2FieldOption]` | `None` |  |
-| `depends_on` | `V2FieldDependsOn` | `None` |  |
-| `validation` | `V2FieldValidation` | `None` |  |
-
-### `contracts.V2ResourceFieldOptionsSource`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `type` | `Literal['resource']` | 'resource' |  |
-| `resource` | `str` | **required** |  |
-| `value_field` | `str` | 'id' |  |
-| `label_field` | `str` | `None` |  |
-
-### `contracts.V2RuleCheckpointCapability`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-Opt-in support for Studio before/after rule checkpoints.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `version` | `Literal[1]` | 1 |  |
-| `phases` | `list[Literal['before', 'after']]` | **required** |  |
-| `secret_refs` | `list[str]` | — |  |
-
-### `contracts.V2SetupFieldDefinition`
+### `contracts.SetupFieldDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1595,19 +1516,19 @@ a list of dicts keyed by item field id, never free text.
 | `id` | `str` | **required** |  |
 | `label` | `str` | **required** |  |
 | `type` | `str` | 'string' |  |
-| `item_fields` | `list[supervaizer.contracts.V2SetupFieldDefinition]` | `None` |  |
+| `item_fields` | `list[supervaizer.contracts.SetupFieldDefinition]` | `None` |  |
 | `required` | `bool` | False |  |
 | `default` | `Any` | `None` |  |
 | `description` | `str` | `None` |  |
 | `placeholder` | `str` | `None` |  |
 | `multiline` | `bool` | False |  |
 | `min_rows` | `int` | `None` |  |
-| `options` | `list[supervaizer.contracts.V2FieldOption]` | `None` |  |
-| `options_source` | `V2ResourceFieldOptionsSource` | `None` |  |
-| `depends_on` | `V2FieldDependsOn` | `None` |  |
-| `validation` | `V2FieldValidation` | `None` |  |
+| `options` | `list[supervaizer.contracts.FieldOption]` | `None` |  |
+| `options_source` | `ResourceFieldOptionsSource` | `None` |  |
+| `depends_on` | `FieldDependsOn` | `None` |  |
+| `validation` | `FieldValidation` | `None` |  |
 
-### `contracts.V2SetupPlan`
+### `contracts.SetupPlan`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1618,10 +1539,10 @@ Typed setup plan; serializes to `confirmation_required` and `steps[]`.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `confirmation_required` | `bool` | True |  |
-| `steps` | `list[contracts.V2SetupStep]` | — |  |
-| `cost_estimate` | `V2CostEstimate` | `None` |  |
+| `steps` | `list[contracts.SetupStep]` | — |  |
+| `cost_estimate` | `CostEstimate` | `None` |  |
 
-### `contracts.V2SetupStep`
+### `contracts.SetupStep`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1633,10 +1554,10 @@ Typed setup plan; serializes to `confirmation_required` and `steps[]`.
 | `title` | `str` | **required** |  |
 | `description` | `str` | `None` |  |
 | `status` | `Literal['pending', 'awaiting', 'done', 'skipped']` | 'pending' |  |
-| `fields` | `list[contracts.V2SetupFieldDefinition]` | — |  |
+| `fields` | `list[contracts.SetupFieldDefinition]` | — |  |
 | `help_actions` | `list[str]` | — | Ids of actions declared with kind='help' in the registration. |
 
-### `contracts.V2StepSnapshot`
+### `contracts.StepSnapshot`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1651,11 +1572,11 @@ Typed setup plan; serializes to `confirmation_required` and `steps[]`.
 | `external_id` | `str` | `None` |  |
 | `cost` | `float` | `None` |  |
 | `is_final` | `bool` | `None` |  |
-| `awaiting` | `V2AwaitingState` | `None` |  |
-| `outputs` | `list[contracts.V2ArtifactRef]` | — |  |
+| `awaiting` | `AwaitingState` | `None` |  |
+| `outputs` | `list[contracts.ArtifactRef]` | — |  |
 | `tags` | `list[str]` | `None` |  |
 
-### `contracts.V2Suggestion`
+### `contracts.Suggestion`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1668,7 +1589,7 @@ Typed setup plan; serializes to `confirmation_required` and `steps[]`.
 | `field` | `str` | `None` |  |
 | `proposed_value` | `Any` | `None` |  |
 
-### `contracts.V2SurfaceDefinition`
+### `contracts.SurfaceDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1686,7 +1607,7 @@ those ids.
 | `label` | `str` | `None` | Short caption a consumer may show instead of one derived from the id. Plain text; display only, never an authorization input. |
 | `description` | `str` | `None` | One or two plain-language sentences a consumer may show as help text, such as a tooltip. Plain text; display only, never an authorization input. |
 
-### `contracts.V2SurfaceRequest`
+### `contracts.SurfaceRequest`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1695,8 +1616,8 @@ those ids.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `request_id` | `str` | **required** |  |
-| `actor` | `V2ActorContext` | **required** |  |
-| `workspace` | `V2WorkspaceContext` | **required** |  |
+| `actor` | `ActorContext` | **required** |  |
+| `workspace` | `WorkspaceContext` | **required** |  |
 | `mission_id` | `str` | **required** |  |
 | `agent_slug` | `str` | **required** |  |
 | `surface` | `str` | **required** |  |
@@ -1705,10 +1626,10 @@ those ids.
 | `job_id` | `str` | `None` |  |
 | `case_id` | `str` | `None` |  |
 | `step_id` | `str` | `None` |  |
-| `mission` | `V2MissionContext` | `None` |  |
-| `workspace_authorization` | `V2VerifiedWorkspaceContext` | `None` |  |
+| `mission` | `MissionContext` | `None` |  |
+| `workspace_authorization` | `VerifiedWorkspaceContext` | `None` |  |
 
-### `contracts.V2SurfaceResult`
+### `contracts.SurfaceResult`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1721,7 +1642,7 @@ those ids.
 | `a2ui_catalog_version` | `str` | `None` |  |
 | `document` | `dict[str, Any]` | — |  |
 
-### `contracts.V2VerifiedWorkspaceContext`
+### `contracts.VerifiedWorkspaceContext`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1738,7 +1659,7 @@ those ids.
 | `scopes` | `list[str]` | — |  |
 | `agent_workspace_ref` | `str` | `None` |  |
 
-### `contracts.V2WorkspaceAuthorizationSettings`
+### `contracts.WorkspaceAuthorizationSettings`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1753,7 +1674,7 @@ those ids.
 | `jwks_url` | `str` | `None` |  |
 | `leeway_seconds` | `int` | 30 |  |
 
-### `contracts.V2WorkspaceBindingCreateDefinition`
+### `contracts.WorkspaceBindingCreateDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1763,9 +1684,9 @@ those ids.
 |---|---|---|---|
 | `surface` | `str` | 'workspace_binding.create' |  |
 | `action` | `str` | 'workspace_binding.create' |  |
-| `fields` | `list[contracts.V2ResourceFieldDefinition]` | — |  |
+| `fields` | `list[contracts.ResourceFieldDefinition]` | — |  |
 
-### `contracts.V2WorkspaceBindingDefinition`
+### `contracts.WorkspaceBindingDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1778,10 +1699,10 @@ those ids.
 | `reference_label` | `str` | 'Agent workspace reference' |  |
 | `reference_help` | `str` | 'Select or create the agent-side record this Studio workspace may access.' |  |
 | `reference_placeholder` | `str` | 'Example: workspace-prod' |  |
-| `existing` | `V2WorkspaceBindingExistingDefinition` | `None` |  |
-| `create` | `V2WorkspaceBindingCreateDefinition` | `None` |  |
+| `existing` | `WorkspaceBindingExistingDefinition` | `None` |  |
+| `create` | `WorkspaceBindingCreateDefinition` | `None` |  |
 
-### `contracts.V2WorkspaceBindingExistingDefinition`
+### `contracts.WorkspaceBindingExistingDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1793,7 +1714,7 @@ those ids.
 | `value_field` | `str` | 'agent_workspace_ref' |  |
 | `label_field` | `str` | 'display_name' |  |
 
-### `contracts.V2WorkspaceContext`
+### `contracts.WorkspaceContext`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
 
@@ -1817,10 +1738,10 @@ Studio request context passed to DataResource callbacks.
 | `workspace_id` | `str` | `None` |  |
 | `workspace_slug` | `str` | `None` |  |
 | `mission_id` | `str` | `None` |  |
-| `mission` | `V2MissionContext` | `None` |  |
+| `mission` | `MissionContext` | `None` |  |
 | `agent_slug` | `str` | **required** |  |
 | `request_id` | `str` | `None` |  |
-| `workspace_authorization` | `V2VerifiedWorkspaceContext` | `None` |  |
+| `workspace_authorization` | `VerifiedWorkspaceContext` | `None` |  |
 
 ### `data_resource.DataResourceField`
 
@@ -2051,6 +1972,31 @@ _No additional fields beyond parent class._
 | `stop_on_error` | `bool` | True |  |
 | `job_start_time` | `float` | `None` |  |
 
+### `migrate.FileRewrite`
+
+FileRewrite(path: 'Path', original: 'str', rewritten: 'str', hits: 'tuple[RewriteHit, ...]', removed: 'tuple[RewriteHit, ...]')
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `path` | `Path` | **required** |  |
+| `original` | `str` | **required** |  |
+| `rewritten` | `str` | **required** |  |
+| `hits` | `tuple[RewriteHit, ...]` | **required** |  |
+| `removed` | `tuple[RewriteHit, ...]` | **required** |  |
+
+### `migrate.RewriteHit`
+
+RewriteHit(path: 'Path', line: 'int', kind: 'str', old: 'str', new: 'str | None', text: 'str')
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `path` | `Path` | **required** |  |
+| `line` | `int` | **required** |  |
+| `kind` | `str` | **required** |  |
+| `old` | `str` | **required** |  |
+| `new` | `str | None` | **required** |  |
+| `text` | `str` | **required** |  |
+
 ### `protocol.a2a.controller.JsonRpcError`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -2111,7 +2057,7 @@ Standard error response model
 | `error` | `str` | **required** |  |
 | `error_type` | `<enum 'ErrorType'>` | **required** |  |
 | `detail` | `str` | `None` |  |
-| `timestamp` | `datetime` | datetime.datetime(2026, 12, 2, 19, 8, 3, 761096) |  |
+| `timestamp` | `datetime` | datetime.datetime(2026, 12, 6, 19, 30, 5, 919922) |  |
 | `status_code` | `int` | **required** |  |
 
 ### `routes.RegistrationRefreshRequest`
@@ -2179,4 +2125,4 @@ A base class for creating Pydantic models.
 | `jti` | `str` | `None` |  |
 
 
-*Uploaded on 2026-12-02 19:08:03*
+*Uploaded on 2026-12-06 19:30:05*

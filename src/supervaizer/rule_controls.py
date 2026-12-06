@@ -29,7 +29,7 @@ from supervaizer.contracts import (
     RuleCheckpointResponse,
     RuleCheckpointResume,
     RuleCheckpointSnapshot,
-    V2ActionRequest,
+    ActionRequest,
 )
 
 if TYPE_CHECKING:
@@ -81,7 +81,7 @@ class RuleCheckpointGate:
     def from_job_start(
         cls,
         account: Account,
-        request: JobStartRequest | V2ActionRequest,
+        request: JobStartRequest | ActionRequest,
         *,
         secret_refs: tuple[str, ...] = (),
         agent_slug: str | None = None,
@@ -89,7 +89,7 @@ class RuleCheckpointGate:
         """Require the frozen snapshot before running a governed job.
 
         A v1 ``JobStartRequest`` names no agent, so pass ``agent_slug``; a
-        ``V2ActionRequest`` carries its own.
+        ``ActionRequest`` carries its own.
         """
         if isinstance(request, JobStartRequest):
             snapshot = request.rule_snapshot

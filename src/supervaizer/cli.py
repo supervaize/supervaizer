@@ -126,6 +126,24 @@ scaffold_app = typer.Typer(help="Scaffold commands for creating project files")
 app.add_typer(scaffold_app, name="scaffold", invoke_without_command=True)
 
 
+@app.command("migrate")
+def migrate_command(
+    paths: list[str] = typer.Argument(
+        ...,
+        help="Files or directories of agent source to rewrite",
+    ),
+    write: bool = typer.Option(
+        False,
+        "--write",
+        help="Apply rewrites in place (default is a dry-run diff)",
+    ),
+) -> None:
+    """Rewrite pre-2.0 V2-prefixed API names to the current public names."""
+    from supervaizer.migrate import main as migrate_main
+
+    raise typer.Exit(code=migrate_main([*(["--write"] if write else []), *paths]))
+
+
 def _env_flag_is_true(name: str) -> bool:
     return os.environ.get(name, "").lower() in ("true", "1", "yes")
 

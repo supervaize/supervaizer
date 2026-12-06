@@ -42,8 +42,8 @@ from supervaizer.common import log
 from supervaizer.contracts import (
     MISSION_ID_HEADER,
     MISSION_METADATA_HEADER,
-    V2MissionContext,
-    V2WorkspaceContext,
+    MissionContext,
+    WorkspaceContext,
     decode_mission_metadata_header,
 )
 from supervaizer.data_resource import DataResource, DataResourceContext
@@ -329,7 +329,7 @@ def _make_import_handler(
 def _context_from_request(
     request: Request, agent_slug: str, server: Server, required_scope: str
 ) -> DataResourceContext:
-    raw_workspace = V2WorkspaceContext(
+    raw_workspace = WorkspaceContext(
         id=request.headers.get("X-Supervaize-Workspace-Id") or "",
         slug=request.headers.get("X-Supervaize-Workspace-Slug"),
     )
@@ -368,7 +368,7 @@ def _context_from_request(
 
 def _mission_from_request(
     request: Request, mission_id: str | None
-) -> V2MissionContext | None:
+) -> MissionContext | None:
     encoded_metadata = request.headers.get(MISSION_METADATA_HEADER)
     if encoded_metadata is None:
         return None
@@ -381,7 +381,7 @@ def _mission_from_request(
         metadata = decode_mission_metadata_header(encoded_metadata)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return V2MissionContext(id=mission_id, metadata=metadata)
+    return MissionContext(id=mission_id, metadata=metadata)
 
 
 def _resource_scope(resource: DataResource, operation: str) -> str:

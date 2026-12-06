@@ -16,8 +16,6 @@ from pytest_mock import MockerFixture
 from supervaizer import (
     Account,
     Agent,
-    AgentMethod,
-    AgentMethods,
     Case,
     EntityStatus,
     Job,
@@ -28,8 +26,8 @@ from supervaizer import (
 from supervaizer.admin import workbench_routes
 from supervaizer.admin.routes import create_admin_routes
 from supervaizer.admin.workbench_routes import create_workbench_ws_routes
-from supervaizer.agent import AgentMethodField
 from supervaizer.case import Cases
+from supervaizer.contracts import build_agent_registration
 from supervaizer.job import Jobs
 from tests.admin_rig import Page
 
@@ -39,7 +37,12 @@ AGENT_NAME = "Workbench Agent"
 
 
 class WorkbenchRig:
-    """The admin and workbench routers on an app that serves one live agent."""
+    """The admin and workbench routers on an app that serves one live agent.
+
+    Uses Supervaizer v2 registration. The v1 methods API has been removed.
+    stoppable and reports_status parameters are retained for compatibility
+    but no longer affect route behaviour.
+    """
 
     def __init__(
         self,
@@ -49,29 +52,25 @@ class WorkbenchRig:
         stoppable: bool = True,
         reports_status: bool = True,
         parameters: list[Parameter] | None = None,
-        start_fields: list[AgentMethodField] | None = None,
+        start_fields: list[Any] | None = None,
     ) -> None:
         Cases().reset()
         Jobs().reset()
-        methods = AgentMethods(
-            job_start=AgentMethod(
-                name="job_start", method="test_module.start", fields=start_fields
-            ),
-            job_stop=AgentMethod(name="job_stop", method="test_module.stop")
-            if stoppable
-            else None,
-            job_status=AgentMethod(name="job_status", method="test_module.status")
-            if reports_status
-            else None,
+        # v1 methods removed; use v2 registration
+        registration = build_agent_registration(
+            agent_slug="workbench-agent",
+            display_name=AGENT_NAME,
+            a2ui_catalog_version="test-1.0.0",
+            actions=["job.start", "job.sync"],
         )
         self.agent = Agent(
             name=AGENT_NAME,
             version="1.0.0",
             description="Agent for workbench tests",
-            methods=methods,
             parameters_setup=ParametersSetup.from_list(parameters)
             if parameters
             else None,
+            registration=registration,
         )
         context = JobContext(
             workspace_id="ws",

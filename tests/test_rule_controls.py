@@ -23,8 +23,8 @@ from supervaizer.contracts import (
     RuleCheckpointResponse,
     RuleCheckpointResume,
     RuleCheckpointSnapshot,
-    V2ActionRequest,
-    V2AgentCapabilities,
+    ActionRequest,
+    AgentCapabilities,
 )
 from supervaizer.lifecycle import EntityStatus
 from supervaizer.rule_controls import (
@@ -61,10 +61,10 @@ def _response(status: str, snapshot_hash: str = "snapshot-1") -> Any:
 
 
 def test_rule_checkpoints_are_explicit_capability() -> None:
-    undeclared = V2AgentCapabilities()
+    undeclared = AgentCapabilities()
     assert undeclared.rule_checkpoints is None
     assert "rule_checkpoints" not in undeclared.model_dump(mode="json")
-    capability = V2AgentCapabilities(
+    capability = AgentCapabilities(
         rule_checkpoints={
             "phases": ["before", "after"],
             "secret_refs": ["case.metadata.customer_secret"],
@@ -109,7 +109,7 @@ def test_gate_from_job_start_keeps_declared_secret_refs(account_fixture: Any) ->
 
 
 def test_gate_from_v2_action_request_reads_rule_snapshot(account_fixture: Any) -> None:
-    request = V2ActionRequest(
+    request = ActionRequest(
         request_id="request-1",
         actor={"user_id": "studio"},
         workspace={"id": "workspace-1"},
@@ -673,7 +673,7 @@ async def test_resume_from_another_agent_does_not_release_gate(
 
     def resume_as(agent_slug: str) -> Any:
         return _rule_checkpoint_resume_handler(
-            V2ActionRequest(
+            ActionRequest(
                 request_id="request-1",
                 actor={"user_id": "studio"},
                 workspace={"id": "workspace-1"},
@@ -866,7 +866,7 @@ async def test_a2a_resume_handler_delivers_studio_payload(account_fixture: Any) 
     )
     await asyncio.sleep(0)
     result = _rule_checkpoint_resume_handler(
-        V2ActionRequest(
+        ActionRequest(
             request_id="request-1",
             actor={"user_id": "studio"},
             workspace={"id": "workspace-1"},
@@ -1592,7 +1592,7 @@ def test_checkpoint_resume_reports_delivery_and_identifies_the_job(
                 },
             },
         )
-    request = V2ActionRequest(
+    request = ActionRequest(
         request_id="request-1",
         actor={"user_id": "studio"},
         workspace={"id": "workspace-1"},

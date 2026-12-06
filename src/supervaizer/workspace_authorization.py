@@ -27,9 +27,9 @@ from pydantic import Field, ValidationError, field_validator
 from supervaizer.common import is_local_mode
 from supervaizer.contracts import (
     ContractModel,
-    V2VerifiedWorkspaceContext,
-    V2WorkspaceAuthorizationSettings,
-    V2WorkspaceContext,
+    VerifiedWorkspaceContext,
+    WorkspaceAuthorizationSettings,
+    WorkspaceContext,
 )
 
 WORKSPACE_AUTHORIZATION_HEADER = "X-Supervaize-Workspace-Authorization"
@@ -85,17 +85,17 @@ def workspace_authorization_enabled(server: Any) -> bool:
 
 def get_workspace_authorization_settings(
     server: Any,
-) -> V2WorkspaceAuthorizationSettings:
+) -> WorkspaceAuthorizationSettings:
     value = getattr(server, "workspace_authorization", None)
-    if isinstance(value, V2WorkspaceAuthorizationSettings):
+    if isinstance(value, WorkspaceAuthorizationSettings):
         return value
     if value is None:
-        return V2WorkspaceAuthorizationSettings()
-    return V2WorkspaceAuthorizationSettings.model_validate(value)
+        return WorkspaceAuthorizationSettings()
+    return WorkspaceAuthorizationSettings.model_validate(value)
 
 
 def validate_workspace_authorization_settings(
-    settings: V2WorkspaceAuthorizationSettings,
+    settings: WorkspaceAuthorizationSettings,
 ) -> None:
     if not settings.enabled:
         return
@@ -138,9 +138,9 @@ def build_local_mode_workspace_context(
     *,
     server: Any,
     required_scopes: Iterable[str],
-    request_workspace: V2WorkspaceContext,
+    request_workspace: WorkspaceContext,
     agent_slug: str,
-) -> V2VerifiedWorkspaceContext:
+) -> VerifiedWorkspaceContext:
     """Return an unverified workspace context labelled with the local-mode grant.
 
     Nothing here comes from Studio: the workspace is whatever the caller sent,
@@ -148,7 +148,7 @@ def build_local_mode_workspace_context(
     it with ``grant_id == LOCAL_MODE_WORKSPACE_GRANT_ID``.
     """
     agent = _get_agent_by_slug(server, agent_slug)
-    return V2VerifiedWorkspaceContext(
+    return VerifiedWorkspaceContext(
         grant_id=LOCAL_MODE_WORKSPACE_GRANT_ID,
         workspace_id=request_workspace.id,
         workspace_slug=request_workspace.slug,
@@ -174,10 +174,10 @@ def verify_workspace_authorization_for_request(
     server: Any,
     token: str | None,
     required_scopes: Iterable[str],
-    request_workspace: V2WorkspaceContext,
+    request_workspace: WorkspaceContext,
     agent_slug: str,
     require_configured: bool = True,
-) -> V2VerifiedWorkspaceContext | None:
+) -> VerifiedWorkspaceContext | None:
     settings = get_workspace_authorization_settings(server)
     if not settings.enabled:
         if require_configured:
@@ -207,7 +207,7 @@ def verify_workspace_authorization_for_request(
         leeway_seconds=settings.leeway_seconds,
         expected_server_id=_expected_server_id(server, settings),
     )
-    return V2VerifiedWorkspaceContext(
+    return VerifiedWorkspaceContext(
         grant_id=claims.grant_id,
         workspace_id=claims.workspace_id,
         workspace_slug=claims.workspace_slug,
@@ -224,10 +224,10 @@ async def verify_workspace_authorization_for_request_async(
     server: Any,
     token: str | None,
     required_scopes: Iterable[str],
-    request_workspace: V2WorkspaceContext,
+    request_workspace: WorkspaceContext,
     agent_slug: str,
     require_configured: bool = True,
-) -> V2VerifiedWorkspaceContext | None:
+) -> VerifiedWorkspaceContext | None:
     return await asyncio.to_thread(
         verify_workspace_authorization_for_request,
         server=server,
@@ -242,7 +242,7 @@ async def verify_workspace_authorization_for_request_async(
 def _verify_signed_token(
     *,
     token: str,
-    settings: V2WorkspaceAuthorizationSettings,
+    settings: WorkspaceAuthorizationSettings,
     expected_audience: str,
 ) -> WorkspaceAuthorizationClaims:
     header, payload, signature, signed_data = _split_jwt(token)
@@ -296,7 +296,7 @@ def _validate_claims_against_request(
     claims: WorkspaceAuthorizationClaims,
     server: Any,
     agent_slug: str,
-    request_workspace: V2WorkspaceContext,
+    request_workspace: WorkspaceContext,
     required_scopes: list[str],
     leeway_seconds: int,
     expected_server_id: str,
@@ -357,7 +357,7 @@ def _validate_claim_agent(
 
 def _validate_claim_workspace(
     claims: WorkspaceAuthorizationClaims,
-    request_workspace: V2WorkspaceContext,
+    request_workspace: WorkspaceContext,
 ) -> None:
     if claims.workspace_id != request_workspace.id:
         raise WorkspaceAuthorizationError(
@@ -390,7 +390,7 @@ def _validate_claim_scopes(
         )
 
 
-def _expected_server_id(server: Any, settings: V2WorkspaceAuthorizationSettings) -> str:
+def _expected_server_id(server: Any, settings: WorkspaceAuthorizationSettings) -> str:
     audience_prefix = "supervaizer-server:"
     if settings.audience and settings.audience.startswith(audience_prefix):
         return settings.audience[len(audience_prefix) :]
@@ -453,7 +453,7 @@ def _split_jwt(
 def _load_public_key(
     *,
     header: dict[str, Any],
-    settings: V2WorkspaceAuthorizationSettings,
+    settings: WorkspaceAuthorizationSettings,
 ) -> WorkspaceAuthorizationPublicKey:
     if settings.public_key_pem:
         return _load_public_key_pem(settings.public_key_pem)

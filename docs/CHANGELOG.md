@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Drop the v2 prefix (breaking)** — The public Python API and the three Studio wire keys no longer use a `v2` name. `V2ActionRequest` becomes `ActionRequest`, `build_v2_agent_registration` becomes `build_agent_registration`, `Agent.supervaizer_v2_registration` becomes `registration`, and `@server.v2_action` / `@server.v2_surface` become `@server.action` / `@server.surface`. Registration payloads send `registration` instead of `supervaizer_v2`. The A2A agent card puts the registration object directly under `supervaizer` (no nested `v2`). Job events are `supervaizer.job.updated` and `supervaizer.job.refresh_requested`. The only agent-card URL is `/.well-known/agents/{slug}_agent.json`. The old `AgentMethod` / `/jobs` stack is removed; an agent must declare `registration`. Migrate agent source with `python -m supervaizer.migrate` (or `supervaizer migrate`). Studio must dual-read the new keys before controllers on this release register. Publish with `just ship major` (2.0.0). See `docs/2026_05_SUPERVAIZER.md`.
+
 ## [1.14.0] - 2026-12-02
 
 What's new, with examples: `docs/release_notes_v1_14_0.md`.

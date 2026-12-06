@@ -21,14 +21,14 @@ from supervaizer.contracts import (
     WORKSPACE_BINDING_CREATE_SURFACE,
     WORKSPACE_BINDING_OPTIONS_ACTION,
     ContractModel,
-    V2ActionRequest,
-    V2ActionResult,
-    V2SurfaceRequest,
-    V2SurfaceResult,
-    V2VerifiedWorkspaceContext,
-    V2WorkspaceContext,
+    ActionRequest,
+    ActionResult,
+    SurfaceRequest,
+    SurfaceResult,
+    VerifiedWorkspaceContext,
+    WorkspaceContext,
 )
-from supervaizer.protocol.a2a.events import A2A_EFFECT_EVENT, publish_v2_event
+from supervaizer.protocol.a2a.events import A2A_EFFECT_EVENT, publish_event
 from supervaizer.protocol.a2a.job_parameters import decrypt_job_parameters
 from supervaizer.workspace_authorization import (
     LOCAL_MODE_WORKSPACE_GRANT_ID,
@@ -62,12 +62,12 @@ _JOB_PARAMETER_FIELDS = frozenset({
 })
 
 ActionHandler = Callable[
-    [V2ActionRequest],
-    V2ActionResult | dict[str, Any] | Awaitable[V2ActionResult | dict[str, Any]],
+    [ActionRequest],
+    ActionResult | dict[str, Any] | Awaitable[ActionResult | dict[str, Any]],
 ]
 SurfaceHandler = Callable[
-    [V2SurfaceRequest],
-    V2SurfaceResult | dict[str, Any] | Awaitable[V2SurfaceResult | dict[str, Any]],
+    [SurfaceRequest],
+    SurfaceResult | dict[str, Any] | Awaitable[SurfaceResult | dict[str, Any]],
 ]
 ActionHandlerKey = tuple[str, str]
 SurfaceHandlerKey = tuple[str, str]
@@ -93,7 +93,7 @@ class JsonRpcResponse(ContractModel):
     error: JsonRpcError | None = None
 
 
-def register_v2_action_handler(
+def register_action_handler(
     server: Server,
     action: str,
     handler: ActionHandler,
@@ -107,7 +107,7 @@ def register_v2_action_handler(
     )
 
 
-def register_v2_surface_handler(
+def register_surface_handler(
     server: Server,
     surface: str,
     handler: SurfaceHandler,
@@ -235,8 +235,8 @@ async def _dispatch_action(
         handler_result = handler(action_request)
         if isawaitable(handler_result):
             handler_result = await handler_result
-        result = V2ActionResult.model_validate(handler_result)
-        publish_v2_event(
+        result = ActionResult.model_validate(handler_result)
+        publish_event(
             server,
             A2A_EFFECT_EVENT,
             {
@@ -274,8 +274,8 @@ async def _dispatch_action(
 
 def _load_job_parameters(
     server: Server,
-    request: V2ActionRequest,
-    workspace: V2VerifiedWorkspaceContext | None,
+    request: ActionRequest,
+    workspace: VerifiedWorkspaceContext | None,
     envelope: str,
 ) -> dict[str, SecretStr]:
     if (
@@ -290,8 +290,8 @@ def _load_job_parameters(
     )
     if (
         agent is None
-        or agent.supervaizer_v2_registration is None
-        or not agent.supervaizer_v2_registration.capabilities.encrypted_job_parameters
+        or agent.registration is None
+        or not agent.registration.capabilities.encrypted_job_parameters
         or agent.parameters_setup is None
     ):
         raise ValueError("The agent has not enabled encrypted job parameters")
@@ -377,7 +377,7 @@ async def _dispatch_surface(
         handler_result = handler(surface_request)
         if isawaitable(handler_result):
             handler_result = await handler_result
-        result = V2SurfaceResult.model_validate(handler_result)
+        result = SurfaceResult.model_validate(handler_result)
     except Exception:
         log.exception(
             "[A2A] Supervaizer v2 surface handler failed: agent_slug={} surface={}",
@@ -402,9 +402,9 @@ async def _authorize_workspace(
     *,
     token: str | None,
     required_scopes: list[str],
-    request_workspace: V2WorkspaceContext,
+    request_workspace: WorkspaceContext,
     agent_slug: str,
-) -> V2VerifiedWorkspaceContext | None:
+) -> VerifiedWorkspaceContext | None:
     # Local mode replaces only the "not configured" failure; any configured
     # verifier or Studio account keeps the fail-closed token check.
     if local_mode_workspace_authorization_bypassed(server):
@@ -424,14 +424,14 @@ async def _authorize_workspace(
     )
 
 
-def _validate_action_request(params: dict[str, Any]) -> V2ActionRequest:
+def _validate_action_request(params: dict[str, Any]) -> ActionRequest:
     action_payload = params.get("action_request", params)
-    return V2ActionRequest.model_validate(action_payload)
+    return ActionRequest.model_validate(action_payload)
 
 
-def _validate_surface_request(params: dict[str, Any]) -> V2SurfaceRequest:
+def _validate_surface_request(params: dict[str, Any]) -> SurfaceRequest:
     surface_payload = params.get("surface_request", params)
-    return V2SurfaceRequest.model_validate(surface_payload)
+    return SurfaceRequest.model_validate(surface_payload)
 
 
 def _action_requires_workspace_authorization(action: str) -> bool:
@@ -444,10 +444,10 @@ def _surface_requires_workspace_authorization(surface: str) -> bool:
 
 def _get_action_handlers(server: Server) -> dict[ActionHandlerKey, ActionHandler]:
     state = server.app.state
-    handlers = getattr(state, "supervaizer_v2_action_handlers", None)
+    handlers = getattr(state, "action_handlers", None)
     if handlers is None:
         handlers = {}
-        state.supervaizer_v2_action_handlers = handlers
+        state.action_handlers = handlers
     return handlers
 
 
@@ -455,10 +455,10 @@ def _get_surface_handlers(
     server: Server,
 ) -> dict[SurfaceHandlerKey, SurfaceHandler]:
     state = server.app.state
-    handlers = getattr(state, "supervaizer_v2_surface_handlers", None)
+    handlers = getattr(state, "surface_handlers", None)
     if handlers is None:
         handlers = {}
-        state.supervaizer_v2_surface_handlers = handlers
+        state.surface_handlers = handlers
     return handlers
 
 

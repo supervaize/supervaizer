@@ -18,7 +18,7 @@ Supervaizer does not contain agent business logic. Agents declare their resource
 ## Start Here
 
 - [Product feature map](docs/product/feature-map.md) — workflows, routes, and the pytest that covers each one
-- [Supervaizer v2 concepts](docs/2026_05_SUPERVAIZER_v2.md)
+- [Supervaizer concepts](docs/2026_05_SUPERVAIZER.md)
 - [Protocols: A2A, A2UI, AG-UI, and Supervaizer v2](docs/2026_05_PROTOCOLS.md)
 - [CLI reference](docs/2025_08_CLI.md)
 - [API surfaces and authentication](docs/2025_08_REST_API.md)
@@ -85,11 +85,11 @@ Open these endpoints:
 
 ### 3. Inspect The Hello World Example
 
-The built-in agent is the v2 reference implementation:
+The built-in agent is the reference implementation:
 
 - Local built-in implementation: [src/supervaizer/examples/hello_world_agent.py](src/supervaizer/examples/hello_world_agent.py)
 - Local server registration: [src/supervaizer/examples/local_server.py](src/supervaizer/examples/local_server.py)
-- Public repository: [supervaize/supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world). It shows the standalone project layout but still uses the v1 `AgentMethodField` style; model new agents on the built-in v2 agent instead.
+- Public repository: [supervaize/supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world). It shows the standalone project layout and the registration + action/surface contract.
 
 Run the standalone example:
 
@@ -102,9 +102,9 @@ uv pip install -e .
 supervaizer start
 ```
 
-### 4. Add A V2 Controller To Your Agent
+### 4. Add A Controller To Your Agent
 
-Run `supervaizer scaffold` to create `supervaizer_control.py`, or write the file yourself. It is a complete v2 agent: one registration, one surface, and one action. The scaffolded file also builds a Studio `Account` from the environment; local mode ignores it.
+Run `supervaizer scaffold` to create `supervaizer_control.py`, or write the file yourself. It is a complete agent: one registration, one surface, and one action. The scaffolded file also builds a Studio `Account` from the environment; local mode ignores it.
 
 ```python
 from typing import Any
@@ -112,16 +112,16 @@ from typing import Any
 from supervaizer import (
     Agent,
     Server,
-    V2ActionRequest,
-    V2SurfaceRequest,
-    build_v2_agent_registration,
+    ActionRequest,
+    SurfaceRequest,
+    build_agent_registration,
 )
 
 agent = Agent(
     name="My Agent",
     version="0.1.0",
-    description="My Supervaizer v2 agent.",
-    supervaizer_v2_registration=build_v2_agent_registration(
+    description="My Supervaizer agent.",
+    registration=build_agent_registration(
         agent_slug="my-agent",  # must equal Agent.slug, the slugified name
         display_name="My Agent",
         a2ui_catalog_version="my-agent-ui.1",  # bump when your surfaces change
@@ -133,8 +133,8 @@ agent = Agent(
 server = Server(agents=[agent])
 
 
-@server.v2_surface("job.start", agent_slug=agent.slug)
-def job_start_form(request: V2SurfaceRequest) -> dict[str, Any]:
+@server.surface("job.start", agent_slug=agent.slug)
+def job_start_form(request: SurfaceRequest) -> dict[str, Any]:
     return {
         "surface": request.surface,
         "document": {
@@ -148,8 +148,8 @@ def job_start_form(request: V2SurfaceRequest) -> dict[str, Any]:
     }
 
 
-@server.v2_action("job.start", agent_slug=agent.slug)
-def start_job(request: V2ActionRequest) -> dict[str, Any]:
+@server.action("job.start", agent_slug=agent.slug)
+def start_job(request: ActionRequest) -> dict[str, Any]:
     job_id = request.job_id or "local-job"
     return {
         "status": "ok",
@@ -195,25 +195,25 @@ curl -s http://127.0.0.1:8000/a2a \
 
 | Part | Role |
 | --- | --- |
-| `build_v2_agent_registration` | Declares the `surfaces` Studio can show and the `actions` Studio can call. |
-| `@server.v2_surface` | Returns the A2UI document for one declared surface. |
-| `@server.v2_action` | Runs one declared action. Returns `effects` and an optional `job_state` snapshot. |
+| `build_agent_registration` | Declares the `surfaces` Studio can show and the `actions` Studio can call. |
+| `@server.surface` | Returns the A2UI document for one declared surface. |
+| `@server.action` | Runs one declared action. Returns `effects` and an optional `job_state` snapshot. |
 
 Rules that prevent the usual first errors:
 
 - `agent_slug` in the registration must equal `Agent.slug` (the slugified `name`). A mismatch fails at `Agent` creation.
 - Register one handler for each declared action and each surface you serve. A missing action handler answers JSON-RPC error `-32010`; a missing surface handler answers `-32011`.
 - Pass `agent_slug` to each handler decorator. Local mode adds the built-in Hello World agent, so the server holds two agents and cannot infer the slug.
-- A bare action id defaults to `mutating=True, scope="job"`. Declare a read-only action with `V2ActionDefinition(id=..., mutating=False, scope=...)`.
+- A bare action id defaults to `mutating=True, scope="job"`. Declare a read-only action with `ActionDefinition(id=..., mutating=False, scope=...)`.
 
 Add these when you need them:
 
 - Status convergence: declare `job_policy={"sync": {"action": "job.sync"}}` and register a `job.sync` handler.
-- Live job progress: Studio does not poll. Return `status="in_progress"` from `job.start`, create the case at once with one `in_progress` step, then call `await account.push_job_update(job_id, job=..., cases=[...])` at each phase. Send `awaiting` when a human must act. `stopped` means "not started". `account.request_job_refresh(job_id)` asks Studio to call `job.sync`. See [Job Progress Events](docs/2026_05_SUPERVAIZER_v2.md#job-progress-events).
+- Live job progress: Studio does not poll. Return `status="in_progress"` from `job.start`, create the case at once with one `in_progress` step, then call `await account.push_job_update(job_id, job=..., cases=[...])` at each phase. Send `awaiting` when a human must act. `stopped` means "not started". `account.request_job_refresh(job_id)` asks Studio to call `job.sync`. See [Job Progress Events](docs/2026_05_SUPERVAIZER.md#job-progress-events).
 - Human review: return a step with `status="awaiting"` and an `awaiting` object. Declare the `case.step.awaiting` surface and the `step.awaiting.submit` action.
 - Business objects: declare `resources=[...]`. The SDK derives the `resource.<id>.<operation>` actions; you register their handlers.
 
-The built-in [Hello World agent](src/supervaizer/examples/hello_world_agent.py) shows all three. [Supervaizer v2 concepts](docs/2026_05_SUPERVAIZER_v2.md) holds the full model.
+The built-in [Hello World agent](src/supervaizer/examples/hello_world_agent.py) shows all three. [Supervaizer concepts](docs/2026_05_SUPERVAIZER.md) holds the full model.
 
 ### 5. Connect To Studio
 
@@ -277,7 +277,7 @@ Studio registration remains the trust bootstrap. It owns server identity, public
 
 Failure is a status, not a step kind. Human review is `status="awaiting"` plus an `awaiting` object. Dynamic UI behavior is A2UI local logic or a typed action call, never a callback.
 
-The full model, the standard surface and action ids, and the protocol split are in [docs/2026_05_SUPERVAIZER_v2.md](docs/2026_05_SUPERVAIZER_v2.md) and [docs/2026_05_PROTOCOLS.md](docs/2026_05_PROTOCOLS.md).
+The full model, the standard surface and action ids, and the protocol split are in [docs/2026_05_SUPERVAIZER.md](docs/2026_05_SUPERVAIZER.md) and [docs/2026_05_PROTOCOLS.md](docs/2026_05_PROTOCOLS.md).
 
 ## CLI
 

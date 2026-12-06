@@ -51,16 +51,16 @@ from supervaizer.contracts import (
     API_VERSION,
     RULE_CHECKPOINT_RESUME_ACTION,
     RuleCheckpointResume,
-    V2ActionResult,
-    V2Effect,
-    V2WorkspaceAuthorizationSettings,
+    ActionResult,
+    Effect,
+    WorkspaceAuthorizationSettings,
 )
 from supervaizer.instructions import display_instructions
 from supervaizer.protocol.a2a.controller import (
     ActionHandler,
     SurfaceHandler,
-    register_v2_action_handler,
-    register_v2_surface_handler,
+    register_action_handler,
+    register_surface_handler,
 )
 from supervaizer.routers import (
     create_api_router,
@@ -297,14 +297,14 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_wrapper)
 
 
-def _agent_v2_method_handler(agent: Agent, action: str) -> ActionHandler:
+def _agent_action_method_handler(agent: Agent, action: str) -> ActionHandler:
     def handler(request: Any) -> Any:
-        return agent.execute_v2_action_method(action, request)
+        return agent.execute_action_method(action, request)
 
     return handler
 
 
-def _rule_checkpoint_resume_handler(request: Any) -> V2ActionResult:
+def _rule_checkpoint_resume_handler(request: Any) -> ActionResult:
     decision = resume_rule_checkpoint(
         RuleCheckpointResume.model_validate(
             request.input
@@ -316,10 +316,10 @@ def _rule_checkpoint_resume_handler(request: Any) -> V2ActionResult:
         )
     )
     status = decision.status if decision is not None else "pending_delivery"
-    return V2ActionResult(
+    return ActionResult(
         status="ok",
         effects=[
-            V2Effect(
+            Effect(
                 type="rule.checkpoint.resumed",
                 job_id=request.job_id,
                 status=status,
@@ -395,8 +395,8 @@ class ServerAbstract(SvBaseModel):
         default=None,
         description="Force the API key to access the supervaizer endpoints - if not provided, a random key will be generated",
     )
-    workspace_authorization: V2WorkspaceAuthorizationSettings = Field(
-        default_factory=V2WorkspaceAuthorizationSettings,
+    workspace_authorization: WorkspaceAuthorizationSettings = Field(
+        default_factory=WorkspaceAuthorizationSettings,
         description="Optional Studio-signed workspace authorization verifier settings",
     )
 
@@ -463,7 +463,7 @@ class Server(ServerAbstract):
         private_key: RSAPrivateKey | None = None,
         public_url: str | None = None,
         api_key: str | None = None,
-        workspace_authorization: V2WorkspaceAuthorizationSettings
+        workspace_authorization: WorkspaceAuthorizationSettings
         | dict[str, Any]
         | None = None,
         **kwargs: Any,
@@ -575,10 +575,10 @@ class Server(ServerAbstract):
         if local_hello_world_slug:
             # local_server imports Server through the package, so defer this cycle.
             from supervaizer.examples.local_server import (
-                register_default_local_v2_handlers,
+                register_default_local_handlers,
             )
 
-            register_default_local_v2_handlers(
+            register_default_local_handlers(
                 self,
                 agent_slug=local_hello_world_slug,
             )
@@ -600,7 +600,7 @@ class Server(ServerAbstract):
         """Mount controller routes and restore running entities in startup order."""
 
         self.app.state.server = self
-        self._register_agent_v2_method_handlers()
+        self._register_agent_action_method_handlers()
 
         if self.supervisor_account or local_mode:
             log.info(
@@ -768,52 +768,52 @@ class Server(ServerAbstract):
             raise ValueError("Failed to encrypt parameters")
         return result
 
-    def register_v2_action(
+    def register_action(
         self, action: str, handler: ActionHandler, *, agent_slug: str | None = None
     ) -> ActionHandler:
         """Register a Supervaizer v2 action handler on this server."""
-        register_v2_action_handler(self, action, handler, agent_slug=agent_slug)
+        register_action_handler(self, action, handler, agent_slug=agent_slug)
         return handler
 
-    def _register_agent_v2_method_handlers(self) -> None:
+    def _register_agent_action_method_handlers(self) -> None:
         for agent in self.agents:
-            for action in agent.v2_action_ids:
-                self.register_v2_action(
+            for action in agent.action_ids:
+                self.register_action(
                     action,
-                    _agent_v2_method_handler(agent, action),
+                    _agent_action_method_handler(agent, action),
                     agent_slug=agent.slug,
                 )
-            registration = agent.supervaizer_v2_registration
+            registration = agent.registration
             if registration is not None and registration.capabilities.rule_checkpoints:
-                self.register_v2_action(
+                self.register_action(
                     RULE_CHECKPOINT_RESUME_ACTION,
                     _rule_checkpoint_resume_handler,
                     agent_slug=agent.slug,
                 )
 
-    def v2_action(
+    def action(
         self, action: str, *, agent_slug: str | None = None
     ) -> Callable[[ActionHandler], ActionHandler]:
-        """Decorator form of register_v2_action for SDK users."""
+        """Decorator form of register_action for SDK users."""
 
         def decorator(handler: ActionHandler) -> ActionHandler:
-            return self.register_v2_action(action, handler, agent_slug=agent_slug)
+            return self.register_action(action, handler, agent_slug=agent_slug)
 
         return decorator
 
-    def register_v2_surface(
+    def register_surface(
         self, surface: str, handler: SurfaceHandler, *, agent_slug: str | None = None
     ) -> SurfaceHandler:
         """Register a Supervaizer v2 A2UI surface handler on this server."""
-        register_v2_surface_handler(self, surface, handler, agent_slug=agent_slug)
+        register_surface_handler(self, surface, handler, agent_slug=agent_slug)
         return handler
 
-    def v2_surface(
+    def surface(
         self, surface: str, *, agent_slug: str | None = None
     ) -> Callable[[SurfaceHandler], SurfaceHandler]:
-        """Decorator form of register_v2_surface for SDK users."""
+        """Decorator form of register_surface for SDK users."""
 
         def decorator(handler: SurfaceHandler) -> SurfaceHandler:
-            return self.register_v2_surface(surface, handler, agent_slug=agent_slug)
+            return self.register_surface(surface, handler, agent_slug=agent_slug)
 
         return decorator

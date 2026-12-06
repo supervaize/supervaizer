@@ -15,24 +15,24 @@ from pydantic import ValidationError
 
 import supervaizer
 from supervaizer.contracts import (
-    SupervaizerV2AgentRegistrationContract,
-    V2ActionDefinition,
-    V2ActionResult,
-    V2AwaitingFieldDefinition,
-    V2CostEstimate,
-    V2FieldDependsOn,
-    V2JobSetupPolicy,
-    V2ResourceFieldDefinition,
-    V2SetupFieldDefinition,
-    V2SetupPlan,
-    V2SetupStep,
-    build_v2_agent_registration,
+    AgentRegistration,
+    ActionDefinition,
+    ActionResult,
+    AwaitingFieldDefinition,
+    CostEstimate,
+    FieldDependsOn,
+    JobSetupPolicy,
+    ResourceFieldDefinition,
+    SetupFieldDefinition,
+    SetupPlan,
+    SetupStep,
+    build_agent_registration,
 )
 
 FIELD_MODELS = [
-    V2SetupFieldDefinition,
-    V2AwaitingFieldDefinition,
-    V2ResourceFieldDefinition,
+    SetupFieldDefinition,
+    AwaitingFieldDefinition,
+    ResourceFieldDefinition,
 ]
 ITEM_FIELDS = [{"id": "name", "label": "Name"}, {"id": "note", "label": "Note"}]
 
@@ -84,14 +84,14 @@ def test_field_rejects_validation_rules_that_do_not_fit_the_type(
 def test_field_accepts_validation_rules_that_fit(
     field_type: str, rules: dict[str, Any]
 ) -> None:
-    field = _field(V2SetupFieldDefinition, type=field_type, validation=rules)
+    field = _field(SetupFieldDefinition, type=field_type, validation=rules)
 
     assert field.model_dump(mode="json")["validation"] == rules
 
 
 def test_list_field_requires_one_level_of_item_fields() -> None:
     field = _field(
-        V2SetupFieldDefinition,
+        SetupFieldDefinition,
         type="list",
         item_fields=ITEM_FIELDS,
         validation={"max_items": 3},
@@ -99,12 +99,12 @@ def test_list_field_requires_one_level_of_item_fields() -> None:
     assert [item.id for item in field.item_fields or []] == ["name", "note"]
 
     with pytest.raises(ValidationError, match="requires item_fields"):
-        _field(V2SetupFieldDefinition, type="list")
+        _field(SetupFieldDefinition, type="list")
     with pytest.raises(ValidationError, match="is not of type 'list'"):
-        _field(V2SetupFieldDefinition, type="string", item_fields=ITEM_FIELDS)
+        _field(SetupFieldDefinition, type="string", item_fields=ITEM_FIELDS)
     with pytest.raises(ValidationError, match="cannot be of type 'list'"):
         _field(
-            V2SetupFieldDefinition,
+            SetupFieldDefinition,
             type="list",
             item_fields=[
                 {**ITEM_FIELDS[0], "type": "list", "item_fields": ITEM_FIELDS}
@@ -136,24 +136,24 @@ def test_list_field_round_trips_with_two_item_fields(model: type) -> None:
     assert payload == expected
     assert model.model_validate(payload).model_dump(mode="json") == payload
     assert field.item_fields is not None
-    assert all(isinstance(item, V2SetupFieldDefinition) for item in field.item_fields)
+    assert all(isinstance(item, SetupFieldDefinition) for item in field.item_fields)
 
 
 def test_min_rows_requires_multiline() -> None:
     with pytest.raises(ValidationError, match="min_rows without multiline"):
-        _field(V2SetupFieldDefinition, type="text", min_rows=3)
+        _field(SetupFieldDefinition, type="text", min_rows=3)
 
-    field = _field(V2SetupFieldDefinition, type="text", multiline=True, min_rows=3)
+    field = _field(SetupFieldDefinition, type="text", multiline=True, min_rows=3)
     assert field.model_dump(mode="json")["min_rows"] == 3
 
 
 def test_depends_on_serializes_with_the_in_key() -> None:
     field = _field(
-        V2SetupFieldDefinition,
+        SetupFieldDefinition,
         depends_on={"field": "mode", "in": ["custom"]},
     )
 
-    assert field.depends_on == V2FieldDependsOn(field="mode", in_=["custom"])
+    assert field.depends_on == FieldDependsOn(field="mode", in_=["custom"])
     assert field.model_dump(mode="json")["depends_on"] == {
         "field": "mode",
         "in": ["custom"],
@@ -163,10 +163,10 @@ def test_depends_on_serializes_with_the_in_key() -> None:
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        (V2SetupFieldDefinition, {"type": "string", "required": False}),
-        (V2AwaitingFieldDefinition, {"type": "boolean", "required": False}),
+        (SetupFieldDefinition, {"type": "string", "required": False}),
+        (AwaitingFieldDefinition, {"type": "boolean", "required": False}),
         (
-            V2ResourceFieldDefinition,
+            ResourceFieldDefinition,
             {
                 "type": "string",
                 "required": False,
@@ -189,11 +189,11 @@ def test_field_definitions_omit_unset_optional_keys(
 
 def test_help_action_must_not_mutate() -> None:
     with pytest.raises(ValidationError, match="must declare mutating=False"):
-        V2ActionDefinition(id="goal.suggest", kind="help")
+        ActionDefinition(id="goal.suggest", kind="help")
     with pytest.raises(ValidationError, match="must declare mutating=False"):
-        V2ActionDefinition(id="goal.suggest", kind="help", mutating=True)
+        ActionDefinition(id="goal.suggest", kind="help", mutating=True)
 
-    action = V2ActionDefinition(
+    action = ActionDefinition(
         id="goal.suggest", kind="help", mutating=False, target_field="goal"
     )
     assert action.model_dump(mode="json") == {
@@ -207,17 +207,17 @@ def test_help_action_must_not_mutate() -> None:
 
 def test_target_field_requires_help_kind() -> None:
     with pytest.raises(ValidationError, match="is not kind='help'"):
-        V2ActionDefinition(id="job.start", target_field="goal")
+        ActionDefinition(id="job.start", target_field="goal")
 
 
 def test_action_definition_omits_default_kind_and_dry_run() -> None:
-    assert V2ActionDefinition(id="job.start").model_dump(mode="json") == {
+    assert ActionDefinition(id="job.start").model_dump(mode="json") == {
         "id": "job.start",
         "mutating": True,
         "scope": "job",
     }
     assert (
-        V2ActionDefinition(id="job.test", dry_run=True).model_dump(mode="json")[
+        ActionDefinition(id="job.test", dry_run=True).model_dump(mode="json")[
             "dry_run"
         ]
         is True
@@ -227,22 +227,22 @@ def test_action_definition_omits_default_kind_and_dry_run() -> None:
 def test_unknown_cost_rejects_numbers() -> None:
     for override in ({"min": 1.0}, {"max": 2.0}, {"unit": "USD"}):
         with pytest.raises(ValidationError, match="must not set unit, min or max"):
-            V2CostEstimate.model_validate({"status": "unknown", **override})
+            CostEstimate.model_validate({"status": "unknown", **override})
 
-    assert V2CostEstimate(status="unknown").model_dump(mode="json") == {
+    assert CostEstimate(status="unknown").model_dump(mode="json") == {
         "status": "unknown"
     }
 
 
 def test_estimated_cost_requires_a_non_negative_range() -> None:
     with pytest.raises(ValidationError, match="requires unit, min and max"):
-        V2CostEstimate(status="estimated", unit="USD", min=1.0)
+        CostEstimate(status="estimated", unit="USD", min=1.0)
     with pytest.raises(ValidationError, match="max must be >= min"):
-        V2CostEstimate(status="estimated", unit="USD", min=2.0, max=1.0)
+        CostEstimate(status="estimated", unit="USD", min=2.0, max=1.0)
     with pytest.raises(ValidationError):
-        V2CostEstimate(status="estimated", unit="USD", min=-1.0, max=1.0)
+        CostEstimate(status="estimated", unit="USD", min=-1.0, max=1.0)
 
-    cost = V2CostEstimate(
+    cost = CostEstimate(
         status="estimated", unit="credits", min=1.0, max=1.0, basis="for 50 runs"
     )
     assert cost.model_dump(mode="json") == {
@@ -255,16 +255,16 @@ def test_estimated_cost_requires_a_non_negative_range() -> None:
 
 
 def _registration(actions: list[Any], help_actions: list[str]) -> Any:
-    return build_v2_agent_registration(
+    return build_agent_registration(
         agent_slug="agent-1",
         display_name="Agent 1",
         a2ui_catalog_version="test.0",
         actions=actions,
         job_policy={
             "setup": {
-                "plan": V2SetupPlan(
+                "plan": SetupPlan(
                     steps=[
-                        V2SetupStep(id="goal", title="Goal", help_actions=help_actions)
+                        SetupStep(id="goal", title="Goal", help_actions=help_actions)
                     ]
                 )
             }
@@ -292,23 +292,23 @@ def test_registration_rejects_help_actions_not_declared_as_help() -> None:
 def test_plan_dicts_pass_through_untouched() -> None:
     opaque = {"agent_descriptor": {"template_id": "opaque-id"}, "steps": "n/a"}
 
-    assert V2JobSetupPolicy(plan=opaque).plan == opaque
-    assert V2ActionResult(status="ok", setup_plan=opaque).setup_plan == opaque
-    assert V2JobSetupPolicy.model_validate_json('{"plan": {"steps": []}}').plan == {
+    assert JobSetupPolicy(plan=opaque).plan == opaque
+    assert ActionResult(status="ok", setup_plan=opaque).setup_plan == opaque
+    assert JobSetupPolicy.model_validate_json('{"plan": {"steps": []}}').plan == {
         "steps": []
     }
 
 
 def test_typed_plan_round_trips_to_the_same_json_shape() -> None:
-    plan = V2SetupPlan(
+    plan = SetupPlan(
         steps=[
-            V2SetupStep(
+            SetupStep(
                 id="goal",
                 title="Goal",
-                fields=[V2SetupFieldDefinition(id="goal", label="Goal", required=True)],
+                fields=[SetupFieldDefinition(id="goal", label="Goal", required=True)],
             )
         ],
-        cost_estimate=V2CostEstimate(status="unknown"),
+        cost_estimate=CostEstimate(status="unknown"),
     )
     expected = {
         "confirmation_required": True,
@@ -325,22 +325,22 @@ def test_typed_plan_round_trips_to_the_same_json_shape() -> None:
         "cost_estimate": {"status": "unknown"},
     }
 
-    assert V2JobSetupPolicy(plan=plan).model_dump(mode="json")["plan"] == expected
-    result = V2ActionResult(status="ok", setup_plan=plan).model_dump(mode="json")
+    assert JobSetupPolicy(plan=plan).model_dump(mode="json")["plan"] == expected
+    result = ActionResult(status="ok", setup_plan=plan).model_dump(mode="json")
     assert result["setup_plan"] == expected
-    assert V2SetupPlan.model_validate(expected).model_dump(mode="json") == expected
-    assert V2ActionResult.model_validate(result).setup_plan == expected
+    assert SetupPlan.model_validate(expected).model_dump(mode="json") == expected
+    assert ActionResult.model_validate(result).setup_plan == expected
 
 
 def test_plan_step_ids_must_be_unique() -> None:
     with pytest.raises(ValidationError, match="must be unique"):
-        V2SetupPlan(
-            steps=[V2SetupStep(id="a", title="A"), V2SetupStep(id="a", title="B")]
+        SetupPlan(
+            steps=[SetupStep(id="a", title="A"), SetupStep(id="a", title="B")]
         )
 
 
 def test_action_result_serializes_draft_and_dry_run_only_when_set() -> None:
-    assert V2ActionResult(status="ok").model_dump(mode="json") == {
+    assert ActionResult(status="ok").model_dump(mode="json") == {
         "status": "ok",
         "effects": [],
         "job_state": None,
@@ -348,7 +348,7 @@ def test_action_result_serializes_draft_and_dry_run_only_when_set() -> None:
         "setup_plan": None,
     }
 
-    result = V2ActionResult.model_validate({
+    result = ActionResult.model_validate({
         "status": "ok",
         "draft": {
             "field": "goal",
@@ -379,19 +379,19 @@ def test_action_result_serializes_draft_and_dry_run_only_when_set() -> None:
 
 def test_guided_setup_models_are_public_sdk_exports() -> None:
     for name in (
-        "V2AgentIntroduction",
-        "V2AgentFullDescription",
-        "V2SetupFieldDefinition",
-        "V2FieldOption",
-        "V2FieldDependsOn",
-        "V2FieldValidation",
-        "V2SetupPlan",
-        "V2SetupStep",
-        "V2CostEstimate",
-        "V2FieldDraft",
-        "V2Suggestion",
-        "V2DryRunOutcome",
+        "AgentIntroduction",
+        "AgentFullDescription",
+        "SetupFieldDefinition",
+        "FieldOption",
+        "FieldDependsOn",
+        "FieldValidation",
+        "SetupPlan",
+        "SetupStep",
+        "CostEstimate",
+        "FieldDraft",
+        "Suggestion",
+        "DryRunOutcome",
         "assert_confirm_idempotent",
     ):
         assert getattr(supervaizer, name).__name__ == name
-    assert isinstance(SupervaizerV2AgentRegistrationContract.model_json_schema(), dict)
+    assert isinstance(AgentRegistration.model_json_schema(), dict)

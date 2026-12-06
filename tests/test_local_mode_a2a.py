@@ -13,21 +13,21 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi.testclient import TestClient
 
-from supervaizer import Server, build_v2_agent_registration
+from supervaizer import Server, build_agent_registration
 from supervaizer.account import Account
 from supervaizer.agent import Agent
 from supervaizer.common import log
 from supervaizer.contracts import (
-    V2ActionRequest,
-    V2ActionResult,
-    V2VerifiedWorkspaceContext,
-    V2WorkspaceAuthorizationSettings,
+    ActionRequest,
+    ActionResult,
+    VerifiedWorkspaceContext,
+    WorkspaceAuthorizationSettings,
 )
 from supervaizer.protocol.a2a.controller import (
     JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED,
     SUPERVAIZER_ACTION_INVOKE_METHOD,
     SUPERVAIZER_SURFACE_LOAD_METHOD,
-    register_v2_action_handler,
+    register_action_handler,
 )
 from supervaizer.workspace_authorization import LOCAL_MODE_WORKSPACE_GRANT_ID
 
@@ -119,13 +119,13 @@ def test_local_mode_runs_hello_world_without_workspace_token(
 
 def test_local_mode_handler_gets_labelled_local_context(local_server: Server) -> None:
     agent = local_server.agents[0]
-    captured: list[V2VerifiedWorkspaceContext | None] = []
+    captured: list[VerifiedWorkspaceContext | None] = []
 
-    def capture(request: V2ActionRequest) -> V2ActionResult:
+    def capture(request: ActionRequest) -> ActionResult:
         captured.append(request.workspace_authorization)
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(local_server, "local.capture", capture)
+    register_action_handler(local_server, "local.capture", capture)
     forged = {
         "grant_id": "forged",
         "workspace_id": "other",
@@ -142,7 +142,7 @@ def test_local_mode_handler_gets_labelled_local_context(local_server: Server) ->
     )
 
     assert captured == [
-        V2VerifiedWorkspaceContext(
+        VerifiedWorkspaceContext(
             grant_id=LOCAL_MODE_WORKSPACE_GRANT_ID,
             workspace_id="workspace-1",
             agent_id=agent.id,
@@ -164,7 +164,7 @@ def test_local_mode_rejects_encrypted_parameters_before_decrypting(
     monkeypatch: pytest.MonkeyPatch, agent_fixture: Agent, mocker: Any
 ) -> None:
     _set_env(monkeypatch, local_mode=True)
-    agent_fixture.supervaizer_v2_registration = build_v2_agent_registration(
+    agent_fixture.registration = build_agent_registration(
         agent_slug=agent_fixture.slug,
         display_name=agent_fixture.name,
         a2ui_catalog_version="job-ui.1",
@@ -172,8 +172,8 @@ def test_local_mode_rejects_encrypted_parameters_before_decrypting(
         encrypted_job_parameters=True,
     )
     server = _server([agent_fixture])
-    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
-    register_v2_action_handler(
+    handler = mocker.Mock(return_value=ActionResult(status="ok"))
+    register_action_handler(
         server, "job.start", handler, agent_slug=agent_fixture.slug
     )
     decrypt = mocker.patch("supervaizer.protocol.a2a.controller.decrypt_job_parameters")
@@ -227,7 +227,7 @@ def test_local_mode_with_partial_auth_settings_fails_closed(
 ) -> None:
     # Trust material without SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true must not
     # silently fall back to the local-mode bypass.
-    local_server.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    local_server.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=False, **{setting: "configured"}
     )
     slug = local_server.agents[0].slug
@@ -251,7 +251,7 @@ def test_local_mode_with_configured_auth_still_requires_token(
         )
         .decode("utf-8")
     )
-    local_server.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    local_server.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         public_key_pem=public_key_pem,

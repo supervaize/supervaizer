@@ -19,7 +19,7 @@ import shortuuid
 from supervaizer.account import Account
 from supervaizer.case import Case, CaseNodeUpdate
 from supervaizer.common import ApiSuccess, log
-from supervaizer.contracts import SUPERVAIZER_V2_A2UI_VERSION, BillingCatalogItem
+from supervaizer.contracts import SUPERVAIZER_A2UI_VERSION, BillingCatalogItem
 from supervaizer.job import JobInstructions, JobResponse, Jobs
 from supervaizer.lifecycle import EntityStatus
 
@@ -268,7 +268,7 @@ def job_status(**kwargs: Any) -> JobResponse:
     return _control_hook_response(kwargs, "Job status", "idle")
 
 
-def handle_v2_surface(surface_request: Any) -> dict[str, Any]:
+def handle_surface(surface_request: Any) -> dict[str, Any]:
     """Return local Hello World A2UI documents."""
     request = _request_dict(surface_request)
     surface = str(request.get("surface") or "").strip()
@@ -277,13 +277,13 @@ def handle_v2_surface(surface_request: Any) -> dict[str, Any]:
     if surface != "job.start":
         return {
             "surface": surface,
-            "a2ui_version": SUPERVAIZER_V2_A2UI_VERSION,
+            "a2ui_version": SUPERVAIZER_A2UI_VERSION,
             "a2ui_catalog_version": HELLO_WORLD_A2UI_CATALOG_VERSION,
             "document": {"type": "UnsupportedSurface", "surface": surface},
         }
     return {
         "surface": surface,
-        "a2ui_version": SUPERVAIZER_V2_A2UI_VERSION,
+        "a2ui_version": SUPERVAIZER_A2UI_VERSION,
         "a2ui_catalog_version": HELLO_WORLD_A2UI_CATALOG_VERSION,
         "document": {
             "type": "Form",
@@ -312,7 +312,7 @@ def handle_v2_surface(surface_request: Any) -> dict[str, Any]:
     }
 
 
-def handle_v2_action(action_request: Any) -> dict[str, Any]:
+def handle_action(action_request: Any) -> dict[str, Any]:
     """Dispatch minimal v2 actions for the local Hello World agent."""
     request = _request_dict(action_request)
     action = str(request.get("action") or "").strip()
@@ -335,7 +335,7 @@ def handle_v2_action(action_request: Any) -> dict[str, Any]:
 def _awaiting_surface(request: dict[str, Any]) -> dict[str, Any]:
     return {
         "surface": "case.step.awaiting",
-        "a2ui_version": SUPERVAIZER_V2_A2UI_VERSION,
+        "a2ui_version": SUPERVAIZER_A2UI_VERSION,
         "a2ui_catalog_version": HELLO_WORLD_A2UI_CATALOG_VERSION,
         "document": {
             "type": "Form",

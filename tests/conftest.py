@@ -25,8 +25,6 @@ import supervaizer.storage as storage_module
 from supervaizer import (
     Account,
     Agent,
-    AgentMethod,
-    AgentMethods,
     Case,
     CaseNode,
     CaseNodes,
@@ -45,6 +43,7 @@ from supervaizer import (
     TelemetrySeverity,
     TelemetryType,
 )
+from supervaizer.contracts import build_agent_registration
 from supervaizer.storage import EntityRepository, StorageManager
 from tests.admin_rig import AdminRig
 from tests.workbench_rig import WorkbenchRig
@@ -116,14 +115,15 @@ def account_fixture() -> Annotated[Account, "fixture"]:
 
 
 @pytest.fixture
-def agent_method_fixture() -> Annotated[AgentMethod, "fixture"]:
-    return AgentMethod(
-        name="start",
-        method="start",
-        params={"param1": "value1"},
-        description="Start the agent",
-        is_async=False,
-    )
+def agent_registration_fixture() -> Annotated[dict[str, Any], "fixture"]:
+    """V2 registration for test agents."""
+    # agent_slug must match Agent.slug which is derived via _slugify(name)
+    return build_agent_registration(
+        agent_slug="agentname",  # lowercased to match Agent.slug
+        display_name="agentName",
+        a2ui_catalog_version="test-1.0.0",
+        actions=["job.start", "job.sync"],
+    ).model_dump(mode="json")
 
 
 @pytest.fixture
@@ -374,7 +374,8 @@ def parameters_setup_fixture() -> Annotated[ParametersSetup, "fixture"]:
 
 @pytest.fixture
 def agent_fixture(
-    agent_method_fixture: AgentMethod, parameters_setup_fixture: ParametersSetup
+    agent_registration_fixture: dict[str, Any],
+    parameters_setup_fixture: ParametersSetup,
 ) -> Annotated[Agent, "fixture"]:
     return Agent(
         id="LMKyPAS2Q8sKWBY34DS37a",
@@ -383,14 +384,8 @@ def agent_fixture(
         developer="Dev",
         version="1.0.0",
         description="description",
-        methods=AgentMethods(
-            job_start=agent_method_fixture,
-            job_stop=agent_method_fixture,
-            job_status=agent_method_fixture,
-            chat=None,
-            custom={"method1": agent_method_fixture, "method2": agent_method_fixture},
-        ),
         parameters_setup=parameters_setup_fixture,
+        registration=agent_registration_fixture,
     )
 
 

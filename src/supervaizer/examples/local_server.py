@@ -22,16 +22,13 @@ import shortuuid
 
 from supervaizer import (
     Agent,
-    AgentMethod,
-    AgentMethods,
     Parameter,
     ParametersSetup,
     Server,
 )
-from supervaizer.agent import AgentMethodField
 from supervaizer.contracts import (
-    V2ResourceDefinition,
-    build_v2_agent_registration,
+    ResourceDefinition,
+    build_agent_registration,
 )
 
 HELLO_WORLD_AGENT_NAME = "Hello World AI Agent"
@@ -40,17 +37,17 @@ HELLO_WORLD_AGENT_VERSION = "1.0"
 HELLO_WORLD_A2UI_CATALOG_VERSION = "supervaizer-v2-local.0"
 
 
-def build_default_local_v2_registration(
+def build_default_local_registration(
     *,
     agent_slug: str = HELLO_WORLD_AGENT_SLUG,
     agent_version: str = HELLO_WORLD_AGENT_VERSION,
 ) -> dict[str, Any]:
     """Return the minimal Supervaizer v2 contract for the built-in local agent."""
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_id=agent_slug,
         agent_slug=agent_slug,
         display_name=HELLO_WORLD_AGENT_NAME,
-        agent_card_url=f"/.well-known/agents/v{agent_version}/{agent_slug}_agent.json",
+        agent_card_url=f"/.well-known/agents/{agent_slug}_agent.json",
         controller_url="/a2a",
         a2ui_catalog_version=HELLO_WORLD_A2UI_CATALOG_VERSION,
         surfaces=["job.start", "case.step.awaiting"],
@@ -62,7 +59,7 @@ def build_default_local_v2_registration(
         case_lanes=[{"id": "work", "label": "Work", "default": True}],
         job_policy={"sync": {"action": "job.sync"}},
         resources=[
-            V2ResourceDefinition(
+            ResourceDefinition(
                 id="hello_messages",
                 label="Hello Messages",
                 auto_surface=True,
@@ -73,21 +70,21 @@ def build_default_local_v2_registration(
     return registration.model_dump(mode="json")
 
 
-def register_default_local_v2_handlers(
+def register_default_local_handlers(
     server: Any,
     *,
     agent_slug: str = HELLO_WORLD_AGENT_SLUG,
 ) -> None:
     """Register minimal v2 handlers for the built-in local Hello World agent."""
     from supervaizer.examples.hello_world_agent import (
-        handle_v2_action,
-        handle_v2_surface,
+        handle_action,
+        handle_surface,
     )
 
     for surface in ("job.start", "case.step.awaiting"):
-        server.register_v2_surface(surface, handle_v2_surface, agent_slug=agent_slug)
-    server.register_v2_action(
-        "job.start.preview", handle_v2_action, agent_slug=agent_slug
+        server.register_surface(surface, handle_surface, agent_slug=agent_slug)
+    server.register_action(
+        "job.start.preview", handle_action, agent_slug=agent_slug
     )
     for action in (
         "job.start",
@@ -95,13 +92,16 @@ def register_default_local_v2_handlers(
         "step.awaiting.submit",
         "resource.hello_messages.list",
     ):
-        server.register_v2_action(action, handle_v2_action, agent_slug=agent_slug)
+        server.register_action(action, handle_action, agent_slug=agent_slug)
 
 
 def get_default_local_agent() -> Agent:
-    """Default Hello World agent for local test mode (mirrors supervaize_hello_world)."""
+    """Default Hello World agent for local test mode (mirrors supervaize_hello_world).
+
+    Uses Supervaizer v2 registration only. Job operations are invoked via
+    POST /a2a with action surfaces (job.start, job.sync, etc.).
+    """
     agent_name = HELLO_WORLD_AGENT_NAME
-    module = "supervaizer.examples.hello_world_agent"
 
     parameters = ParametersSetup.from_list([
         Parameter(
@@ -117,51 +117,6 @@ def get_default_local_agent() -> Agent:
         ),
     ])
 
-    job_start_method = AgentMethod(
-        name="start",
-        method=f"{module}.job_start",
-        is_async=False,
-        params={"action": "start"},
-        fields=[
-            AgentMethodField(
-                name="How many times to say hello",
-                type=int,
-                field_type="IntegerField",
-                required=True,
-                default=3,
-            ),
-            AgentMethodField(
-                name="Enable human review",
-                type=bool,
-                field_type="BooleanField",
-                required=False,
-                default=False,
-            ),
-        ],
-        description="Say hello N times (local test)",
-    )
-    job_stop_method = AgentMethod(
-        name="stop",
-        method=f"{module}.job_stop",
-        is_async=False,
-        params={"action": "stop"},
-        description="Stop the running job",
-    )
-    job_status_method = AgentMethod(
-        name="status",
-        method=f"{module}.job_status",
-        is_async=False,
-        params={"action": "status"},
-        description="Get the status of the agent",
-    )
-    human_answer_method = AgentMethod(
-        name="human_answer",
-        method=f"{module}.human_answer",
-        is_async=False,
-        params={"action": "human_answer"},
-        description="Handle human-in-the-loop answers",
-    )
-
     return Agent(
         name=agent_name,
         id=shortuuid.uuid(agent_name),
@@ -169,14 +124,8 @@ def get_default_local_agent() -> Agent:
         version=HELLO_WORLD_AGENT_VERSION,
         description="Built-in Hello World agent for local testing without Studio.",
         tags=["hello world", "ai agent", "local"],
-        methods=AgentMethods(
-            job_start=job_start_method,
-            job_stop=job_stop_method,
-            job_status=job_status_method,
-            human_answer=human_answer_method,
-        ),
         parameters_setup=parameters,
-        supervaizer_v2_registration=build_default_local_v2_registration(),
+        registration=build_default_local_registration(),
     )
 
 

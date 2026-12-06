@@ -96,7 +96,9 @@ class Header:
 def make_syntax() -> Panel:
     """Create a syntax-highlighted code panel."""
     code = """\
-from supervaizer Server, Account, Agent
+from supervaizer import Server, Agent, build_agent_registration
+import os
+
 sv_account = Account(
     name="CUSTOMERFIRST",
     id="xxxxxxxxxxxx",
@@ -104,16 +106,15 @@ sv_account = Account(
     api_url=os.getenv("SUPERVAIZE_API_URL"),
     )
 
-job_start = AgentMethod(
-    name="job_start",
-    method="control.job_start",
-    params={"action": "run"},
-    description="Start the job",
-    )
 agent = Agent(
     name="my_agent",
     account=sv_account,
-    method=job_start_method,
+    registration=build_agent_registration(
+        agent_slug="my-agent",
+        display_name="My Agent",
+        a2ui_catalog_version="1.0.0",
+        actions=["job.start", "job.sync"],
+    ),
 )
 server = Server()
 server.launch()

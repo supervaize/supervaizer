@@ -20,7 +20,7 @@ from supervaizer.examples.hello_world_agent import (
     _job_id_from_params,
     _job_options,
     _wait_for_human_review,
-    handle_v2_action,
+    handle_action,
     human_answer,
     job_start,
 )
@@ -78,7 +78,7 @@ def _only_case(job_id: str) -> Case:
 
 @pytest.mark.parametrize("human_review", [True, False])
 def test_v2_job_sync_reports_matching_effect_and_job_state(human_review: bool) -> None:
-    result = handle_v2_action({
+    result = handle_action({
         "action": "job.sync",
         "job_id": "job-1",
         "agent_slug": "hello-agent",

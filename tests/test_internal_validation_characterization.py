@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from supervaizer.common import ApiError
-from supervaizer.contracts import V2WorkspaceAuthorizationSettings, V2WorkspaceContext
+from supervaizer.contracts import WorkspaceAuthorizationSettings, WorkspaceContext
 from supervaizer.studio_handshake import (
     apply_workspace_authorization_agent_bindings,
     apply_workspace_authorization_handshake,
@@ -28,7 +28,7 @@ from supervaizer.workspace_authorization import (
 
 @pytest.mark.parametrize("audience", [None, "", "   ", 123])
 def test_registration_rejects_invalid_workspace_audience(audience: Any) -> None:
-    settings = V2WorkspaceAuthorizationSettings(enabled=True, audience="expected")
+    settings = WorkspaceAuthorizationSettings(enabled=True, audience="expected")
     server = SimpleNamespace(workspace_authorization=settings, agents=[])
 
     with pytest.raises(RuntimeError, match="audience is missing"):
@@ -45,7 +45,7 @@ def test_registration_rejects_invalid_workspace_audience(audience: Any) -> None:
 def test_registration_checks_configured_workspace_audience(
     configured_audience: str | None,
 ) -> None:
-    settings = V2WorkspaceAuthorizationSettings(
+    settings = WorkspaceAuthorizationSettings(
         enabled=True, audience=configured_audience
     )
     server = SimpleNamespace(workspace_authorization=settings, agents=[])
@@ -142,7 +142,7 @@ def test_claim_validation_checks_expiry_before_identity_and_scope(
             ),
             server=_server(agent),
             agent_slug="agent",
-            request_workspace=V2WorkspaceContext(id="wrong-workspace"),
+            request_workspace=WorkspaceContext(id="wrong-workspace"),
             required_scopes=["write"],
             leeway_seconds=0,
             expected_server_id="server-1",
@@ -164,7 +164,7 @@ def test_claim_validation_uses_registered_agent_identity_before_workspace_scope(
             claims=_claims(agent_id="studio-agent-2"),
             server=_server(agent),
             agent_slug="agent",
-            request_workspace=V2WorkspaceContext(id="wrong-workspace"),
+            request_workspace=WorkspaceContext(id="wrong-workspace"),
             required_scopes=["write"],
             leeway_seconds=0,
             expected_server_id="server-1",

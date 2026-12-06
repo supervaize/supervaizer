@@ -38,9 +38,9 @@ from pydantic import (
 CONTROLLER_CONTRACT_VERSION = "1.0"
 API_VERSION = "v1"
 API_BASE_PATH = "/api"
-SUPERVAIZER_V2_CONTRACT_VERSION: Literal[2] = 2
-SUPERVAIZER_V2_A2UI_VERSION = "v0.8"
-SUPERVAIZER_V2_A2A_VERSION = "0.2.6"
+SUPERVAIZER_CONTRACT_VERSION: Literal[2] = 2
+SUPERVAIZER_A2UI_VERSION = "v0.8"
+SUPERVAIZER_A2A_VERSION = "0.2.6"
 WORKSPACE_BINDING_OPTIONS_ACTION = "workspace_binding.options"
 WORKSPACE_BINDING_CREATE_ACTION = "workspace_binding.create"
 WORKSPACE_BINDING_CREATE_SURFACE = "workspace_binding.create"
@@ -50,9 +50,9 @@ RULE_CHECKPOINT_RESUME_ACTION = "rule.checkpoint.resume"
 AGENT_CUSTOM_ACTION_PREFIX = "agent.custom."
 _AGENT_CUSTOM_METHOD_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _BASE64URL_RE = re.compile(r"^[A-Za-z0-9_-]*={0,2}$")
-V2_DISPLAY_TEXT_MAX_LENGTH = 300
-V2_SHORT_TEXT_MAX_LENGTH = 120
-V2_FULL_DESCRIPTION_MAX_LENGTH = 100_000
+DISPLAY_TEXT_MAX_LENGTH = 300
+SHORT_TEXT_MAX_LENGTH = 120
+FULL_DESCRIPTION_MAX_LENGTH = 100_000
 MISSION_ID_HEADER = "X-Supervaize-Mission-Id"
 MISSION_METADATA_HEADER = "X-Supervaize-Mission-Metadata"
 MISSION_METADATA_HEADER_MAX_LENGTH = 4096
@@ -139,11 +139,11 @@ class EventType(StrEnum):
     CASE_RESULT = "agent.case.result"
     CASE_UPDATE = "agent.case.update"
     CASE_ERROR = "agent.case.error"
-    V2_JOB_UPDATED = "supervaizer.v2.job.updated"
-    V2_JOB_REFRESH_REQUESTED = "supervaizer.v2.job.refresh_requested"
+    JOB_UPDATED = "supervaizer.job.updated"
+    JOB_REFRESH_REQUESTED = "supervaizer.job.refresh_requested"
 
 
-class V2MissionContext(ContractModel):
+class MissionContext(ContractModel):
     """Studio mission sent with a request. The SDK does not read ``metadata`` keys."""
 
     id: str
@@ -159,7 +159,7 @@ class V2MissionContext(ContractModel):
 
 
 def _require_mission_matches_mission_id(
-    mission: V2MissionContext | None, mission_id: str | None
+    mission: MissionContext | None, mission_id: str | None
 ) -> None:
     if mission is not None and mission.id != mission_id:
         raise ValueError(
@@ -171,7 +171,7 @@ class DataResourceContextContract(ContractModel):
     workspace_id: str | None = None
     workspace_slug: str | None = None
     mission_id: str | None = None
-    mission: V2MissionContext | None = None
+    mission: MissionContext | None = None
     agent_slug: str | None = None
     request_id: str | None = None
 
@@ -208,46 +208,6 @@ class DataResourceContract(ContractModel):
     requires_context: list[str] = Field(default_factory=lambda: ["workspace_id"])
 
 
-class AgentMethodFieldContract(ContractModel):
-    name: str
-    type: str | None = None
-    field_type: str = "CharField"
-    description: str | None = None
-    choices: list[Any] | None = None
-    default: Any = None
-    widget: str | None = None
-    required: bool = False
-
-
-class AgentMethodContract(ContractModel):
-    name: str
-    method: str
-    params: dict[str, Any] | None = None
-    fields: list[AgentMethodFieldContract | dict[str, Any]] | None = None
-    description: str | None = None
-    is_async: bool = False
-    timeout: int | None = 600
-    nodes: dict[str, Any] | None = None
-
-
-class AgentMethodsContract(ContractModel):
-    job_start: AgentMethodContract
-    job_stop: AgentMethodContract | None = None
-    job_status: AgentMethodContract | None = None
-    human_answer: AgentMethodContract | None = None
-    chat: AgentMethodContract | None = None
-    custom: dict[str, AgentMethodContract] | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def reject_job_poll(cls, value: Any) -> Any:
-        if isinstance(value, dict) and value.get("job_poll") is not None:
-            raise ValueError(
-                "job_poll was removed. Use Supervaizer v2 job.sync for status convergence."
-            )
-        return value
-
-
 class ControllerContract(ContractModel):
     """Canonical controller surface advertised by a Supervaizer server."""
 
@@ -261,10 +221,6 @@ class ControllerContract(ContractModel):
     )
 
 
-def _default_registration_methods() -> dict[str, Any]:
-    return {}
-
-
 def _default_registration_data_resources() -> list[
     DataResourceContract | dict[str, Any]
 ]:
@@ -272,26 +228,29 @@ def _default_registration_data_resources() -> list[
 
 
 class AgentRegistrationContract(ContractModel):
-    """Minimal schema for agent registration payloads consumed by Studio."""
+    """Minimal schema for agent registration payloads consumed by Studio.
+
+    The v1 ``methods`` field has been removed. Job operations are declared via
+    the v2 registration (``Agent.registration``, ``AgentRegistration``) and
+    invoked via POST /a2a with action surfaces.
+    """
 
     id: str | None = None
     slug: str
     name: str
     api_path: str
     release_notes_url: str | None = None
-    methods: AgentMethodsContract | dict[str, Any] = Field(
-        default_factory=_default_registration_methods
-    )
+    # v1 methods removed; use Agent.registration (AgentRegistration)
     parameters_setup: list[dict[str, Any]] = Field(default_factory=list)
     data_resources: list[DataResourceContract | dict[str, Any]] = Field(
         default_factory=_default_registration_data_resources
     )
-    introduction: V2AgentIntroduction | None = Field(
+    introduction: AgentIntroduction | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
         description="Roster text a consumer shows for the agent; omitted when unset.",
     )
-    full_description: V2AgentFullDescription | None = Field(
+    full_description: AgentFullDescription | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
         description=(
@@ -357,44 +316,44 @@ class DataResourceListResponse(ContractModel):
     items: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class V2AgentIdentity(ContractModel):
+class AgentIdentity(ContractModel):
     id: str
     slug: str
     display_name: str
 
 
-class V2ProtocolVersions(ContractModel):
+class ProtocolVersions(ContractModel):
     a2ui_version: str
     a2ui_catalog_version: str
     a2a_version: str
     ag_ui_version: str | None = None
 
 
-class V2A2ATransport(ContractModel):
+class A2ATransport(ContractModel):
     json_rpc: bool = True
     sse: bool = True
     push_notifications: bool = False
 
 
-class V2A2AExternalInterop(ContractModel):
+class A2AExternalInterop(ContractModel):
     inbound_tasks: bool = False
     outbound_delegation: bool = False
 
 
-class V2A2AController(ContractModel):
+class A2AController(ContractModel):
     agent_card_url: str
     controller_url: str
-    transport: V2A2ATransport = Field(default_factory=V2A2ATransport)
-    external_interop: V2A2AExternalInterop = Field(default_factory=V2A2AExternalInterop)
+    transport: A2ATransport = Field(default_factory=A2ATransport)
+    external_interop: A2AExternalInterop = Field(default_factory=A2AExternalInterop)
 
 
-class V2CaseLaneDefinition(ContractModel):
+class CaseLaneDefinition(ContractModel):
     id: str
     label: str
     default: bool = False
 
 
-class V2ArtifactTypeDefinition(ContractModel):
+class ArtifactTypeDefinition(ContractModel):
     type: str
     label: str
     renderer_surface: str | None = None
@@ -425,13 +384,13 @@ _DESCRIPTION_FIELD_HELP = (
 )
 
 
-class V2AgentIntroduction(ContractModel):
+class AgentIntroduction(ContractModel):
     """Plain-text roster block a consumer renders before any job exists."""
 
-    tagline: str = Field(min_length=1, max_length=V2_SHORT_TEXT_MAX_LENGTH)
+    tagline: str = Field(min_length=1, max_length=SHORT_TEXT_MAX_LENGTH)
     summary: str = Field(
         min_length=1,
-        max_length=V2_DISPLAY_TEXT_MAX_LENGTH,
+        max_length=DISPLAY_TEXT_MAX_LENGTH,
         description="What the agent does, in one or two sentences.",
     )
     example_goals: list[str] = Field(
@@ -445,10 +404,10 @@ class V2AgentIntroduction(ContractModel):
     @classmethod
     def validate_example_goals(cls, value: list[str]) -> list[str]:
         for goal in value:
-            if not goal.strip() or len(goal) > V2_SHORT_TEXT_MAX_LENGTH:
+            if not goal.strip() or len(goal) > SHORT_TEXT_MAX_LENGTH:
                 raise ValueError(
                     "example_goals items must be non-empty and at most "
-                    f"{V2_SHORT_TEXT_MAX_LENGTH} characters"
+                    f"{SHORT_TEXT_MAX_LENGTH} characters"
                 )
         return value
 
@@ -460,7 +419,7 @@ class V2AgentIntroduction(ContractModel):
         return value
 
 
-class V2AgentFullDescription(ContractModel):
+class AgentFullDescription(ContractModel):
     """Long-form description a consumer shows on the agent detail page.
 
     The SDK only types and bounds the content. The consumer sanitizes HTML
@@ -472,7 +431,7 @@ class V2AgentFullDescription(ContractModel):
     )
     content: str = Field(
         min_length=1,
-        max_length=V2_FULL_DESCRIPTION_MAX_LENGTH,
+        max_length=FULL_DESCRIPTION_MAX_LENGTH,
         description=(
             "Markdown or HTML body, 1 to 100,000 characters, not whitespace "
             "only. Not sanitized by the SDK; the consumer sanitizes it."
@@ -613,7 +572,7 @@ class ConsumptionReportResponse(ContractModel):
     results: list[ConsumptionReceipt]
 
 
-class V2ActionDefinition(ContractModel):
+class ActionDefinition(ContractModel):
     """Declared metadata for one invokable agent action.
 
     Consumers authorize, group and filter actions from these fields. They must
@@ -636,13 +595,13 @@ class V2ActionDefinition(ContractModel):
     )
     label: str | None = Field(
         default=None,
-        max_length=V2_DISPLAY_TEXT_MAX_LENGTH,
+        max_length=DISPLAY_TEXT_MAX_LENGTH,
         exclude_if=_is_none,
         description=_LABEL_FIELD_HELP,
     )
     description: str | None = Field(
         default=None,
-        max_length=V2_DISPLAY_TEXT_MAX_LENGTH,
+        max_length=DISPLAY_TEXT_MAX_LENGTH,
         exclude_if=_is_none,
         description=_DESCRIPTION_FIELD_HELP,
     )
@@ -682,7 +641,7 @@ class V2ActionDefinition(ContractModel):
         return _strip_display_text(value)
 
     @model_validator(mode="after")
-    def validate_kind(self) -> V2ActionDefinition:
+    def validate_kind(self) -> ActionDefinition:
         if self.kind == "help" and self.mutating:
             raise ValueError(f"help action {self.id!r} must declare mutating=False")
         if self.target_field is not None and self.kind != "help":
@@ -692,7 +651,7 @@ class V2ActionDefinition(ContractModel):
         return self
 
 
-class V2SurfaceDefinition(ContractModel):
+class SurfaceDefinition(ContractModel):
     """Display text for one declared surface.
 
     `capabilities.surfaces` stays a list of ids, so consumers keep matching
@@ -703,13 +662,13 @@ class V2SurfaceDefinition(ContractModel):
     id: str = Field(description="Surface id, as listed in `capabilities.surfaces`.")
     label: str | None = Field(
         default=None,
-        max_length=V2_DISPLAY_TEXT_MAX_LENGTH,
+        max_length=DISPLAY_TEXT_MAX_LENGTH,
         exclude_if=_is_none,
         description=_LABEL_FIELD_HELP,
     )
     description: str | None = Field(
         default=None,
-        max_length=V2_DISPLAY_TEXT_MAX_LENGTH,
+        max_length=DISPLAY_TEXT_MAX_LENGTH,
         exclude_if=_is_none,
         description=_DESCRIPTION_FIELD_HELP,
     )
@@ -727,9 +686,9 @@ class V2SurfaceDefinition(ContractModel):
         return _strip_display_text(value)
 
 
-class V2AgentCapabilities(ContractModel):
+class AgentCapabilities(ContractModel):
     surfaces: list[str] = Field(default_factory=list)
-    surface_definitions: list[V2SurfaceDefinition] = Field(
+    surface_definitions: list[SurfaceDefinition] = Field(
         default_factory=list,
         exclude_if=_is_empty,
         description=(
@@ -737,10 +696,10 @@ class V2AgentCapabilities(ContractModel):
             "Omitted from the serialized registration when empty."
         ),
     )
-    actions: list[V2ActionDefinition] = Field(default_factory=list)
-    case_lanes: list[V2CaseLaneDefinition] = Field(default_factory=list)
-    artifact_types: list[V2ArtifactTypeDefinition] = Field(default_factory=list)
-    rule_checkpoints: V2RuleCheckpointCapability | None = Field(
+    actions: list[ActionDefinition] = Field(default_factory=list)
+    case_lanes: list[CaseLaneDefinition] = Field(default_factory=list)
+    artifact_types: list[ArtifactTypeDefinition] = Field(default_factory=list)
+    rule_checkpoints: RuleCheckpointCapability | None = Field(
         default=None, exclude_if=_is_none
     )
     scheduled_start: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -757,7 +716,7 @@ class V2AgentCapabilities(ContractModel):
         return [{"id": item} if isinstance(item, str) else item for item in value]
 
     @model_validator(mode="after")
-    def validate_surface_definitions(self) -> V2AgentCapabilities:
+    def validate_surface_definitions(self) -> AgentCapabilities:
         self.surface_definitions = _described_surface_definitions(
             self.surfaces,
             self.surface_definitions,
@@ -773,11 +732,11 @@ class V2AgentCapabilities(ContractModel):
         return self
 
 
-class V2PresentationLabel(ContractModel):
+class PresentationLabel(ContractModel):
     """Agent-defined singular and plural labels for one Studio entity."""
 
-    singular: str = Field(max_length=V2_SHORT_TEXT_MAX_LENGTH)
-    plural: str = Field(max_length=V2_SHORT_TEXT_MAX_LENGTH)
+    singular: str = Field(max_length=SHORT_TEXT_MAX_LENGTH)
+    plural: str = Field(max_length=SHORT_TEXT_MAX_LENGTH)
 
     @field_validator("singular", "plural", mode="before")
     @classmethod
@@ -789,16 +748,16 @@ class V2PresentationLabel(ContractModel):
         return value
 
 
-class V2AgentPresentationLabels(ContractModel):
+class AgentPresentationLabels(ContractModel):
     """Optional labels for the four protocol entities shown in Studio."""
 
-    mission: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
-    job: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
-    case: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
-    step: V2PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+    mission: PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+    job: PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+    case: PresentationLabel | None = Field(default=None, exclude_if=_is_none)
+    step: PresentationLabel | None = Field(default=None, exclude_if=_is_none)
 
 
-class V2CollectionPresentation(ContractModel):
+class CollectionPresentation(ContractModel):
     """Views and layouts that Studio may offer for a job's case collection."""
 
     views: list[Literal["board", "list", "calendar"]] = Field(default_factory=list)
@@ -813,7 +772,7 @@ class V2CollectionPresentation(ContractModel):
     ) = Field(default=None, exclude_if=_is_none)
 
     @model_validator(mode="after")
-    def validate_defaults_are_available(self) -> V2CollectionPresentation:
+    def validate_defaults_are_available(self) -> CollectionPresentation:
         if self.default_view is not None and self.default_view not in self.views:
             raise ValueError(
                 "presentation.collection.default_view must be listed in views"
@@ -825,7 +784,24 @@ class V2CollectionPresentation(ContractModel):
         return self
 
 
-class V2BasicPresentation(ContractModel):
+class CasePresentation(ContractModel):
+    """Layouts that Studio may offer for an individual case's steps."""
+
+    layouts: list[Literal["horizontal", "vertical"]] = Field(default_factory=list)
+    default_layout: Literal["horizontal", "vertical"] | None = Field(
+        default=None, exclude_if=_is_none
+    )
+
+    @model_validator(mode="after")
+    def validate_default_is_available(self) -> CasePresentation:
+        if self.default_layout is not None and self.default_layout not in self.layouts:
+            raise ValueError(
+                "presentation.case.default_layout must be listed in layouts"
+            )
+        return self
+
+
+class BasicPresentation(ContractModel):
     """A2UI surfaces that replace the matching Basic Studio views."""
 
     job_surface: str | None = Field(default=None, exclude_if=_is_none)
@@ -843,24 +819,25 @@ class V2BasicPresentation(ContractModel):
         return value
 
 
-class V2AgentPresentation(ContractModel):
+class AgentPresentation(ContractModel):
     """How Studio presents an agent's work to Basic and Full users."""
 
-    labels: V2AgentPresentationLabels | None = Field(default=None, exclude_if=_is_none)
-    collection: V2CollectionPresentation | None = Field(
+    labels: AgentPresentationLabels | None = Field(default=None, exclude_if=_is_none)
+    collection: CollectionPresentation | None = Field(
         default=None, exclude_if=_is_none
     )
-    basic: V2BasicPresentation | None = Field(default=None, exclude_if=_is_none)
+    case: CasePresentation | None = Field(default=None, exclude_if=_is_none)
+    basic: BasicPresentation | None = Field(default=None, exclude_if=_is_none)
 
 
 def _described_surface_definitions(
     surfaces: list[str],
-    definitions: list[V2SurfaceDefinition],
-) -> list[V2SurfaceDefinition]:
+    definitions: list[SurfaceDefinition],
+) -> list[SurfaceDefinition]:
     """Validate and retain definitions that contain display text."""
     declared = set(surfaces)
     described: set[str] = set()
-    with_text: list[V2SurfaceDefinition] = []
+    with_text: list[SurfaceDefinition] = []
     for definition in definitions:
         if definition.id not in declared:
             raise ValueError(
@@ -876,13 +853,13 @@ def _described_surface_definitions(
     return with_text
 
 
-def _add_rule_checkpoint_resume_action(capabilities: V2AgentCapabilities) -> None:
+def _add_rule_checkpoint_resume_action(capabilities: AgentCapabilities) -> None:
     """Add the required checkpoint resume action when it is not declared."""
     if capabilities.rule_checkpoints is not None and not any(
         action.id == RULE_CHECKPOINT_RESUME_ACTION for action in capabilities.actions
     ):
         capabilities.actions.append(
-            V2ActionDefinition(
+            ActionDefinition(
                 id=RULE_CHECKPOINT_RESUME_ACTION,
                 mutating=True,
                 scope="job",
@@ -890,7 +867,7 @@ def _add_rule_checkpoint_resume_action(capabilities: V2AgentCapabilities) -> Non
         )
 
 
-def _validate_scheduled_start_action(capabilities: V2AgentCapabilities) -> None:
+def _validate_scheduled_start_action(capabilities: AgentCapabilities) -> None:
     """Require the start action when scheduled starts are enabled."""
     if capabilities.scheduled_start and not any(
         action.id == "job.start" for action in capabilities.actions
@@ -900,7 +877,7 @@ def _validate_scheduled_start_action(capabilities: V2AgentCapabilities) -> None:
         )
 
 
-class V2RuleCheckpointCapability(ContractModel):
+class RuleCheckpointCapability(ContractModel):
     """Opt-in support for Studio before/after rule checkpoints."""
 
     version: Literal[1] = 1
@@ -976,7 +953,7 @@ class RuleCheckpointResume(ContractModel):
     decision_id: str
 
 
-class V2AgentMethod(ContractModel):
+class ActionMethod(ContractModel):
     method: str
     params: dict[str, Any] = Field(default_factory=dict)
     description: str | None = None
@@ -984,15 +961,15 @@ class V2AgentMethod(ContractModel):
     timeout: int | None = 600
 
 
-class V2AgentMethods(ContractModel):
-    refresh: V2AgentMethod | None = None
-    custom: dict[str, V2AgentMethod] = Field(default_factory=dict)
+class ActionMethods(ContractModel):
+    refresh: ActionMethod | None = None
+    custom: dict[str, ActionMethod] = Field(default_factory=dict)
 
     @field_validator("custom")
     @classmethod
     def validate_custom_method_names(
-        cls, value: dict[str, V2AgentMethod]
-    ) -> dict[str, V2AgentMethod]:
+        cls, value: dict[str, ActionMethod]
+    ) -> dict[str, ActionMethod]:
         for name in value:
             if not _AGENT_CUSTOM_METHOD_KEY_RE.fullmatch(name):
                 raise ValueError(
@@ -1009,7 +986,7 @@ class V2AgentMethods(ContractModel):
         actions.extend(f"{AGENT_CUSTOM_ACTION_PREFIX}{name}" for name in self.custom)
         return actions
 
-    def method_for_action(self, action: str) -> V2AgentMethod | None:
+    def method_for_action(self, action: str) -> ActionMethod | None:
         if action == AGENT_REFRESH_ACTION:
             return self.refresh
         if action.startswith(AGENT_CUSTOM_ACTION_PREFIX):
@@ -1017,7 +994,7 @@ class V2AgentMethods(ContractModel):
         return None
 
 
-class V2JobSyncPolicy(ContractModel):
+class JobSyncPolicy(ContractModel):
     action: str = "job.sync"
     supported_statuses: list[str] = Field(default_factory=list)
 
@@ -1029,7 +1006,7 @@ class V2JobSyncPolicy(ContractModel):
         return value
 
 
-class V2JobSetupPolicy(ContractModel):
+class JobSetupPolicy(ContractModel):
     """Generic agent-declared job setup actions."""
 
     preview_action: str = "job.start.preview"
@@ -1039,8 +1016,8 @@ class V2JobSetupPolicy(ContractModel):
         default_factory=list
     )
     # dict first, left to right: a dict passes through untouched (compat); a
-    # V2SetupPlan instance is kept typed. Smart-mode unions would coerce dicts.
-    plan: dict[str, Any] | V2SetupPlan | None = Field(
+    # SetupPlan instance is kept typed. Smart-mode unions would coerce dicts.
+    plan: dict[str, Any] | SetupPlan | None = Field(
         default=None, union_mode="left_to_right"
     )
 
@@ -1052,35 +1029,35 @@ class V2JobSetupPolicy(ContractModel):
         return value
 
 
-class V2JobPolicy(ContractModel):
+class JobPolicy(ContractModel):
     default_timeout_seconds: int | None = None
     offline_start_policy: Literal["block"] = "block"
     offline_running_policy: Literal["fail_in_studio"] = "fail_in_studio"
-    sync: V2JobSyncPolicy | None = None
-    setup: V2JobSetupPolicy | None = None
+    sync: JobSyncPolicy | None = None
+    setup: JobSetupPolicy | None = None
 
 
-class V2ResourceDisplayDefinition(ContractModel):
+class ResourceDisplayDefinition(ContractModel):
     title_field: str | None = None
     columns: list[str] = Field(default_factory=list)
     search_fields: list[str] = Field(default_factory=list)
 
 
-class V2ResourceFieldOptionsSource(ContractModel):
+class ResourceFieldOptionsSource(ContractModel):
     type: Literal["resource"] = "resource"
     resource: str
     value_field: str = "id"
     label_field: str | None = None
 
 
-class V2FieldOption(ContractModel):
+class FieldOption(ContractModel):
     """One selectable choice. Bare strings are rejected so labels stay explicit."""
 
     value: str
     label: str
 
 
-class V2FieldDependsOn(ContractModel):
+class FieldDependsOn(ContractModel):
     """Activate a field only while a parent field holds one of the listed values."""
 
     model_config = {
@@ -1096,7 +1073,7 @@ class V2FieldDependsOn(ContractModel):
     )
 
 
-class V2FieldValidation(ContractModel):
+class FieldValidation(ContractModel):
     """Rules a consumer enforces before submit. Each rule must fit the field type."""
 
     min_length: int | None = Field(default=None, ge=0, exclude_if=_is_none)
@@ -1142,7 +1119,7 @@ def _reject_bare_string_options(value: Any) -> Any:
 
 
 _FieldOptions = Annotated[
-    list[V2FieldOption] | None, BeforeValidator(_reject_bare_string_options)
+    list[FieldOption] | None, BeforeValidator(_reject_bare_string_options)
 ]
 
 
@@ -1178,7 +1155,7 @@ def _validate_field_validation(field: Any) -> None:
     allowed = _FIELD_TYPE_RULES.get(field.type, _STRING_FIELD_RULES)
     unfit = sorted(
         name
-        for name in V2FieldValidation.model_fields
+        for name in FieldValidation.model_fields
         if name != "message"
         and getattr(field.validation, name) is not None
         and name not in allowed
@@ -1190,7 +1167,7 @@ def _validate_field_validation(field: Any) -> None:
         )
 
 
-class V2SetupFieldDefinition(ContractModel):
+class SetupFieldDefinition(ContractModel):
     """One input a consumer renders during guided setup.
 
     Known types: string, text, boolean, integer, number, date, select,
@@ -1202,31 +1179,31 @@ class V2SetupFieldDefinition(ContractModel):
     id: str
     label: str
     type: str = "string"
-    item_fields: list[V2SetupFieldDefinition] | None = Field(
+    item_fields: list[SetupFieldDefinition] | None = Field(
         default=None, exclude_if=_is_none
     )
     required: bool = False
     default: Any | None = Field(default=None, exclude_if=_is_none)
     description: str | None = Field(
-        default=None, max_length=V2_DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
+        default=None, max_length=DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
     )
     placeholder: str | None = Field(default=None, exclude_if=_is_none)
     multiline: bool = Field(default=False, exclude_if=_is_empty)
     min_rows: int | None = Field(default=None, ge=1, exclude_if=_is_none)
     options: _FieldOptions = Field(default=None, exclude_if=_is_none)
-    options_source: V2ResourceFieldOptionsSource | None = Field(
+    options_source: ResourceFieldOptionsSource | None = Field(
         default=None, exclude_if=_is_none
     )
-    depends_on: V2FieldDependsOn | None = Field(default=None, exclude_if=_is_none)
-    validation: V2FieldValidation | None = Field(default=None, exclude_if=_is_none)
+    depends_on: FieldDependsOn | None = Field(default=None, exclude_if=_is_none)
+    validation: FieldValidation | None = Field(default=None, exclude_if=_is_none)
 
     @model_validator(mode="after")
-    def validate_rules(self) -> V2SetupFieldDefinition:
+    def validate_rules(self) -> SetupFieldDefinition:
         _validate_field_rules(self)
         return self
 
 
-class V2CostEstimate(ContractModel):
+class CostEstimate(ContractModel):
     """A cost range or an explicit unknown, never a single number."""
 
     status: Literal["estimated", "unknown"]
@@ -1239,13 +1216,13 @@ class V2CostEstimate(ContractModel):
     max: float | None = Field(default=None, ge=0, exclude_if=_is_none)
     basis: str | None = Field(
         default=None,
-        max_length=V2_DISPLAY_TEXT_MAX_LENGTH,
+        max_length=DISPLAY_TEXT_MAX_LENGTH,
         exclude_if=_is_none,
         description="Plain text, for example 'for 50 responses'.",
     )
 
     @model_validator(mode="after")
-    def validate_range(self) -> V2CostEstimate:
+    def validate_range(self) -> CostEstimate:
         if self.status == "unknown":
             if (self.unit, self.min, self.max) != (None, None, None):
                 raise ValueError(
@@ -1259,14 +1236,14 @@ class V2CostEstimate(ContractModel):
         return self
 
 
-class V2SetupStep(ContractModel):
+class SetupStep(ContractModel):
     id: str
-    title: str = Field(max_length=V2_SHORT_TEXT_MAX_LENGTH)
+    title: str = Field(max_length=SHORT_TEXT_MAX_LENGTH)
     description: str | None = Field(
-        default=None, max_length=V2_DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
+        default=None, max_length=DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
     )
     status: Literal["pending", "awaiting", "done", "skipped"] = "pending"
-    fields: list[V2SetupFieldDefinition] = Field(default_factory=list)
+    fields: list[SetupFieldDefinition] = Field(default_factory=list)
     help_actions: list[str] = Field(
         default_factory=list,
         exclude_if=_is_empty,
@@ -1274,16 +1251,16 @@ class V2SetupStep(ContractModel):
     )
 
 
-class V2SetupPlan(ContractModel):
+class SetupPlan(ContractModel):
     """Typed setup plan; serializes to `confirmation_required` and `steps[]`."""
 
     confirmation_required: bool = True
-    steps: list[V2SetupStep] = Field(default_factory=list)
-    cost_estimate: V2CostEstimate | None = Field(default=None, exclude_if=_is_none)
+    steps: list[SetupStep] = Field(default_factory=list)
+    cost_estimate: CostEstimate | None = Field(default=None, exclude_if=_is_none)
 
     @field_validator("steps")
     @classmethod
-    def validate_step_ids_unique(cls, value: list[V2SetupStep]) -> list[V2SetupStep]:
+    def validate_step_ids_unique(cls, value: list[SetupStep]) -> list[SetupStep]:
         ids = [step.id for step in value]
         duplicates = sorted({step_id for step_id in ids if ids.count(step_id) > 1})
         if duplicates:
@@ -1291,39 +1268,39 @@ class V2SetupPlan(ContractModel):
         return value
 
 
-class V2ResourceFieldDefinition(ContractModel):
+class ResourceFieldDefinition(ContractModel):
     id: str
     label: str
     type: str = "string"
     required: bool = False
     read_only: bool = False
     multiline: bool = False
-    options_source: V2ResourceFieldOptionsSource | None = None
-    item_fields: list[V2SetupFieldDefinition] | None = Field(
+    options_source: ResourceFieldOptionsSource | None = None
+    item_fields: list[SetupFieldDefinition] | None = Field(
         default=None, exclude_if=_is_none
     )
     default: Any | None = Field(default=None, exclude_if=_is_none)
     description: str | None = Field(
-        default=None, max_length=V2_DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
+        default=None, max_length=DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
     )
     placeholder: str | None = Field(default=None, exclude_if=_is_none)
     min_rows: int | None = Field(default=None, ge=1, exclude_if=_is_none)
     options: _FieldOptions = Field(default=None, exclude_if=_is_none)
-    depends_on: V2FieldDependsOn | None = Field(default=None, exclude_if=_is_none)
-    validation: V2FieldValidation | None = Field(default=None, exclude_if=_is_none)
+    depends_on: FieldDependsOn | None = Field(default=None, exclude_if=_is_none)
+    validation: FieldValidation | None = Field(default=None, exclude_if=_is_none)
 
     @model_validator(mode="after")
-    def validate_rules(self) -> V2ResourceFieldDefinition:
+    def validate_rules(self) -> ResourceFieldDefinition:
         _validate_field_rules(self)
         return self
 
 
-class V2A2UISubmitDefinition(ContractModel):
+class A2UISubmitDefinition(ContractModel):
     action: str
     label: str | None = None
 
 
-class V2A2UIResourceImportColumn(ContractModel):
+class A2UIResourceImportColumn(ContractModel):
     id: str
     label: str | None = None
     type: str = "string"
@@ -1334,7 +1311,7 @@ def _default_resource_import_formats() -> list[Literal["csv", "xlsx"]]:
     return ["csv"]
 
 
-class V2A2UIResourceImportDocument(ContractModel):
+class A2UIResourceImportDocument(ContractModel):
     """A2UI-shaped resource import surface consumed by Studio."""
 
     type: Literal["ResourceImport"] = "ResourceImport"
@@ -1344,13 +1321,13 @@ class V2A2UIResourceImportDocument(ContractModel):
     accepted_formats: list[Literal["csv", "xlsx"]] = Field(
         default_factory=_default_resource_import_formats
     )
-    fields: list[V2ResourceFieldDefinition] = Field(default_factory=list)
-    columns: list[V2A2UIResourceImportColumn] = Field(default_factory=list)
-    submit: V2A2UISubmitDefinition
+    fields: list[ResourceFieldDefinition] = Field(default_factory=list)
+    columns: list[A2UIResourceImportColumn] = Field(default_factory=list)
+    submit: A2UISubmitDefinition
     state: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def validate_import_shape(self) -> V2A2UIResourceImportDocument:
+    def validate_import_shape(self) -> A2UIResourceImportDocument:
         if not self.columns and "csv" in self.accepted_formats:
             raise ValueError(
                 "ResourceImport documents that accept csv must declare columns"
@@ -1358,7 +1335,7 @@ class V2A2UIResourceImportDocument(ContractModel):
         return self
 
 
-class V2MountedResourceViewDefinition(ContractModel):
+class MountedResourceViewDefinition(ContractModel):
     """Agent override that mounts an A2UI surface on a full resource view."""
 
     view: str = Field(
@@ -1369,24 +1346,24 @@ class V2MountedResourceViewDefinition(ContractModel):
     )
 
 
-class V2ResourceDefinition(ContractModel):
+class ResourceDefinition(ContractModel):
     id: str
     label: str
     auto_surface: bool = False
     scope: Literal["workspace", "mission", "job"] = "workspace"
     requires_context: list[str] = Field(default_factory=lambda: ["workspace.id"])
     operations: list[str] = Field(default_factory=list)
-    display: V2ResourceDisplayDefinition | None = None
-    fields: list[V2ResourceFieldDefinition] = Field(default_factory=list)
-    mounted_views: list[V2MountedResourceViewDefinition] = Field(default_factory=list)
+    display: ResourceDisplayDefinition | None = None
+    fields: list[ResourceFieldDefinition] = Field(default_factory=list)
+    mounted_views: list[MountedResourceViewDefinition] = Field(default_factory=list)
 
 
-class V2DatasetDefinition(ContractModel):
+class DatasetDefinition(ContractModel):
     id: str
     label: str
     auto_surface: bool = False
     scope: Literal["workspace", "mission", "job"] = "workspace"
-    display: V2ResourceDisplayDefinition | None = None
+    display: ResourceDisplayDefinition | None = None
 
 
 def _require_unique_ids(ids: Iterable[str], what: str) -> None:
@@ -1397,7 +1374,7 @@ def _require_unique_ids(ids: Iterable[str], what: str) -> None:
         seen.add(item_id)
 
 
-class V2DashboardWidgetDataRef(ContractModel):
+class DashboardWidgetDataRef(ContractModel):
     mode: Literal["ref", "action", "inline"] = "ref"
     datasetId: str | None = None
     action: str | None = None
@@ -1405,7 +1382,7 @@ class V2DashboardWidgetDataRef(ContractModel):
     values: list[dict[str, Any]] | dict[str, Any] | None = None
 
     @model_validator(mode="after")
-    def validate_ref_target(self) -> V2DashboardWidgetDataRef:
+    def validate_ref_target(self) -> DashboardWidgetDataRef:
         if self.mode == "ref" and not self.datasetId:
             raise ValueError("Dashboard dataset refs require datasetId")
         if self.mode == "action" and not self.action:
@@ -1415,18 +1392,18 @@ class V2DashboardWidgetDataRef(ContractModel):
         return self
 
 
-class V2DashboardWidgetVisualization(ContractModel):
+class DashboardWidgetVisualization(ContractModel):
     type: Literal["table", "metric", "vega-lite", "custom"] = "table"
     spec: dict[str, Any] | None = None
 
     @model_validator(mode="after")
-    def validate_spec(self) -> V2DashboardWidgetVisualization:
+    def validate_spec(self) -> DashboardWidgetVisualization:
         if self.type == "vega-lite" and self.spec is None:
             raise ValueError("Vega-Lite dashboard widgets require visualization.spec")
         return self
 
 
-class V2DashboardWidgetDefinition(ContractModel):
+class DashboardWidgetDefinition(ContractModel):
     """One graph or metric an agent can send to Studio.
 
     Studio lists the widgets of a registration as a catalog and keeps the
@@ -1443,21 +1420,21 @@ class V2DashboardWidgetDefinition(ContractModel):
         default=None, exclude_if=_is_none
     )
     default_visible: bool | None = Field(default=None, exclude_if=_is_none)
-    data: V2DashboardWidgetDataRef | None = None
+    data: DashboardWidgetDataRef | None = None
     layout: dict[str, Any] = Field(default_factory=dict)
-    visualization: V2DashboardWidgetVisualization = Field(
-        default_factory=V2DashboardWidgetVisualization
+    visualization: DashboardWidgetVisualization = Field(
+        default_factory=DashboardWidgetVisualization
     )
 
 
-class V2DashboardDefinition(ContractModel):
+class DashboardDefinition(ContractModel):
     id: str
     label: str
     surface: str = "mission.analytics"
-    widgets: list[V2DashboardWidgetDefinition] = Field(default_factory=list)
+    widgets: list[DashboardWidgetDefinition] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def validate_unique_widget_ids(self) -> V2DashboardDefinition:
+    def validate_unique_widget_ids(self) -> DashboardDefinition:
         _require_unique_ids(
             (f"{widget.kind or 'chart'}:{widget.id}" for widget in self.widgets),
             f"dashboard {self.id!r} widget",
@@ -1465,19 +1442,19 @@ class V2DashboardDefinition(ContractModel):
         return self
 
 
-class V2WorkspaceBindingExistingDefinition(ContractModel):
+class WorkspaceBindingExistingDefinition(ContractModel):
     action: str = WORKSPACE_BINDING_OPTIONS_ACTION
     value_field: str = "agent_workspace_ref"
     label_field: str = "display_name"
 
 
-class V2WorkspaceBindingCreateDefinition(ContractModel):
+class WorkspaceBindingCreateDefinition(ContractModel):
     surface: str = WORKSPACE_BINDING_CREATE_SURFACE
     action: str = WORKSPACE_BINDING_CREATE_ACTION
-    fields: list[V2ResourceFieldDefinition] = Field(default_factory=list)
+    fields: list[ResourceFieldDefinition] = Field(default_factory=list)
 
 
-class V2WorkspaceBindingDefinition(ContractModel):
+class WorkspaceBindingDefinition(ContractModel):
     required: bool = False
     modes: list[Literal["bind_existing", "create_and_bind"]] = Field(
         default_factory=list
@@ -1487,42 +1464,42 @@ class V2WorkspaceBindingDefinition(ContractModel):
         "Select or create the agent-side record this Studio workspace may access."
     )
     reference_placeholder: str = "Example: workspace-prod"
-    existing: V2WorkspaceBindingExistingDefinition | None = None
-    create: V2WorkspaceBindingCreateDefinition | None = None
+    existing: WorkspaceBindingExistingDefinition | None = None
+    create: WorkspaceBindingCreateDefinition | None = None
 
     @model_validator(mode="after")
-    def validate_modes(self) -> V2WorkspaceBindingDefinition:
+    def validate_modes(self) -> WorkspaceBindingDefinition:
         if self.required and not self.modes:
             raise ValueError("workspace_binding.required requires at least one mode")
         if "bind_existing" in self.modes and self.existing is None:
-            self.existing = V2WorkspaceBindingExistingDefinition()
+            self.existing = WorkspaceBindingExistingDefinition()
         if "create_and_bind" in self.modes and self.create is None:
-            self.create = V2WorkspaceBindingCreateDefinition()
+            self.create = WorkspaceBindingCreateDefinition()
         return self
 
 
-class SupervaizerV2AgentRegistrationContract(ContractModel):
-    supervaizer_contract_version: Literal[2] = SUPERVAIZER_V2_CONTRACT_VERSION
-    agent: V2AgentIdentity
-    versions: V2ProtocolVersions
-    a2a: V2A2AController
-    capabilities: V2AgentCapabilities = Field(default_factory=V2AgentCapabilities)
-    presentation: V2AgentPresentation | None = Field(default=None, exclude_if=_is_none)
-    job_policy: V2JobPolicy = Field(default_factory=V2JobPolicy)
-    resources: list[V2ResourceDefinition] = Field(default_factory=list)
-    datasets: list[V2DatasetDefinition] = Field(default_factory=list)
-    dashboards: list[V2DashboardDefinition] = Field(default_factory=list)
-    workspace_binding: V2WorkspaceBindingDefinition | None = None
+class AgentRegistration(ContractModel):
+    supervaizer_contract_version: Literal[2] = SUPERVAIZER_CONTRACT_VERSION
+    agent: AgentIdentity
+    versions: ProtocolVersions
+    a2a: A2AController
+    capabilities: AgentCapabilities = Field(default_factory=AgentCapabilities)
+    presentation: AgentPresentation | None = Field(default=None, exclude_if=_is_none)
+    job_policy: JobPolicy = Field(default_factory=JobPolicy)
+    resources: list[ResourceDefinition] = Field(default_factory=list)
+    datasets: list[DatasetDefinition] = Field(default_factory=list)
+    dashboards: list[DashboardDefinition] = Field(default_factory=list)
+    workspace_binding: WorkspaceBindingDefinition | None = None
 
     @model_validator(mode="after")
-    def validate_unique_dashboard_ids(self) -> SupervaizerV2AgentRegistrationContract:
+    def validate_unique_dashboard_ids(self) -> AgentRegistration:
         _require_unique_ids(
             (dashboard.id for dashboard in self.dashboards), "dashboard"
         )
         return self
 
     @model_validator(mode="after")
-    def validate_unique_catalog_keys(self) -> SupervaizerV2AgentRegistrationContract:
+    def validate_unique_catalog_keys(self) -> AgentRegistration:
         """Studio keys a show/hide choice on surface, kind, and widget id.
 
         An omitted kind is chart, the same default Studio applies. The same
@@ -1542,7 +1519,7 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
     @model_validator(mode="after")
     def validate_setup_plan_help_actions(
         self,
-    ) -> SupervaizerV2AgentRegistrationContract:
+    ) -> AgentRegistration:
         """A step's help_actions must be declared actions with kind='help'.
 
         Checked on the assembled registration, where derived and declared
@@ -1550,7 +1527,7 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
         """
         self._validate_presentation_surfaces()
         setup = self.job_policy.setup
-        if setup is None or not isinstance(setup.plan, V2SetupPlan):
+        if setup is None or not isinstance(setup.plan, SetupPlan):
             return self
         help_ids = {a.id for a in self.capabilities.actions if a.kind == "help"}
         for step in setup.plan.steps:
@@ -1586,7 +1563,7 @@ class SupervaizerV2AgentRegistrationContract(ContractModel):
                 )
 
 
-def build_v2_agent_registration(
+def build_agent_registration(
     *,
     agent_slug: str,
     display_name: str,
@@ -1594,26 +1571,26 @@ def build_v2_agent_registration(
     agent_id: str | None = None,
     agent_card_url: str | None = None,
     controller_url: str = "/a2a",
-    surfaces: Iterable[str | V2SurfaceDefinition | dict[str, Any]] = (),
-    actions: Iterable[str | V2ActionDefinition | dict[str, Any]] = (),
-    resources: Iterable[V2ResourceDefinition | dict[str, Any]] = (),
-    datasets: Iterable[V2DatasetDefinition | dict[str, Any]] = (),
-    dashboards: Iterable[V2DashboardDefinition | dict[str, Any]] = (),
-    workspace_binding: V2WorkspaceBindingDefinition | dict[str, Any] | None = None,
-    agent_methods: V2AgentMethods | dict[str, Any] | None = None,
-    case_lanes: Iterable[V2CaseLaneDefinition | dict[str, Any]] = (),
-    artifact_types: Iterable[V2ArtifactTypeDefinition | dict[str, Any]] = (),
-    rule_checkpoints: V2RuleCheckpointCapability | dict[str, Any] | None = None,
+    surfaces: Iterable[str | SurfaceDefinition | dict[str, Any]] = (),
+    actions: Iterable[str | ActionDefinition | dict[str, Any]] = (),
+    resources: Iterable[ResourceDefinition | dict[str, Any]] = (),
+    datasets: Iterable[DatasetDefinition | dict[str, Any]] = (),
+    dashboards: Iterable[DashboardDefinition | dict[str, Any]] = (),
+    workspace_binding: WorkspaceBindingDefinition | dict[str, Any] | None = None,
+    agent_methods: ActionMethods | dict[str, Any] | None = None,
+    case_lanes: Iterable[CaseLaneDefinition | dict[str, Any]] = (),
+    artifact_types: Iterable[ArtifactTypeDefinition | dict[str, Any]] = (),
+    rule_checkpoints: RuleCheckpointCapability | dict[str, Any] | None = None,
     scheduled_start: bool = False,
     encrypted_job_parameters: bool = False,
-    presentation: V2AgentPresentation | dict[str, Any] | None = None,
-    job_policy: V2JobPolicy | dict[str, Any] | None = None,
-    a2ui_version: str = SUPERVAIZER_V2_A2UI_VERSION,
-    a2a_version: str = SUPERVAIZER_V2_A2A_VERSION,
+    presentation: AgentPresentation | dict[str, Any] | None = None,
+    job_policy: JobPolicy | dict[str, Any] | None = None,
+    a2ui_version: str = SUPERVAIZER_A2UI_VERSION,
+    a2a_version: str = SUPERVAIZER_A2A_VERSION,
     ag_ui_version: str | None = None,
-    a2a_transport: V2A2ATransport | dict[str, Any] | None = None,
-    a2a_external_interop: V2A2AExternalInterop | dict[str, Any] | None = None,
-) -> SupervaizerV2AgentRegistrationContract:
+    a2a_transport: A2ATransport | dict[str, Any] | None = None,
+    a2a_external_interop: A2AExternalInterop | dict[str, Any] | None = None,
+) -> AgentRegistration:
     """Build and validate a Supervaizer v2 registration from SDK primitives.
 
     ``agent_slug`` must equal ``Agent.slug``. ``agent_id`` defaults to the slug,
@@ -1626,13 +1603,13 @@ def build_v2_agent_registration(
         # ponytail: unversioned card route, the builder does not know the agent
         # version; pass agent_card_url to advertise the versioned route.
         agent_card_url = f"/.well-known/agents/{agent_slug}_agent.json"
-    resource_definitions = _contract_list(resources, V2ResourceDefinition)
-    dataset_definitions = _contract_list(datasets, V2DatasetDefinition)
-    dashboard_definitions = _contract_list(dashboards, V2DashboardDefinition)
+    resource_definitions = _contract_list(resources, ResourceDefinition)
+    dataset_definitions = _contract_list(datasets, DatasetDefinition)
+    dashboard_definitions = _contract_list(dashboards, DashboardDefinition)
     workspace_binding_definition = _workspace_binding(workspace_binding)
     agent_method_definitions = _agent_methods(agent_methods)
     job_policy_definition = _job_policy(job_policy)
-    presentation_definition = _contract_or_none(presentation, V2AgentPresentation)
+    presentation_definition = _contract_or_none(presentation, AgentPresentation)
     declared_surface_ids, surface_definitions = _split_surface_declarations(surfaces)
 
     capability_surfaces = _unique_strings([
@@ -1654,35 +1631,35 @@ def build_v2_agent_registration(
         ],
     )
 
-    return SupervaizerV2AgentRegistrationContract(
-        agent=V2AgentIdentity(
+    return AgentRegistration(
+        agent=AgentIdentity(
             id=agent_id,
             slug=agent_slug,
             display_name=display_name,
         ),
-        versions=V2ProtocolVersions(
+        versions=ProtocolVersions(
             a2ui_version=a2ui_version,
             a2ui_catalog_version=a2ui_catalog_version,
             a2a_version=a2a_version,
             ag_ui_version=ag_ui_version,
         ),
-        a2a=V2A2AController(
+        a2a=A2AController(
             agent_card_url=agent_card_url,
             controller_url=controller_url,
-            transport=_contract_or_default(a2a_transport, V2A2ATransport),
+            transport=_contract_or_default(a2a_transport, A2ATransport),
             external_interop=_contract_or_default(
                 a2a_external_interop,
-                V2A2AExternalInterop,
+                A2AExternalInterop,
             ),
         ),
-        capabilities=V2AgentCapabilities(
+        capabilities=AgentCapabilities(
             surfaces=capability_surfaces,
             surface_definitions=surface_definitions,
             actions=capability_actions,
-            case_lanes=_contract_list(case_lanes, V2CaseLaneDefinition),
-            artifact_types=_contract_list(artifact_types, V2ArtifactTypeDefinition),
+            case_lanes=_contract_list(case_lanes, CaseLaneDefinition),
+            artifact_types=_contract_list(artifact_types, ArtifactTypeDefinition),
             rule_checkpoints=_contract_or_none(
-                rule_checkpoints, V2RuleCheckpointCapability
+                rule_checkpoints, RuleCheckpointCapability
             ),
             scheduled_start=scheduled_start,
             encrypted_job_parameters=encrypted_job_parameters,
@@ -1724,20 +1701,20 @@ def _contract_or_none[ContractModelT: ContractModel](
     return value if isinstance(value, model) else model.model_validate(value)
 
 
-def _job_policy(value: V2JobPolicy | dict[str, Any] | None) -> V2JobPolicy:
-    return _contract_or_default(value, V2JobPolicy)
+def _job_policy(value: JobPolicy | dict[str, Any] | None) -> JobPolicy:
+    return _contract_or_default(value, JobPolicy)
 
 
 def _workspace_binding(
-    value: V2WorkspaceBindingDefinition | dict[str, Any] | None,
-) -> V2WorkspaceBindingDefinition | None:
-    return _contract_or_none(value, V2WorkspaceBindingDefinition)
+    value: WorkspaceBindingDefinition | dict[str, Any] | None,
+) -> WorkspaceBindingDefinition | None:
+    return _contract_or_none(value, WorkspaceBindingDefinition)
 
 
 def _agent_methods(
-    value: V2AgentMethods | dict[str, Any] | None,
-) -> V2AgentMethods | None:
-    return _contract_or_none(value, V2AgentMethods)
+    value: ActionMethods | dict[str, Any] | None,
+) -> ActionMethods | None:
+    return _contract_or_none(value, ActionMethods)
 
 
 def _unique_strings(values: Iterable[str]) -> list[str]:
@@ -1752,8 +1729,8 @@ def _unique_strings(values: Iterable[str]) -> list[str]:
 
 
 def _split_surface_declarations(
-    declared: Iterable[str | V2SurfaceDefinition | dict[str, Any]],
-) -> tuple[list[str], list[V2SurfaceDefinition]]:
+    declared: Iterable[str | SurfaceDefinition | dict[str, Any]],
+) -> tuple[list[str], list[SurfaceDefinition]]:
     """Split declared surfaces into ids and the definitions that carry display text.
 
     A bare id string declares no text and passes through unchanged, so a
@@ -1761,15 +1738,15 @@ def _split_surface_declarations(
     with text for an id wins.
     """
     ids: list[str] = []
-    definitions: dict[str, V2SurfaceDefinition] = {}
+    definitions: dict[str, SurfaceDefinition] = {}
     for entry in declared:
         if isinstance(entry, str):
             ids.append(entry)
             continue
         definition = (
             entry
-            if isinstance(entry, V2SurfaceDefinition)
-            else V2SurfaceDefinition.model_validate(entry)
+            if isinstance(entry, SurfaceDefinition)
+            else SurfaceDefinition.model_validate(entry)
         )
         ids.append(definition.id)
         has_text = definition.label is not None or definition.description is not None
@@ -1778,7 +1755,7 @@ def _split_surface_declarations(
     return ids, list(definitions.values())
 
 
-def _auto_resource_surface_ids(resources: Iterable[V2ResourceDefinition]) -> list[str]:
+def _auto_resource_surface_ids(resources: Iterable[ResourceDefinition]) -> list[str]:
     return [
         f"mission.agent.resource.{resource.id}"
         for resource in resources
@@ -1786,7 +1763,7 @@ def _auto_resource_surface_ids(resources: Iterable[V2ResourceDefinition]) -> lis
     ]
 
 
-def _auto_dataset_surface_ids(datasets: Iterable[V2DatasetDefinition]) -> list[str]:
+def _auto_dataset_surface_ids(datasets: Iterable[DatasetDefinition]) -> list[str]:
     return [
         f"mission.agent.dataset.{dataset.id}"
         for dataset in datasets
@@ -1794,17 +1771,17 @@ def _auto_dataset_surface_ids(datasets: Iterable[V2DatasetDefinition]) -> list[s
     ]
 
 
-def _dashboard_surface_ids(dashboards: Iterable[V2DashboardDefinition]) -> list[str]:
+def _dashboard_surface_ids(dashboards: Iterable[DashboardDefinition]) -> list[str]:
     return [dashboard.surface for dashboard in dashboards]
 
 
 def _resource_actions(
-    resources: Iterable[V2ResourceDefinition],
-) -> list[V2ActionDefinition]:
+    resources: Iterable[ResourceDefinition],
+) -> list[ActionDefinition]:
     # Resource operations are freeform ids, so mutability cannot be derived from
     # them: declare the action explicitly in `actions` to mark one read-only.
     return [
-        V2ActionDefinition(
+        ActionDefinition(
             id=f"resource.{resource.id}.{operation}",
             mutating=True,
             scope=resource.scope,
@@ -1815,10 +1792,10 @@ def _resource_actions(
 
 
 def _dataset_actions(
-    datasets: Iterable[V2DatasetDefinition],
-) -> list[V2ActionDefinition]:
+    datasets: Iterable[DatasetDefinition],
+) -> list[ActionDefinition]:
     return [
-        V2ActionDefinition(
+        ActionDefinition(
             id=f"dataset.{dataset.id}.query",
             mutating=False,
             scope=dataset.scope,
@@ -1827,56 +1804,56 @@ def _dataset_actions(
     ]
 
 
-def _job_sync_actions(job_policy: V2JobPolicy) -> list[V2ActionDefinition]:
+def _job_sync_actions(job_policy: JobPolicy) -> list[ActionDefinition]:
     if job_policy.sync is None:
         return []
-    return [V2ActionDefinition(id=job_policy.sync.action, mutating=True, scope="job")]
+    return [ActionDefinition(id=job_policy.sync.action, mutating=True, scope="job")]
 
 
-def _job_setup_actions(job_policy: V2JobPolicy) -> list[V2ActionDefinition]:
+def _job_setup_actions(job_policy: JobPolicy) -> list[ActionDefinition]:
     setup = job_policy.setup
     if setup is None:
         return []
     return [
-        V2ActionDefinition(id=setup.preview_action, mutating=False, scope="job"),
-        V2ActionDefinition(id=setup.start_action, mutating=True, scope="job"),
-        V2ActionDefinition(id=setup.submit_action, mutating=True, scope="job"),
+        ActionDefinition(id=setup.preview_action, mutating=False, scope="job"),
+        ActionDefinition(id=setup.start_action, mutating=True, scope="job"),
+        ActionDefinition(id=setup.submit_action, mutating=True, scope="job"),
     ]
 
 
 def _agent_method_actions(
-    agent_methods: V2AgentMethods | None,
-) -> list[V2ActionDefinition]:
+    agent_methods: ActionMethods | None,
+) -> list[ActionDefinition]:
     if agent_methods is None:
         return []
     return [
-        V2ActionDefinition(id=action_id, mutating=True, scope="job")
+        ActionDefinition(id=action_id, mutating=True, scope="job")
         for action_id in agent_methods.action_ids
     ]
 
 
 def _workspace_binding_actions(
-    workspace_binding: V2WorkspaceBindingDefinition | None,
-) -> list[V2ActionDefinition]:
+    workspace_binding: WorkspaceBindingDefinition | None,
+) -> list[ActionDefinition]:
     if workspace_binding is None:
         return []
     bindings = [workspace_binding.existing, workspace_binding.create]
     return [
-        V2ActionDefinition(id=binding.action, mutating=True, scope="workspace")
+        ActionDefinition(id=binding.action, mutating=True, scope="workspace")
         for binding in bindings
         if binding is not None
     ]
 
 
 def _merge_actions(
-    declared: Iterable[str | V2ActionDefinition | dict[str, Any]],
-    derived: Iterable[V2ActionDefinition],
-) -> list[V2ActionDefinition]:
+    declared: Iterable[str | ActionDefinition | dict[str, Any]],
+    derived: Iterable[ActionDefinition],
+) -> list[ActionDefinition]:
     """Merge explicitly declared actions with the ones derived from definitions.
 
     First mention fixes the order. A bare id string in ``actions`` declares no
     metadata, so it defers to the definition it was derived from; an explicit
-    ``V2ActionDefinition`` overrides the derived one. Precedence is about
+    ``ActionDefinition`` overrides the derived one. Precedence is about
     metadata, not position: an id declared both ways within ``actions`` keeps the
     explicit metadata wherever the two appear, and the earlier mention still
     fixes the order.
@@ -1887,14 +1864,14 @@ def _merge_actions(
 
 
 def _resolve_declared_actions(
-    declared: Iterable[str | V2ActionDefinition | dict[str, Any]],
-) -> tuple[dict[str, V2ActionDefinition], set[str]]:
+    declared: Iterable[str | ActionDefinition | dict[str, Any]],
+) -> tuple[dict[str, ActionDefinition], set[str]]:
     """Resolve declared actions while retaining bare-id precedence."""
-    resolved: dict[str, V2ActionDefinition] = {}
+    resolved: dict[str, ActionDefinition] = {}
     bare_ids: set[str] = set()
     for entry in declared:
         is_bare = isinstance(entry, str)
-        action = V2ActionDefinition.model_validate({"id": entry} if is_bare else entry)
+        action = ActionDefinition.model_validate({"id": entry} if is_bare else entry)
         if action.id not in resolved:
             resolved[action.id] = action
             if is_bare:
@@ -1906,9 +1883,9 @@ def _resolve_declared_actions(
 
 
 def _merge_derived_actions(
-    resolved: dict[str, V2ActionDefinition],
+    resolved: dict[str, ActionDefinition],
     bare_ids: set[str],
-    derived: Iterable[V2ActionDefinition],
+    derived: Iterable[ActionDefinition],
 ) -> None:
     """Apply derived metadata only where explicit metadata is absent."""
     for action in derived:
@@ -1920,23 +1897,23 @@ def _merge_derived_actions(
 
 
 def _workspace_binding_surface_ids(
-    workspace_binding: V2WorkspaceBindingDefinition | None,
+    workspace_binding: WorkspaceBindingDefinition | None,
 ) -> list[str]:
     if workspace_binding is None or workspace_binding.create is None:
         return []
     return [workspace_binding.create.surface]
 
 
-class V2ActorContext(ContractModel):
+class ActorContext(ContractModel):
     user_id: str
 
 
-class V2WorkspaceContext(ContractModel):
+class WorkspaceContext(ContractModel):
     id: str
     slug: str | None = None
 
 
-class V2VerifiedWorkspaceContext(ContractModel):
+class VerifiedWorkspaceContext(ContractModel):
     grant_id: str
     workspace_id: str
     workspace_slug: str | None = None
@@ -1947,7 +1924,7 @@ class V2VerifiedWorkspaceContext(ContractModel):
     agent_workspace_ref: str | None = None
 
 
-class V2WorkspaceAuthorizationSettings(ContractModel):
+class WorkspaceAuthorizationSettings(ContractModel):
     enabled: bool = False
     issuer: str | None = None
     audience: str | None = None
@@ -1956,10 +1933,10 @@ class V2WorkspaceAuthorizationSettings(ContractModel):
     leeway_seconds: int = 30
 
 
-class V2ActionRequest(ContractModel):
+class ActionRequest(ContractModel):
     request_id: str
-    actor: V2ActorContext
-    workspace: V2WorkspaceContext
+    actor: ActorContext
+    workspace: WorkspaceContext
     mission_id: str
     agent_slug: str
     surface: str
@@ -1970,8 +1947,8 @@ class V2ActionRequest(ContractModel):
     job_id: str | None = None
     case_id: str | None = None
     step_id: str | None = None
-    mission: V2MissionContext | None = None
-    workspace_authorization: V2VerifiedWorkspaceContext | None = None
+    mission: MissionContext | None = None
+    workspace_authorization: VerifiedWorkspaceContext | None = None
     encrypted_agent_parameters: str | None = Field(
         default=None, exclude_if=_is_none, repr=False
     )
@@ -1992,29 +1969,29 @@ class V2ActionRequest(ContractModel):
         return data
 
     @model_validator(mode="after")
-    def _require_mission_matches(self) -> V2ActionRequest:
+    def _require_mission_matches(self) -> ActionRequest:
         _require_mission_matches_mission_id(self.mission, self.mission_id)
         return self
 
 
-V2_ACTION_CONTEXT_ASSIGN = "context.assign"
+ACTION_CONTEXT_ASSIGN = "context.assign"
 
 
-class V2ContextAssignmentItem(ContractModel):
+class ContextAssignmentItem(ContractModel):
     ref: str  # Studio ContextItem ref, e.g. "supervaize.context.mission.january-brief"
     version: int  # ContextItem version at selection time
     scope: Literal["workspace", "mission"]
     title: str
 
 
-class V2ContextAssignment(ContractModel):
-    items: list[V2ContextAssignmentItem]  # empty list = explicit "no context"
+class ContextAssignment(ContractModel):
+    items: list[ContextAssignmentItem]  # empty list = explicit "no context"
     mission_id: str | None = None
     job_id: str
     assigned_at: str  # ISO-8601, stamped by Studio
 
     @model_validator(mode="after")
-    def _require_mission_id_for_mission_items(self) -> V2ContextAssignment:
+    def _require_mission_id_for_mission_items(self) -> ContextAssignment:
         if (
             any(item.scope == "mission" for item in self.items)
             and not (self.mission_id or "").strip()
@@ -2025,10 +2002,10 @@ class V2ContextAssignment(ContractModel):
         return self
 
 
-class V2SurfaceRequest(ContractModel):
+class SurfaceRequest(ContractModel):
     request_id: str
-    actor: V2ActorContext
-    workspace: V2WorkspaceContext
+    actor: ActorContext
+    workspace: WorkspaceContext
     mission_id: str
     agent_slug: str
     surface: str
@@ -2037,16 +2014,16 @@ class V2SurfaceRequest(ContractModel):
     job_id: str | None = None
     case_id: str | None = None
     step_id: str | None = None
-    mission: V2MissionContext | None = None
-    workspace_authorization: V2VerifiedWorkspaceContext | None = None
+    mission: MissionContext | None = None
+    workspace_authorization: VerifiedWorkspaceContext | None = None
 
     @model_validator(mode="after")
-    def _require_mission_matches(self) -> V2SurfaceRequest:
+    def _require_mission_matches(self) -> SurfaceRequest:
         _require_mission_matches_mission_id(self.mission, self.mission_id)
         return self
 
 
-class V2Effect(ContractModel):
+class Effect(ContractModel):
     type: str
     job_id: str | None = None
     case_id: str | None = None
@@ -2067,21 +2044,21 @@ class V2Effect(ContractModel):
     data: dict[str, Any] | None = None
 
 
-class V2ReplaySafetyMetadata(ContractModel):
+class ReplaySafetyMetadata(ContractModel):
     dedupe_keys: list[str] = Field(default_factory=list)
     stable_external_ids_required: bool = True
     strictly_idempotent_response: bool = False
     convergent: bool = True
 
 
-class V2Suggestion(ContractModel):
+class Suggestion(ContractModel):
     message: str
     severity: Literal["info", "warning", "error"]
     field: str | None = Field(default=None, exclude_if=_is_none)
     proposed_value: Any | None = Field(default=None, exclude_if=_is_none)
 
 
-class V2FieldDraft(ContractModel):
+class FieldDraft(ContractModel):
     """Help-action output: a proposed value for one setup field, never auto-applied."""
 
     field: str = Field(description="Target setup field id.")
@@ -2090,38 +2067,38 @@ class V2FieldDraft(ContractModel):
         exclude_if=_is_none,
         description="Proposed value; None for a validate-only result.",
     )
-    suggestions: list[V2Suggestion] = Field(default_factory=list, exclude_if=_is_empty)
+    suggestions: list[Suggestion] = Field(default_factory=list, exclude_if=_is_empty)
 
 
-class V2DryRunOutcome(ContractModel):
+class DryRunOutcome(ContractModel):
     """What a dry-run action left behind."""
 
     expires_at: datetime | None = Field(default=None, exclude_if=_is_none)
     deletable: bool
-    cost_incurred: V2CostEstimate | None = Field(default=None, exclude_if=_is_none)
+    cost_incurred: CostEstimate | None = Field(default=None, exclude_if=_is_none)
 
 
-class V2ActionResult(ContractModel):
+class ActionResult(ContractModel):
     status: Literal["ok", "error"]
-    effects: list[V2Effect] = Field(default_factory=list)
-    job_state: V2JobStateSnapshot | None = None
-    replay_safety: V2ReplaySafetyMetadata | None = None
-    # dict first, left to right: see V2JobSetupPolicy.plan.
-    setup_plan: dict[str, Any] | V2SetupPlan | None = Field(
+    effects: list[Effect] = Field(default_factory=list)
+    job_state: JobStateSnapshot | None = None
+    replay_safety: ReplaySafetyMetadata | None = None
+    # dict first, left to right: see JobSetupPolicy.plan.
+    setup_plan: dict[str, Any] | SetupPlan | None = Field(
         default=None, union_mode="left_to_right"
     )
-    draft: V2FieldDraft | None = Field(default=None, exclude_if=_is_none)
-    dry_run: V2DryRunOutcome | None = Field(default=None, exclude_if=_is_none)
+    draft: FieldDraft | None = Field(default=None, exclude_if=_is_none)
+    dry_run: DryRunOutcome | None = Field(default=None, exclude_if=_is_none)
 
 
-class V2SurfaceResult(ContractModel):
+class SurfaceResult(ContractModel):
     surface: str
     a2ui_version: str | None = None
     a2ui_catalog_version: str | None = None
     document: dict[str, Any] = Field(default_factory=dict)
 
 
-class V2ArtifactRef(ContractModel):
+class ArtifactRef(ContractModel):
     id: str
     type: str
     title: str | None = None
@@ -2129,39 +2106,39 @@ class V2ArtifactRef(ContractModel):
     media_type: str | None = None
 
 
-class V2AwaitingFieldDefinition(ContractModel):
+class AwaitingFieldDefinition(ContractModel):
     id: str
     label: str
     type: str = "boolean"
     required: bool = False
-    item_fields: list[V2SetupFieldDefinition] | None = Field(
+    item_fields: list[SetupFieldDefinition] | None = Field(
         default=None, exclude_if=_is_none
     )
     default: Any | None = Field(default=None, exclude_if=_is_none)
     description: str | None = Field(
-        default=None, max_length=V2_DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
+        default=None, max_length=DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none
     )
     placeholder: str | None = Field(default=None, exclude_if=_is_none)
     multiline: bool = Field(default=False, exclude_if=_is_empty)
     min_rows: int | None = Field(default=None, ge=1, exclude_if=_is_none)
     options: _FieldOptions = Field(default=None, exclude_if=_is_none)
-    options_source: V2ResourceFieldOptionsSource | None = Field(
+    options_source: ResourceFieldOptionsSource | None = Field(
         default=None, exclude_if=_is_none
     )
-    depends_on: V2FieldDependsOn | None = Field(default=None, exclude_if=_is_none)
-    validation: V2FieldValidation | None = Field(default=None, exclude_if=_is_none)
+    depends_on: FieldDependsOn | None = Field(default=None, exclude_if=_is_none)
+    validation: FieldValidation | None = Field(default=None, exclude_if=_is_none)
 
     @model_validator(mode="after")
-    def validate_rules(self) -> V2AwaitingFieldDefinition:
+    def validate_rules(self) -> AwaitingFieldDefinition:
         _validate_field_rules(self)
         return self
 
 
-class V2AwaitingState(ContractModel):
+class AwaitingState(ContractModel):
     reason: str
     surface: str
     action: str
-    fields: list[V2AwaitingFieldDefinition] = Field(default_factory=list)
+    fields: list[AwaitingFieldDefinition] = Field(default_factory=list)
     reopenable: bool = Field(
         default=False,
         description=(
@@ -2171,7 +2148,7 @@ class V2AwaitingState(ContractModel):
     )
 
 
-class V2StepSnapshot(ContractModel):
+class StepSnapshot(ContractModel):
     id: str
     activity: Literal["operation", "delegation"]
     status: str
@@ -2180,8 +2157,8 @@ class V2StepSnapshot(ContractModel):
     # Optional; not sent when unset. Studio reads both.
     cost: float | None = Field(default=None, exclude_if=_is_none)
     is_final: bool | None = Field(default=None, exclude_if=_is_none)
-    awaiting: V2AwaitingState | None = None
-    outputs: list[V2ArtifactRef] = Field(default_factory=list)
+    awaiting: AwaitingState | None = None
+    outputs: list[ArtifactRef] = Field(default_factory=list)
     tags: list[str] | None = Field(default=None, exclude_if=_is_none)
 
     @field_validator("tags")
@@ -2190,7 +2167,7 @@ class V2StepSnapshot(ContractModel):
         return _validated_tags(value)
 
 
-class V2CaseSnapshot(ContractModel):
+class CaseSnapshot(ContractModel):
     id: str
     lane: str = "work"
     title: str | None = None
@@ -2200,7 +2177,7 @@ class V2CaseSnapshot(ContractModel):
     started_at: datetime | None = Field(default=None, exclude_if=_is_none)
     finished_at: datetime | None = Field(default=None, exclude_if=_is_none)
     metadata: dict[str, Any] = Field(default_factory=dict)
-    steps: list[V2StepSnapshot] = Field(default_factory=list)
+    steps: list[StepSnapshot] = Field(default_factory=list)
     tags: list[str] | None = Field(default=None, exclude_if=_is_none)
 
     @field_validator("tags")
@@ -2220,7 +2197,7 @@ def _validated_tags(value: list[str] | None) -> list[str] | None:
     return normalized
 
 
-class V2JobSource(ContractModel):
+class JobSource(ContractModel):
     type: Literal["fresh_start", "external"]
     external_ref: str | None = None
     previous_job_id: str | None = None
@@ -2233,20 +2210,20 @@ class V2JobSource(ContractModel):
     )
 
 
-class V2JobSnapshot(ContractModel):
+class JobSnapshot(ContractModel):
     id: str
     agent_slug: str
     mission_id: str
     status: str
-    source: V2JobSource
+    source: JobSource
 
 
-class V2JobStateSnapshot(ContractModel):
-    job: V2JobSnapshot
-    cases: list[V2CaseSnapshot] = Field(default_factory=list)
+class JobStateSnapshot(ContractModel):
+    job: JobSnapshot
+    cases: list[CaseSnapshot] = Field(default_factory=list)
 
 
-class V2JobSyncResult(V2ActionResult):
+class JobSyncResult(ActionResult):
     external_ref: str | None = None
     external_version: str | None = None
     sync_cursor: str | None = None
