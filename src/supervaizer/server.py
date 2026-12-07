@@ -50,9 +50,9 @@ from supervaizer.common import (
 from supervaizer.contracts import (
     API_VERSION,
     RULE_CHECKPOINT_RESUME_ACTION,
-    RuleCheckpointResume,
     ActionResult,
     Effect,
+    RuleCheckpointResume,
     WorkspaceAuthorizationSettings,
 )
 from supervaizer.instructions import display_instructions

@@ -392,7 +392,7 @@ def __getattr__(name: str) -> Any:
         raise AttributeError(_REMOVED_API_MESSAGES[name])
     if name not in _EXPORTS:
         # Point authors at the migrate map for any leftover V2* name.
-        if name.startswith("V2") or name.startswith("SUPERVAIZER_V2"):
+        if name.startswith(("V2", "SUPERVAIZER_V2")):
             raise AttributeError(
                 f"{name!r} was removed or renamed. "
                 "Run `python -m supervaizer.migrate` on your project."

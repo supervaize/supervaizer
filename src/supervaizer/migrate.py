@@ -16,8 +16,7 @@ from __future__ import annotations
 import argparse
 import ast
 import re
-import sys
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -268,9 +267,16 @@ def rewrite_source(path: Path, source: str) -> FileRewrite:
     for old, new in sorted(_STRING_LITERAL_MAP.items(), key=lambda item: -len(item[0])):
         pattern = re.compile(rf'(["\']){re.escape(old)}\1')
 
-        def replace_string(match: re.Match[str], *, _old: str = old, _new: str = new) -> str:
+        def replace_string(
+            match: re.Match[str],
+            *,
+            _old: str = old,
+            _new: str = new,
+            _source: str = rewritten,
+        ) -> str:
             quote = match.group(1)
-            line = rewritten.count("\n", 0, match.start()) + 1
+            lines = _source.splitlines()
+            line = _source.count("\n", 0, match.start()) + 1
             hits.append(
                 RewriteHit(
                     path=path,
@@ -278,9 +284,7 @@ def rewrite_source(path: Path, source: str) -> FileRewrite:
                     kind="string",
                     old=_old,
                     new=_new,
-                    text=rewritten.splitlines()[line - 1]
-                    if rewritten.splitlines()
-                    else "",
+                    text=lines[line - 1] if lines else "",
                 )
             )
             return f"{quote}{_new}{quote}"

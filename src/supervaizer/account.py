@@ -22,8 +22,8 @@ from supervaizer.common import ApiError, ApiResult, ApiSuccess, SvBaseModel
 from supervaizer.context import ContextClient
 from supervaizer.contracts import (
     BillableConsumption,
-    ConsumptionReceipt,
     CaseSnapshot,
+    ConsumptionReceipt,
 )
 from supervaizer.event import JobRefreshRequestedEvent, JobUpdatedEvent
 from supervaizer.telemetry import Telemetry

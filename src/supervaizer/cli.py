@@ -19,7 +19,7 @@ import shutil
 import sys
 import webbrowser
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import httpx
 import typer
@@ -128,10 +128,10 @@ app.add_typer(scaffold_app, name="scaffold", invoke_without_command=True)
 
 @app.command("migrate")
 def migrate_command(
-    paths: list[str] = typer.Argument(
-        ...,
-        help="Files or directories of agent source to rewrite",
-    ),
+    paths: Annotated[
+        list[str],
+        typer.Argument(help="Files or directories of agent source to rewrite"),
+    ],
     write: bool = typer.Option(
         False,
         "--write",

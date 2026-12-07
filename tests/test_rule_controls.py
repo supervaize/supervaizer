@@ -19,12 +19,12 @@ from pytest_mock import MockerFixture
 
 from supervaizer import Case
 from supervaizer.contracts import (
+    ActionRequest,
+    AgentCapabilities,
     JobStartRequest,
     RuleCheckpointResponse,
     RuleCheckpointResume,
     RuleCheckpointSnapshot,
-    ActionRequest,
-    AgentCapabilities,
 )
 from supervaizer.lifecycle import EntityStatus
 from supervaizer.rule_controls import (

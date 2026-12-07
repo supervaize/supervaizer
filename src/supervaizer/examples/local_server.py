@@ -83,9 +83,7 @@ def register_default_local_handlers(
 
     for surface in ("job.start", "case.step.awaiting"):
         server.register_surface(surface, handle_surface, agent_slug=agent_slug)
-    server.register_action(
-        "job.start.preview", handle_action, agent_slug=agent_slug
-    )
+    server.register_action("job.start.preview", handle_action, agent_slug=agent_slug)
     for action in (
         "job.start",
         "job.sync",

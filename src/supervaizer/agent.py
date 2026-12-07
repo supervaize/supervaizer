@@ -28,28 +28,23 @@ from pydantic import (
     Field,
     PrivateAttr,
     field_validator,
-    model_validator,
 )
 from slugify import slugify
 
 from supervaizer.__version__ import VERSION
 from supervaizer.common import ApiSuccess, SvBaseModel, log
 from supervaizer.contracts import (
-    BillingCatalogItem,
-    AgentRegistration,
     ActionDefinition,
+    ActionMethod,
+    ActionMethods,
     ActionRequest,
     AgentFullDescription,
     AgentIntroduction,
-    ActionMethod,
-    ActionMethods,
+    AgentRegistration,
+    BillingCatalogItem,
     validate_billing_catalog,
 )
 from supervaizer.data_resource import DataResource
-from supervaizer.event import JobStartConfirmationEvent
-from supervaizer.job import Job, JobContext, JobResponse
-from supervaizer.job_service import service_job_finished
-from supervaizer.lifecycle import EntityStatus
 from supervaizer.parameter import ParametersSetup
 
 if TYPE_CHECKING:
@@ -595,7 +590,6 @@ class Agent(AgentAbstract):
         module = import_module(module_name)
         action_method = getattr(module, func_name)
         return action_method(request=request, **agent_method.params)
-
 
 
 class AgentResponse(BaseModel):

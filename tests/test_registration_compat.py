@@ -22,11 +22,11 @@ from pydantic import ValidationError
 
 from supervaizer import Agent, build_agent_registration
 from supervaizer.contracts import (
-    AgentRegistrationContract,
-    BillingCatalogItem,
-    AgentRegistration,
     AgentFullDescription,
     AgentIntroduction,
+    AgentRegistration,
+    AgentRegistrationContract,
+    BillingCatalogItem,
 )
 from supervaizer.examples.hello_world_agent import HELLO_WORLD_BILLING_CATALOG
 from supervaizer.examples.local_server import get_default_local_agent

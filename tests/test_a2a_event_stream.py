@@ -22,9 +22,7 @@ async def test_event_stream_continues_after_heartbeat_and_unsubscribes(
     try:
         connected = await asyncio.wait_for(anext(stream), timeout=1)
         heartbeat = await asyncio.wait_for(anext(stream), timeout=1)
-        events.publish_event(
-            server_fixture, "supervaizer.effect", {"id": "effect-1"}
-        )
+        events.publish_event(server_fixture, "supervaizer.effect", {"id": "effect-1"})
         effect = await asyncio.wait_for(anext(stream), timeout=1)
 
         assert connected["event"] == "supervaizer.connected"

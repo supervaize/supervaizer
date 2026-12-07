@@ -25,8 +25,8 @@ from pytest_mock import MockerFixture
 
 from supervaizer import (
     Account,
-    EventType,
     CaseSnapshot,
+    EventType,
     JobRefreshRequestedEvent,
     JobUpdatedEvent,
     StepSnapshot,
@@ -37,14 +37,10 @@ JOB_ID = "job-123"
 
 def test_event_type_values() -> None:
     assert EventType.JOB_UPDATED.value == "supervaizer.job.updated"
-    assert (
-        EventType.JOB_REFRESH_REQUESTED.value
-        == "supervaizer.job.refresh_requested"
-    )
+    assert EventType.JOB_REFRESH_REQUESTED.value == "supervaizer.job.refresh_requested"
     assert EventType.JOB_UPDATED.value != "supervaizer.v2.job.updated"
     assert (
-        EventType.JOB_REFRESH_REQUESTED.value
-        != "supervaizer.v2.job.refresh_requested"
+        EventType.JOB_REFRESH_REQUESTED.value != "supervaizer.v2.job.refresh_requested"
     )
 
 

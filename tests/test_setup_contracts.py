@@ -15,9 +15,9 @@ from pydantic import ValidationError
 
 import supervaizer
 from supervaizer.contracts import (
-    AgentRegistration,
     ActionDefinition,
     ActionResult,
+    AgentRegistration,
     AwaitingFieldDefinition,
     CostEstimate,
     FieldDependsOn,
@@ -217,9 +217,7 @@ def test_action_definition_omits_default_kind_and_dry_run() -> None:
         "scope": "job",
     }
     assert (
-        ActionDefinition(id="job.test", dry_run=True).model_dump(mode="json")[
-            "dry_run"
-        ]
+        ActionDefinition(id="job.test", dry_run=True).model_dump(mode="json")["dry_run"]
         is True
     )
 
@@ -334,9 +332,7 @@ def test_typed_plan_round_trips_to_the_same_json_shape() -> None:
 
 def test_plan_step_ids_must_be_unique() -> None:
     with pytest.raises(ValidationError, match="must be unique"):
-        SetupPlan(
-            steps=[SetupStep(id="a", title="A"), SetupStep(id="a", title="B")]
-        )
+        SetupPlan(steps=[SetupStep(id="a", title="A"), SetupStep(id="a", title="B")])
 
 
 def test_action_result_serializes_draft_and_dry_run_only_when_set() -> None:

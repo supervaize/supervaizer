@@ -19,32 +19,31 @@ import pytest
 from pydantic import ValidationError
 
 from supervaizer.contracts import (
+    ACTION_CONTEXT_ASSIGN,
     AGENT_REFRESH_ACTION,
     API_VERSION,
     MISSION_METADATA_HEADER,
-    ACTION_CONTEXT_ASSIGN,
-    ControllerContract,
-    ControllerEndpoint,
-    DataResourceContextContract,
-    EventType,
-    ServerRegistrationContract,
-    AgentRegistration,
     A2UIResourceImportDocument,
     ActionDefinition,
+    ActionMethod,
+    ActionMethods,
     ActionRequest,
     ActionResult,
     AgentCapabilities,
-    ActionMethod,
-    ActionMethods,
+    AgentRegistration,
     AwaitingState,
     CaseSnapshot,
     ContextAssignment,
     ContextAssignmentItem,
+    ControllerContract,
+    ControllerEndpoint,
     DashboardDefinition,
     DashboardWidgetDataRef,
     DashboardWidgetDefinition,
     DashboardWidgetVisualization,
+    DataResourceContextContract,
     Effect,
+    EventType,
     JobSetupPolicy,
     JobStateSnapshot,
     JobSyncPolicy,
@@ -53,6 +52,7 @@ from supervaizer.contracts import (
     ReplaySafetyMetadata,
     ResourceDefinition,
     ResourceFieldDefinition,
+    ServerRegistrationContract,
     StepSnapshot,
     SurfaceDefinition,
     SurfaceRequest,
@@ -60,8 +60,8 @@ from supervaizer.contracts import (
     VerifiedWorkspaceContext,
     WorkspaceAuthorizationSettings,
     WorkspaceBindingDefinition,
-    build_data_resource_context_headers,
     build_agent_registration,
+    build_data_resource_context_headers,
     controller_contract_info,
     decode_mission_metadata_header,
     encode_mission_metadata_header,
@@ -267,9 +267,7 @@ def test_v2_snapshot_tags_omit_or_clear_explicitly() -> None:
     cleared = CaseSnapshot(
         id="c",
         tags=[],
-        steps=[
-            StepSnapshot(id="s", activity="operation", status="completed", tags=[])
-        ],
+        steps=[StepSnapshot(id="s", activity="operation", status="completed", tags=[])],
     ).model_dump(mode="json")
     tagged = CaseSnapshot(id="c", tags=[" review "]).model_dump(mode="json")
 
@@ -357,9 +355,7 @@ def test_data_resource_context_headers() -> None:
 def test_v2_agent_interviewer_registration_fixture() -> None:
     fixture = load_v2_fixture("agent_interviewer_mvp.json")
 
-    registration = AgentRegistration.model_validate(
-        fixture["registration"]
-    )
+    registration = AgentRegistration.model_validate(fixture["registration"])
 
     assert registration.supervaizer_contract_version == 2
     assert registration.versions.a2ui_version == "v0.8"
@@ -530,12 +526,7 @@ def test_v2_registration_agent_presentation_round_trips() -> None:
         "plural": "Contacts",
     }
     assert payload["presentation"]["collection"]["default_view"] == "list"
-    assert (
-        AgentRegistration.model_validate(payload).model_dump(
-            mode="json"
-        )
-        == payload
-    )
+    assert AgentRegistration.model_validate(payload).model_dump(mode="json") == payload
 
 
 @pytest.mark.parametrize(
@@ -557,12 +548,7 @@ def test_v2_case_presentation_round_trips(case_presentation: dict[str, Any]) -> 
     expected = {"layouts": [], **case_presentation}
     payload = registration.model_dump(mode="json")
     assert payload["presentation"]["case"] == expected
-    assert (
-        AgentRegistration.model_validate(payload).model_dump(
-            mode="json"
-        )
-        == payload
-    )
+    assert AgentRegistration.model_validate(payload).model_dump(mode="json") == payload
     assert (
         importlib
         .import_module("supervaizer")
@@ -1737,10 +1723,7 @@ def test_v2_contract_models_are_public_sdk_exports() -> None:
     import supervaizer
 
     assert supervaizer.SUPERVAIZER_CONTRACT_VERSION == 2
-    assert (
-        supervaizer.AgentRegistration
-        is AgentRegistration
-    )
+    assert supervaizer.AgentRegistration is AgentRegistration
     assert supervaizer.A2AController.__name__ == "A2AController"
     assert supervaizer.A2AExternalInterop.__name__ == "A2AExternalInterop"
     assert supervaizer.A2ATransport.__name__ == "A2ATransport"
@@ -1758,15 +1741,11 @@ def test_v2_contract_models_are_public_sdk_exports() -> None:
         "MountedResourceViewDefinition"
     )
     assert supervaizer.ReplaySafetyMetadata is ReplaySafetyMetadata
-    assert supervaizer.AwaitingFieldDefinition.__name__ == (
-        "AwaitingFieldDefinition"
-    )
+    assert supervaizer.AwaitingFieldDefinition.__name__ == ("AwaitingFieldDefinition")
     assert supervaizer.ResourceDisplayDefinition.__name__ == (
         "ResourceDisplayDefinition"
     )
-    assert supervaizer.ResourceFieldDefinition.__name__ == (
-        "ResourceFieldDefinition"
-    )
+    assert supervaizer.ResourceFieldDefinition.__name__ == ("ResourceFieldDefinition")
     assert supervaizer.ResourceFieldOptionsSource.__name__ == (
         "ResourceFieldOptionsSource"
     )
@@ -1774,9 +1753,7 @@ def test_v2_contract_models_are_public_sdk_exports() -> None:
     assert supervaizer.SurfaceRequest is SurfaceRequest
     assert supervaizer.SurfaceResult is SurfaceResult
     assert supervaizer.VerifiedWorkspaceContext is VerifiedWorkspaceContext
-    assert (
-        supervaizer.WorkspaceAuthorizationSettings is WorkspaceAuthorizationSettings
-    )
+    assert supervaizer.WorkspaceAuthorizationSettings is WorkspaceAuthorizationSettings
     assert supervaizer.WorkspaceBindingDefinition is WorkspaceBindingDefinition
     assert supervaizer.build_agent_registration is build_agent_registration
 

@@ -12,19 +12,18 @@
 
 import json
 import os
-from typing import Any
 
 import httpx
 import pytest
 
 from supervaizer import (
     AGENT_REFRESH_ACTION,
+    ActionMethod,
+    ActionMethods,
     Agent,
     ApiError,
     ApiSuccess,
     Server,
-    ActionMethod,
-    ActionMethods,
 )
 from supervaizer.contracts import build_agent_registration
 from supervaizer.parameter import ParametersSetup
@@ -43,7 +42,6 @@ def test_agent(agent_fixture: Agent) -> None:
 def test_agent_requires_registration(agent_fixture: Agent) -> None:
     """Test that agent has registration."""
     assert agent_fixture.registration is not None
-
 
 
 def test_agent_parameters(agent_fixture: Agent) -> None:
@@ -387,9 +385,7 @@ def test_agent_v2_methods_are_added_to_v2_capabilities() -> None:
     )
 
     assert agent.registration is not None
-    assert [
-        action.id for action in agent.registration.capabilities.actions
-    ] == [
+    assert [action.id for action in agent.registration.capabilities.actions] == [
         "job.sync",
         AGENT_REFRESH_ACTION,
     ]

@@ -24,12 +24,12 @@ import httpx
 
 from supervaizer.account_service import _httpx_client
 from supervaizer.contracts import (
+    ActionRequest,
     JobStartRequest,
     RuleCheckpointRequest,
     RuleCheckpointResponse,
     RuleCheckpointResume,
     RuleCheckpointSnapshot,
-    ActionRequest,
 )
 
 if TYPE_CHECKING:

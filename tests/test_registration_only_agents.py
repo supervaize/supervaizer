@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 
 from supervaizer import Account, Agent, Server, build_agent_registration
 from supervaizer.admin.routes import create_admin_routes
-from supervaizer.contracts import AgentRegistrationContract
 from supervaizer.job import Jobs
 from supervaizer.protocol.a2a import create_agent_card
 
@@ -51,7 +50,9 @@ def _assert_methods_job_routes_skipped(server: Server) -> None:
     assert f"{AGENT_API_PATH}/status" not in paths
 
 
-def test_registration_only_agent_starts_in_local_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_registration_only_agent_starts_in_local_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
     monkeypatch.setenv("SUPERVAIZER_DISABLE_HELLO_WORLD", "true")
 
@@ -77,9 +78,13 @@ def test_registration_only_agent_routes_answer(monkeypatch: pytest.MonkeyPatch) 
     assert response_data["name"] == AGENT_NAME
 
 
-def test_workbench_start_rejects_registration_only_agent_without_creating_a_job() -> None:
+def test_workbench_start_rejects_registration_only_agent_without_creating_a_job() -> (
+    None
+):
     app = FastAPI()
-    app.state.server = Mock(agents=[_registration_only_agent()], supervisor_account=None)
+    app.state.server = Mock(
+        agents=[_registration_only_agent()], supervisor_account=None
+    )
     with patch("supervaizer.admin.routes.StorageManager"):
         app.include_router(create_admin_routes(), prefix="/manage")
 
@@ -131,5 +136,7 @@ def test_agent_without_registration_raises(
     monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
     monkeypatch.setenv("SUPERVAIZER_DISABLE_HELLO_WORLD", "true")
 
-    with pytest.raises(TypeError, match="missing 1 required keyword-only argument: 'registration'"):
+    with pytest.raises(
+        TypeError, match="missing 1 required keyword-only argument: 'registration'"
+    ):
         Agent(name="Bare Agent", version="1.0.0", description="No registration.")

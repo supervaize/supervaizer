@@ -31,9 +31,8 @@ from supervaizer.__version__ import VERSION
 from supervaizer.agent import Agent
 from supervaizer.common import ApiSuccess
 from supervaizer.contracts import WorkspaceAuthorizationSettings
-from supervaizer.job import Job, JobContext
+from supervaizer.job import Job
 from supervaizer.lifecycle import EntityStatus
-from supervaizer.parameter import ParametersSetup
 from supervaizer.server_utils import ErrorType, create_error_response
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
@@ -760,13 +759,10 @@ class TestServerLocalMode:
             client = TestClient(server.app)
             key = _enable_workspace_authorization_eddsa(server)
 
-            card_response = client.get(
-                f"/.well-known/agents/{agent_slug}_agent.json"
-            )
+            card_response = client.get(f"/.well-known/agents/{agent_slug}_agent.json")
             assert card_response.status_code == 200
             assert (
-                card_response.json()["supervaizer"]["a2a"]["controller_url"]
-                == "/a2a"
+                card_response.json()["supervaizer"]["a2a"]["controller_url"] == "/a2a"
             )
             capabilities = card_response.json()["supervaizer"]["capabilities"]
             assert "case.step.awaiting" in capabilities["surfaces"]

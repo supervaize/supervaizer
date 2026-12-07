@@ -34,7 +34,7 @@ class _ScheduledAgent:
     name: str
     allowed_methods: set[str]
 
-    def _declared_method_paths(self) -> set[str]:
+    def _declared_action_method_paths(self) -> set[str]:
         """Return the agent method allow-list."""
         return self.allowed_methods
 

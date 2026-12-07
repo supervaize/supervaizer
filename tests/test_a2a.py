@@ -31,10 +31,10 @@ from fastapi.testclient import TestClient
 from supervaizer import (
     AGENT_REFRESH_ACTION,
     AGENT_REFRESH_EFFECT,
-    Agent,
-    Server,
     ActionMethod,
     ActionMethods,
+    Agent,
+    Server,
     build_agent_registration,
 )
 from supervaizer.access import API_KEYS
@@ -152,15 +152,9 @@ def test_create_agent_card(agent_fixture: Agent) -> None:
     assert "docs_url" in card["api_endpoints"][0]
     assert card["api_endpoints"][0]["docs_url"] == f"{base_url}/docs"
 
-    # V2-only agents (with registration but no methods) have no tools
+    # Registration-only agents expose no legacy method tools on the card.
     assert isinstance(card["tools"], list)
-    # Agent fixture now has only registration, no methods, so no tools
     assert len(card["tools"]) == 0
-
-    # Check that custom methods are no longer used
-    if hasattr(agent_fixture, "methods") and agent_fixture.methods and agent_fixture.methods.custom:
-        for name in agent_fixture.methods.custom:
-            assert name in tool_names
 
     # No release notes declared: the card claims no changelog.
     assert card["version_info"] == {"current": agent_fixture.version}
@@ -333,9 +327,7 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
 
     # Test the agent card endpoint
     agent = server_fixture.agents[0]
-    response = client.get(
-        f"/.well-known/agents/{agent.slug}_agent.json"
-    )
+    response = client.get(f"/.well-known/agents/{agent.slug}_agent.json")
     assert response.status_code == 200
     agent_card = response.json()
 
@@ -661,9 +653,7 @@ def test_a2a_workspace_binding_options_action_bootstraps_without_token(
             ],
         )
 
-    register_action_handler(
-        server_fixture, "workspace_binding.options", list_options
-    )
+    register_action_handler(server_fixture, "workspace_binding.options", list_options)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -700,9 +690,7 @@ def test_a2a_workspace_binding_unknown_action_requires_token(
         called = True
         return ActionResult(status="ok")
 
-    register_action_handler(
-        server_fixture, "workspace_binding.delete", delete_binding
-    )
+    register_action_handler(server_fixture, "workspace_binding.delete", delete_binding)
     client = TestClient(server_fixture.app)
 
     response = client.post(

@@ -41,7 +41,6 @@ from supervaizer.parameter import ParametersSetup
 from supervaizer.routes import (
     RegistrationRefreshRequest,
     _send_registration_refresh,
-    create_agents_routes,
     create_default_routes,
     create_utils_routes,
     get_server,
@@ -531,7 +530,10 @@ def test_data_resource_bad_mission_metadata_header_returns_400(
     detail: str,
 ) -> None:
     response, captured = _list_items_with_headers(
-        account_fixture, agent_registration_fixture, parameters_setup_fixture, extra_headers
+        account_fixture,
+        agent_registration_fixture,
+        parameters_setup_fixture,
+        extra_headers,
     )
 
     assert response.status_code == 400

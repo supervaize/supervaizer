@@ -173,9 +173,7 @@ def test_local_mode_rejects_encrypted_parameters_before_decrypting(
     )
     server = _server([agent_fixture])
     handler = mocker.Mock(return_value=ActionResult(status="ok"))
-    register_action_handler(
-        server, "job.start", handler, agent_slug=agent_fixture.slug
-    )
+    register_action_handler(server, "job.start", handler, agent_slug=agent_fixture.slug)
     decrypt = mocker.patch("supervaizer.protocol.a2a.controller.decrypt_job_parameters")
 
     payload = _rpc(

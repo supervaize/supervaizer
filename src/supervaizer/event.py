@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from supervaizer.__version__ import VERSION
 from supervaizer.common import SvBaseModel
-from supervaizer.contracts import EventType, CaseSnapshot
+from supervaizer.contracts import CaseSnapshot, EventType
 from supervaizer.lifecycle import EntityStatus
 
 if TYPE_CHECKING:

@@ -823,9 +823,7 @@ class AgentPresentation(ContractModel):
     """How Studio presents an agent's work to Basic and Full users."""
 
     labels: AgentPresentationLabels | None = Field(default=None, exclude_if=_is_none)
-    collection: CollectionPresentation | None = Field(
-        default=None, exclude_if=_is_none
-    )
+    collection: CollectionPresentation | None = Field(default=None, exclude_if=_is_none)
     case: CasePresentation | None = Field(default=None, exclude_if=_is_none)
     basic: BasicPresentation | None = Field(default=None, exclude_if=_is_none)
 

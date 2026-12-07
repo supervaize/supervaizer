@@ -11,14 +11,13 @@ read from the recorded TemplateResponse call.
 """
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from jinja2 import Environment
 from pytest_mock import MockerFixture
 
-from supervaizer import Agent, CaseNodeUpdate, EntityStatus
+from supervaizer import CaseNodeUpdate, EntityStatus
 from supervaizer.admin import workbench_routes
 from supervaizer.admin.workbench_routes import _normalize_hitl_form
 from tests.workbench_rig import AGENT_NAME, JOB_ID, WorkbenchRig

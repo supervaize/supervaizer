@@ -72,7 +72,8 @@ async def _run_scheduled_step_loop(server: Server) -> None:
             # invoke methods declared by the agent that owns its job, so a
             # tampered/malformed step cannot reach another agent's methods.
             agent_methods: dict[str, set[str]] = {
-                agent.name: agent._declared_method_paths() for agent in server.agents
+                agent.name: agent._declared_action_method_paths()
+                for agent in server.agents
             }
             jobs = Jobs()
             for _case, _step_index, update in due_steps:

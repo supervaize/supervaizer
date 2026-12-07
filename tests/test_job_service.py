@@ -13,18 +13,14 @@
 import uuid
 from typing import TYPE_CHECKING
 
-import pytest
 from pytest_mock import MockerFixture
 
 from supervaizer.job import Job
 from supervaizer.job_service import (
     service_job_finished,
 )
-from supervaizer.lifecycle import EntityStatus
 
 if TYPE_CHECKING:
-    from supervaizer.agent import Agent
-    from supervaizer.job import JobContext
     from supervaizer.server import Server
 
 

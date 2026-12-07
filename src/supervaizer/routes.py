@@ -10,7 +10,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-import asyncio
 import json
 import traceback
 from collections.abc import Awaitable, Callable
@@ -308,28 +307,13 @@ async def _apply_case_answer(
 async def _notify_human_answer(
     server: "Server", job: Job, case_id: str, request: CaseUpdateRequest
 ) -> None:
-    """Notify an agent human-answer hook without changing update success."""
-    owning_agent = server.get_agent_by_name(job.agent_name)
-    if not owning_agent or not owning_agent.methods:
-        return
-    human_answer_def = getattr(owning_agent.methods, "human_answer", None)
-    if human_answer_def is None:
-        return
-    answer_payload = request.answer
-    fields = {k: v for k, v in answer_payload.items() if k != "casestep_index"}
-    params: dict[str, Any] = {
-        "fields": fields,
-        "context": {"job_id": job.id, "case_id": case_id},
-        "payload": answer_payload,
-        "case_id": case_id,
-        "job_id": job.id,
-    }
-    if request.message is not None:
-        params["message"] = request.message
-    try:
-        await asyncio.to_thread(owning_agent._execute, human_answer_def.method, params)
-    except Exception as hook_exc:
-        log.error(f"[human_answer hook] {owning_agent.name}: {hook_exc}")
+    """Case updates no longer dispatch a v1 AgentMethod human_answer hook.
+
+    Agent.methods / Agent._execute were removed with the v2-prefix drop. HITL
+    answers still update the case; agents that need a callback should register
+    an action handler instead.
+    """
+    del server, job, case_id, request
 
 
 async def _update_case_answer(
