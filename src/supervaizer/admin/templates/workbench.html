@@ -137,51 +137,25 @@
                 </div>
                 {% endif %}
 
-                {# Action buttons #}
+                {# Action buttons — Start/Stop go through POST /a2a, not workbench routes #}
                 <div class="flex items-center gap-3 flex-wrap" id="job-control-buttons">
-                    {# Validation errors #}
                     <div id="workbench-errors" class="w-full hidden">
                         <div class="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700"></div>
                     </div>
 
-                    {# Start button — always visible #}
-                    <button
-                        id="btn-start"
-                        type="button"
-                        onclick="workbenchForm && workbenchForm.startJob()"
-                        class="inline-flex items-center gap-2 px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                        Start Job
-                    </button>
+                    <p class="w-full text-sm text-gray-600">
+                        Start jobs with <code class="text-xs bg-gray-100 px-1 rounded">POST /a2a</code>
+                        (<code class="text-xs bg-gray-100 px-1 rounded">supervaizer/action.invoke</code>
+                        (<code class="text-xs bg-gray-100 px-1 rounded">job.start</code>
+                        (see OpenAPI at <a class="text-blue-600 underline" href="/docs">/docs</a>).
+                        This page follows jobs, scheduled steps, and HITL — it does not start them.
+                    </p>
 
-                    {# Stop button #}
-                    <button
-                        id="btn-stop"
-                        type="button"
-                        onclick="workbenchForm && workbenchForm.stopJob()"
-                        class="inline-flex items-center gap-2 px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 cursor-pointer transition-colors duration-150 hidden"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M9 10h6v4H9z"/>
-                        </svg>
-                        Stop
-                    </button>
-
-                    {# Status button #}
                     <button
                         id="btn-status"
                         type="button"
                         onclick="workbenchForm && workbenchForm.refreshMonitor()"
-                        class="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 cursor-pointer transition-colors duration-150 hidden"
+                        class="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 cursor-pointer transition-colors duration-150 {% if not active_job %}hidden{% endif %}"
                     >
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"

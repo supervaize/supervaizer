@@ -4,11 +4,12 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Characterize legacy route factories before their nested handlers move."""
+"""Characterize route factories before their nested handlers move."""
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from supervaizer.agent import Agent
 from supervaizer.routes import create_agent_route, create_default_routes
@@ -82,31 +83,9 @@ def test_route_factories_have_a_stable_openapi_operation_snapshot(
             "validate_agent_parameters_agents_agentname_validate_agent_parameters_post",
         ),
         (
-            f"{agent_fixture.path}/validate-method-fields",
-            "POST",
-            "validate_method_fields_agents_agentname_validate_method_fields_post",
-        ),
-        (
             f"{agent_fixture.path}/parameters",
             "POST",
             "server_update_agent_agents_agentname_parameters_post",
-        ),
-        (f"{agent_fixture.path}/jobs", "POST", "start_job_agents_agentname_jobs_post"),
-        (
-            f"{agent_fixture.path}/jobs",
-            "GET",
-            "get_agent_jobs_agents_agentname_jobs_get",
-        ),
-        (
-            f"{agent_fixture.path}/jobs/{{job_id}}",
-            "GET",
-            "get_job_status_agents_agentname_jobs__job_id__get",
-        ),
-        (f"{agent_fixture.path}/stop", "POST", "stop_agent_agents_agentname_stop_post"),
-        (
-            f"{agent_fixture.path}/status",
-            "POST",
-            "status_agent_agents_agentname_status_post",
         ),
     ]
 
@@ -123,12 +102,12 @@ def test_agent_info_route_keeps_its_bound_agent(
     assert response.json()["name"] == agent_fixture.name
 
 
-def test_agent_route_rejects_an_agent_without_v1_or_v2_registration(
-    server_fixture: Server, agent_fixture: Agent
+def test_agent_requires_registration(
+    agent_registration_fixture: object,
 ) -> None:
-    agent_without_routes = agent_fixture.model_copy(
-        update={"methods": None, "supervaizer_v2_registration": None}
-    )
-
-    with pytest.raises(ValueError, match="has no methods defined"):
-        create_agent_route(server_fixture, agent_without_routes)
+    with pytest.raises((TypeError, ValidationError, ValueError)):
+        Agent(  # type: ignore[call-arg]
+            name="No Registration",
+            version="1.0.0",
+            description="missing registration",
+        )

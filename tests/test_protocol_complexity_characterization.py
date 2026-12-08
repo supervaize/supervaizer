@@ -18,8 +18,8 @@ from fastapi.routing import APIRoute
 from supervaizer import Agent, DataResource, Server
 from supervaizer.data_routes import _add_resource_routes
 from supervaizer.protocol.a2a.events import (
-    publish_v2_event,
-    stream_v2_events,
+    publish_event,
+    stream_events,
 )
 from supervaizer.protocol.a2a.model import create_agent_card
 
@@ -70,7 +70,7 @@ def _import_contacts(records: list[dict[str, Any]]) -> dict[str, int]:
 
 def _event_subscribers(server: Server) -> set[asyncio.Queue[dict[str, Any]]]:
     """Read the event subscriber set stored on the server app state."""
-    return getattr(server.app.state, "supervaizer_v2_event_subscribers", set())
+    return getattr(server.app.state, "event_subscribers", set())
 
 
 def _event_stream(
@@ -78,7 +78,7 @@ def _event_stream(
 ) -> AsyncGenerator[dict[str, str], None]:
     """Cast the event iterator to its concrete async-generator runtime type."""
     return cast(
-        AsyncGenerator[dict[str, str], None], stream_v2_events(server, request=request)
+        AsyncGenerator[dict[str, str], None], stream_events(server, request=request)
     )
 
 
@@ -90,7 +90,7 @@ async def test_stream_v2_events_replays_connected_then_published_event(
     stream = _event_stream(server_fixture)
 
     connected = await anext(stream)
-    publish_v2_event(server_fixture, "example.updated", {"id": "item-1"})
+    publish_event(server_fixture, "example.updated", {"id": "item-1"})
     published = await anext(stream)
     await stream.aclose()
 
@@ -168,11 +168,10 @@ async def test_stream_v2_events_propagates_provider_error_and_unsubscribes(
     assert _event_subscribers(server_fixture) == set()
 
 
-def test_create_agent_card_for_v2_only_agent_omits_v1_tools_and_post_example(
+def test_create_agent_card_omits_methods_job_tools_and_post_example(
     agent_fixture: Agent,
 ) -> None:
-    """A v2-only agent card advertises discovery without unavailable v1 calls."""
-    agent_fixture.methods = None
+    """Agent card advertises discovery without the removed /jobs API."""
     agent_fixture.developer = ""
     agent_fixture.author = "Card Author"
     agent_fixture.release_notes_url = "https://example.test/releases"
@@ -187,6 +186,8 @@ def test_create_agent_card_for_v2_only_agent_omits_v1_tools_and_post_example(
         "changelog_url": "https://example.test/releases",
     }
     assert [example["request"]["method"] for example in endpoint["examples"]] == ["GET"]
+    assert "v2" not in card["supervaizer"]
+    assert card["supervaizer"]["supervaizer_contract_version"] == 2
 
 
 def test_resource_routes_have_stable_names_operation_ids_and_openapi_shapes(

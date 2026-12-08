@@ -19,13 +19,7 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "protocol": ("supervaizer.protocol", None),
     "Account": ("supervaizer.account", "Account"),
     "Agent": ("supervaizer.agent", "Agent"),
-    "AgentCustomMethodParams": ("supervaizer.agent", "AgentCustomMethodParams"),
-    "AgentMethod": ("supervaizer.agent", "AgentMethod"),
-    "AgentMethodField": ("supervaizer.agent", "AgentMethodField"),
-    "AgentMethodParams": ("supervaizer.agent", "AgentMethodParams"),
-    "AgentMethods": ("supervaizer.agent", "AgentMethods"),
     "AgentResponse": ("supervaizer.agent", "AgentResponse"),
-    "FieldTypeEnum": ("supervaizer.agent", "FieldTypeEnum"),
     "ApiError": ("supervaizer.common", "ApiError"),
     "ApiResult": ("supervaizer.common", "ApiResult"),
     "ApiSuccess": ("supervaizer.common", "ApiSuccess"),
@@ -82,17 +76,17 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "TelemetrySeverity": ("supervaizer.telemetry", "TelemetrySeverity"),
     "TelemetryType": ("supervaizer.telemetry", "TelemetryType"),
     "API_VERSION": ("supervaizer.contracts", "API_VERSION"),
-    "SUPERVAIZER_V2_A2A_VERSION": (
+    "SUPERVAIZER_A2A_VERSION": (
         "supervaizer.contracts",
-        "SUPERVAIZER_V2_A2A_VERSION",
+        "SUPERVAIZER_A2A_VERSION",
     ),
-    "SUPERVAIZER_V2_A2UI_VERSION": (
+    "SUPERVAIZER_A2UI_VERSION": (
         "supervaizer.contracts",
-        "SUPERVAIZER_V2_A2UI_VERSION",
+        "SUPERVAIZER_A2UI_VERSION",
     ),
-    "SUPERVAIZER_V2_CONTRACT_VERSION": (
+    "SUPERVAIZER_CONTRACT_VERSION": (
         "supervaizer.contracts",
-        "SUPERVAIZER_V2_CONTRACT_VERSION",
+        "SUPERVAIZER_CONTRACT_VERSION",
     ),
     "AGENT_CUSTOM_ACTION_PREFIX": (
         "supervaizer.contracts",
@@ -112,12 +106,10 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
         "supervaizer.contracts",
         "WORKSPACE_BINDING_OPTIONS_ACTION",
     ),
-    "V2_ACTION_CONTEXT_ASSIGN": (
+    "ACTION_CONTEXT_ASSIGN": (
         "supervaizer.contracts",
-        "V2_ACTION_CONTEXT_ASSIGN",
+        "ACTION_CONTEXT_ASSIGN",
     ),
-    "AgentMethodContract": ("supervaizer.contracts", "AgentMethodContract"),
-    "AgentMethodsContract": ("supervaizer.contracts", "AgentMethodsContract"),
     "AgentRegistrationContract": ("supervaizer.contracts", "AgentRegistrationContract"),
     "ControllerContract": ("supervaizer.contracts", "ControllerContract"),
     "ControllerEndpoint": ("supervaizer.contracts", "ControllerEndpoint"),
@@ -129,40 +121,41 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
         "supervaizer.contracts",
         "ServerRegistrationContract",
     ),
-    "SupervaizerV2AgentRegistrationContract": (
+    "AgentRegistration": (
         "supervaizer.contracts",
-        "SupervaizerV2AgentRegistrationContract",
+        "AgentRegistration",
     ),
-    "V2A2AController": ("supervaizer.contracts", "V2A2AController"),
-    "V2A2AExternalInterop": ("supervaizer.contracts", "V2A2AExternalInterop"),
-    "V2A2ATransport": ("supervaizer.contracts", "V2A2ATransport"),
-    "V2ActionRequest": ("supervaizer.contracts", "V2ActionRequest"),
-    "V2ActionResult": ("supervaizer.contracts", "V2ActionResult"),
-    "V2A2UIResourceImportColumn": (
+    "A2AController": ("supervaizer.contracts", "A2AController"),
+    "A2AExternalInterop": ("supervaizer.contracts", "A2AExternalInterop"),
+    "A2ATransport": ("supervaizer.contracts", "A2ATransport"),
+    "ActionRequest": ("supervaizer.contracts", "ActionRequest"),
+    "ActionResult": ("supervaizer.contracts", "ActionResult"),
+    "A2UIResourceImportColumn": (
         "supervaizer.contracts",
-        "V2A2UIResourceImportColumn",
+        "A2UIResourceImportColumn",
     ),
-    "V2A2UIResourceImportDocument": (
+    "A2UIResourceImportDocument": (
         "supervaizer.contracts",
-        "V2A2UIResourceImportDocument",
+        "A2UIResourceImportDocument",
     ),
-    "V2A2UISubmitDefinition": ("supervaizer.contracts", "V2A2UISubmitDefinition"),
-    "V2ActionDefinition": ("supervaizer.contracts", "V2ActionDefinition"),
-    "V2AgentCapabilities": ("supervaizer.contracts", "V2AgentCapabilities"),
-    "V2AgentPresentation": ("supervaizer.contracts", "V2AgentPresentation"),
-    "V2AgentPresentationLabels": (
+    "A2UISubmitDefinition": ("supervaizer.contracts", "A2UISubmitDefinition"),
+    "ActionDefinition": ("supervaizer.contracts", "ActionDefinition"),
+    "AgentCapabilities": ("supervaizer.contracts", "AgentCapabilities"),
+    "AgentPresentation": ("supervaizer.contracts", "AgentPresentation"),
+    "AgentPresentationLabels": (
         "supervaizer.contracts",
-        "V2AgentPresentationLabels",
+        "AgentPresentationLabels",
     ),
-    "V2BasicPresentation": ("supervaizer.contracts", "V2BasicPresentation"),
-    "V2CollectionPresentation": (
+    "BasicPresentation": ("supervaizer.contracts", "BasicPresentation"),
+    "CasePresentation": ("supervaizer.contracts", "CasePresentation"),
+    "CollectionPresentation": (
         "supervaizer.contracts",
-        "V2CollectionPresentation",
+        "CollectionPresentation",
     ),
-    "V2PresentationLabel": ("supervaizer.contracts", "V2PresentationLabel"),
-    "V2RuleCheckpointCapability": (
+    "PresentationLabel": ("supervaizer.contracts", "PresentationLabel"),
+    "RuleCheckpointCapability": (
         "supervaizer.contracts",
-        "V2RuleCheckpointCapability",
+        "RuleCheckpointCapability",
     ),
     "RuleCheckpointRequest": ("supervaizer.contracts", "RuleCheckpointRequest"),
     "RuleCheckpointResponse": ("supervaizer.contracts", "RuleCheckpointResponse"),
@@ -172,101 +165,101 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
         "RULE_CHECKPOINT_RESUME_ACTION",
     ),
     "RuleCheckpointSnapshot": ("supervaizer.contracts", "RuleCheckpointSnapshot"),
-    "V2AgentIdentity": ("supervaizer.contracts", "V2AgentIdentity"),
-    "V2AgentMethod": ("supervaizer.contracts", "V2AgentMethod"),
-    "V2AgentMethods": ("supervaizer.contracts", "V2AgentMethods"),
-    "V2ArtifactRef": ("supervaizer.contracts", "V2ArtifactRef"),
-    "V2ArtifactTypeDefinition": (
+    "AgentIdentity": ("supervaizer.contracts", "AgentIdentity"),
+    "ActionMethod": ("supervaizer.contracts", "ActionMethod"),
+    "ActionMethods": ("supervaizer.contracts", "ActionMethods"),
+    "ArtifactRef": ("supervaizer.contracts", "ArtifactRef"),
+    "ArtifactTypeDefinition": (
         "supervaizer.contracts",
-        "V2ArtifactTypeDefinition",
+        "ArtifactTypeDefinition",
     ),
-    "V2AwaitingFieldDefinition": (
+    "AwaitingFieldDefinition": (
         "supervaizer.contracts",
-        "V2AwaitingFieldDefinition",
+        "AwaitingFieldDefinition",
     ),
-    "V2AwaitingState": ("supervaizer.contracts", "V2AwaitingState"),
-    "V2CaseLaneDefinition": ("supervaizer.contracts", "V2CaseLaneDefinition"),
-    "V2CaseSnapshot": ("supervaizer.contracts", "V2CaseSnapshot"),
-    "V2ContextAssignment": ("supervaizer.contracts", "V2ContextAssignment"),
-    "V2MissionContext": ("supervaizer.contracts", "V2MissionContext"),
-    "V2ContextAssignmentItem": (
+    "AwaitingState": ("supervaizer.contracts", "AwaitingState"),
+    "CaseLaneDefinition": ("supervaizer.contracts", "CaseLaneDefinition"),
+    "CaseSnapshot": ("supervaizer.contracts", "CaseSnapshot"),
+    "ContextAssignment": ("supervaizer.contracts", "ContextAssignment"),
+    "MissionContext": ("supervaizer.contracts", "MissionContext"),
+    "ContextAssignmentItem": (
         "supervaizer.contracts",
-        "V2ContextAssignmentItem",
+        "ContextAssignmentItem",
     ),
-    "V2DashboardDefinition": ("supervaizer.contracts", "V2DashboardDefinition"),
-    "V2DashboardWidgetDataRef": (
+    "DashboardDefinition": ("supervaizer.contracts", "DashboardDefinition"),
+    "DashboardWidgetDataRef": (
         "supervaizer.contracts",
-        "V2DashboardWidgetDataRef",
+        "DashboardWidgetDataRef",
     ),
-    "V2DashboardWidgetDefinition": (
+    "DashboardWidgetDefinition": (
         "supervaizer.contracts",
-        "V2DashboardWidgetDefinition",
+        "DashboardWidgetDefinition",
     ),
-    "V2DashboardWidgetVisualization": (
+    "DashboardWidgetVisualization": (
         "supervaizer.contracts",
-        "V2DashboardWidgetVisualization",
+        "DashboardWidgetVisualization",
     ),
-    "V2DatasetDefinition": ("supervaizer.contracts", "V2DatasetDefinition"),
-    "V2Effect": ("supervaizer.contracts", "V2Effect"),
-    "V2JobPolicy": ("supervaizer.contracts", "V2JobPolicy"),
-    "V2JobSetupPolicy": ("supervaizer.contracts", "V2JobSetupPolicy"),
-    "V2JobSyncPolicy": ("supervaizer.contracts", "V2JobSyncPolicy"),
-    "V2JobSnapshot": ("supervaizer.contracts", "V2JobSnapshot"),
-    "V2JobRefreshRequestedEvent": (
+    "DatasetDefinition": ("supervaizer.contracts", "DatasetDefinition"),
+    "Effect": ("supervaizer.contracts", "Effect"),
+    "JobPolicy": ("supervaizer.contracts", "JobPolicy"),
+    "JobSetupPolicy": ("supervaizer.contracts", "JobSetupPolicy"),
+    "JobSyncPolicy": ("supervaizer.contracts", "JobSyncPolicy"),
+    "JobSnapshot": ("supervaizer.contracts", "JobSnapshot"),
+    "JobRefreshRequestedEvent": (
         "supervaizer.event",
-        "V2JobRefreshRequestedEvent",
+        "JobRefreshRequestedEvent",
     ),
-    "V2JobSource": ("supervaizer.contracts", "V2JobSource"),
-    "V2JobStateSnapshot": ("supervaizer.contracts", "V2JobStateSnapshot"),
-    "V2JobSyncResult": ("supervaizer.contracts", "V2JobSyncResult"),
-    "V2JobUpdatedEvent": ("supervaizer.event", "V2JobUpdatedEvent"),
-    "V2MountedResourceViewDefinition": (
+    "JobSource": ("supervaizer.contracts", "JobSource"),
+    "JobStateSnapshot": ("supervaizer.contracts", "JobStateSnapshot"),
+    "JobSyncResult": ("supervaizer.contracts", "JobSyncResult"),
+    "JobUpdatedEvent": ("supervaizer.event", "JobUpdatedEvent"),
+    "MountedResourceViewDefinition": (
         "supervaizer.contracts",
-        "V2MountedResourceViewDefinition",
+        "MountedResourceViewDefinition",
     ),
-    "V2ProtocolVersions": ("supervaizer.contracts", "V2ProtocolVersions"),
-    "V2ReplaySafetyMetadata": (
+    "ProtocolVersions": ("supervaizer.contracts", "ProtocolVersions"),
+    "ReplaySafetyMetadata": (
         "supervaizer.contracts",
-        "V2ReplaySafetyMetadata",
+        "ReplaySafetyMetadata",
     ),
-    "V2ResourceDefinition": ("supervaizer.contracts", "V2ResourceDefinition"),
-    "V2ResourceDisplayDefinition": (
+    "ResourceDefinition": ("supervaizer.contracts", "ResourceDefinition"),
+    "ResourceDisplayDefinition": (
         "supervaizer.contracts",
-        "V2ResourceDisplayDefinition",
+        "ResourceDisplayDefinition",
     ),
-    "V2ResourceFieldDefinition": (
+    "ResourceFieldDefinition": (
         "supervaizer.contracts",
-        "V2ResourceFieldDefinition",
+        "ResourceFieldDefinition",
     ),
-    "V2ResourceFieldOptionsSource": (
+    "ResourceFieldOptionsSource": (
         "supervaizer.contracts",
-        "V2ResourceFieldOptionsSource",
+        "ResourceFieldOptionsSource",
     ),
-    "V2StepSnapshot": ("supervaizer.contracts", "V2StepSnapshot"),
-    "V2SurfaceDefinition": ("supervaizer.contracts", "V2SurfaceDefinition"),
-    "V2SurfaceRequest": ("supervaizer.contracts", "V2SurfaceRequest"),
-    "V2SurfaceResult": ("supervaizer.contracts", "V2SurfaceResult"),
-    "V2VerifiedWorkspaceContext": (
+    "StepSnapshot": ("supervaizer.contracts", "StepSnapshot"),
+    "SurfaceDefinition": ("supervaizer.contracts", "SurfaceDefinition"),
+    "SurfaceRequest": ("supervaizer.contracts", "SurfaceRequest"),
+    "SurfaceResult": ("supervaizer.contracts", "SurfaceResult"),
+    "VerifiedWorkspaceContext": (
         "supervaizer.contracts",
-        "V2VerifiedWorkspaceContext",
+        "VerifiedWorkspaceContext",
     ),
-    "V2WorkspaceAuthorizationSettings": (
+    "WorkspaceAuthorizationSettings": (
         "supervaizer.contracts",
-        "V2WorkspaceAuthorizationSettings",
+        "WorkspaceAuthorizationSettings",
     ),
-    "V2WorkspaceBindingExistingDefinition": (
+    "WorkspaceBindingExistingDefinition": (
         "supervaizer.contracts",
-        "V2WorkspaceBindingExistingDefinition",
+        "WorkspaceBindingExistingDefinition",
     ),
-    "V2WorkspaceBindingCreateDefinition": (
+    "WorkspaceBindingCreateDefinition": (
         "supervaizer.contracts",
-        "V2WorkspaceBindingCreateDefinition",
+        "WorkspaceBindingCreateDefinition",
     ),
-    "V2WorkspaceBindingDefinition": (
+    "WorkspaceBindingDefinition": (
         "supervaizer.contracts",
-        "V2WorkspaceBindingDefinition",
+        "WorkspaceBindingDefinition",
     ),
-    "V2WorkspaceContext": ("supervaizer.contracts", "V2WorkspaceContext"),
+    "WorkspaceContext": ("supervaizer.contracts", "WorkspaceContext"),
     "WORKSPACE_AUTHORIZATION_HEADER": (
         "supervaizer.workspace_authorization",
         "WORKSPACE_AUTHORIZATION_HEADER",
@@ -295,27 +288,27 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
         "supervaizer.contracts",
         "decode_mission_metadata_header",
     ),
-    "build_v2_agent_registration": (
+    "build_agent_registration": (
         "supervaizer.contracts",
-        "build_v2_agent_registration",
+        "build_agent_registration",
     ),
-    "V2AgentIntroduction": ("supervaizer.contracts", "V2AgentIntroduction"),
-    "V2AgentFullDescription": ("supervaizer.contracts", "V2AgentFullDescription"),
+    "AgentIntroduction": ("supervaizer.contracts", "AgentIntroduction"),
+    "AgentFullDescription": ("supervaizer.contracts", "AgentFullDescription"),
     "BillingCatalogItem": ("supervaizer.contracts", "BillingCatalogItem"),
     "BillableConsumption": ("supervaizer.contracts", "BillableConsumption"),
     "ConsumptionReceipt": ("supervaizer.contracts", "ConsumptionReceipt"),
     "ConsumptionReport": ("supervaizer.contracts", "ConsumptionReport"),
     "ConsumptionReportResponse": ("supervaizer.contracts", "ConsumptionReportResponse"),
-    "V2SetupFieldDefinition": ("supervaizer.contracts", "V2SetupFieldDefinition"),
-    "V2FieldOption": ("supervaizer.contracts", "V2FieldOption"),
-    "V2FieldDependsOn": ("supervaizer.contracts", "V2FieldDependsOn"),
-    "V2FieldValidation": ("supervaizer.contracts", "V2FieldValidation"),
-    "V2SetupPlan": ("supervaizer.contracts", "V2SetupPlan"),
-    "V2SetupStep": ("supervaizer.contracts", "V2SetupStep"),
-    "V2CostEstimate": ("supervaizer.contracts", "V2CostEstimate"),
-    "V2FieldDraft": ("supervaizer.contracts", "V2FieldDraft"),
-    "V2Suggestion": ("supervaizer.contracts", "V2Suggestion"),
-    "V2DryRunOutcome": ("supervaizer.contracts", "V2DryRunOutcome"),
+    "SetupFieldDefinition": ("supervaizer.contracts", "SetupFieldDefinition"),
+    "FieldOption": ("supervaizer.contracts", "FieldOption"),
+    "FieldDependsOn": ("supervaizer.contracts", "FieldDependsOn"),
+    "FieldValidation": ("supervaizer.contracts", "FieldValidation"),
+    "SetupPlan": ("supervaizer.contracts", "SetupPlan"),
+    "SetupStep": ("supervaizer.contracts", "SetupStep"),
+    "CostEstimate": ("supervaizer.contracts", "CostEstimate"),
+    "FieldDraft": ("supervaizer.contracts", "FieldDraft"),
+    "Suggestion": ("supervaizer.contracts", "Suggestion"),
+    "DryRunOutcome": ("supervaizer.contracts", "DryRunOutcome"),
     "assert_confirm_idempotent": (
         "supervaizer.testing",
         "assert_confirm_idempotent",
@@ -341,8 +334,69 @@ def _rebuild_forward_refs() -> None:
         pass
 
 
+_REMOVED_API_MESSAGES: dict[str, str] = {
+    "AgentMethod": (
+        "AgentMethod was removed. Declare actions with ActionMethod / "
+        "build_agent_registration and register them with Server.action. "
+        "Run `python -m supervaizer.migrate` on your project."
+    ),
+    "AgentMethods": (
+        "AgentMethods was removed. Use ActionMethods on Agent(action_methods=...) "
+        "with Agent(registration=...). Run `python -m supervaizer.migrate`."
+    ),
+    "AgentMethodField": "AgentMethodField was removed with the methods job API.",
+    "AgentMethodParams": "AgentMethodParams was removed with the methods job API.",
+    "AgentCustomMethodParams": (
+        "AgentCustomMethodParams was removed with the methods job API."
+    ),
+    "AgentMethodContract": (
+        "AgentMethodContract was removed with the methods job API."
+    ),
+    "AgentMethodsContract": (
+        "AgentMethodsContract was removed with the methods job API."
+    ),
+    "SupervaizerV2AgentRegistrationContract": (
+        "SupervaizerV2AgentRegistrationContract was renamed to AgentRegistration. "
+        "Run `python -m supervaizer.migrate`."
+    ),
+    "build_v2_agent_registration": (
+        "build_v2_agent_registration was renamed to build_agent_registration. "
+        "Run `python -m supervaizer.migrate`."
+    ),
+    "V2ActionRequest": (
+        "V2ActionRequest was renamed to ActionRequest. "
+        "Run `python -m supervaizer.migrate`."
+    ),
+    "V2ActionResult": (
+        "V2ActionResult was renamed to ActionResult. "
+        "Run `python -m supervaizer.migrate`."
+    ),
+    "V2SurfaceRequest": (
+        "V2SurfaceRequest was renamed to SurfaceRequest. "
+        "Run `python -m supervaizer.migrate`."
+    ),
+    "SUPERVAIZER_V2_CONTRACT_VERSION": (
+        "SUPERVAIZER_V2_CONTRACT_VERSION was renamed to SUPERVAIZER_CONTRACT_VERSION."
+    ),
+    "SUPERVAIZER_V2_A2A_VERSION": (
+        "SUPERVAIZER_V2_A2A_VERSION was renamed to SUPERVAIZER_A2A_VERSION."
+    ),
+    "SUPERVAIZER_V2_A2UI_VERSION": (
+        "SUPERVAIZER_V2_A2UI_VERSION was renamed to SUPERVAIZER_A2UI_VERSION."
+    ),
+}
+
+
 def __getattr__(name: str) -> Any:
+    if name in _REMOVED_API_MESSAGES:
+        raise AttributeError(_REMOVED_API_MESSAGES[name])
     if name not in _EXPORTS:
+        # Point authors at the migrate map for any leftover V2* name.
+        if name.startswith(("V2", "SUPERVAIZER_V2")):
+            raise AttributeError(
+                f"{name!r} was removed or renamed. "
+                "Run `python -m supervaizer.migrate` on your project."
+            )
         raise AttributeError(f"module 'supervaizer' has no attribute {name!r}")
     module_name, attr_name = _EXPORTS[name]
     module = import_module(module_name)

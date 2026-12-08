@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 import supervaizer.server as server_module
 from supervaizer import Server, scheduled_steps, server_config, server_info
 from supervaizer.common import ApiSuccess
-from supervaizer.contracts import V2WorkspaceAuthorizationSettings
+from supervaizer.contracts import WorkspaceAuthorizationSettings
 from supervaizer.server_registration import build_server_registration_info
 from supervaizer.studio_handshake import validate_registration_handshake
 
@@ -250,7 +250,7 @@ def test_server_handshake_applies_audience_and_agent_bindings(
     server_fixture: Server,
 ) -> None:
     assert server_fixture.agents
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True
     )
     bindings = []

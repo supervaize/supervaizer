@@ -20,17 +20,17 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from supervaizer import Agent, build_v2_agent_registration
+from supervaizer import Agent, build_agent_registration
 from supervaizer.contracts import (
+    AgentFullDescription,
+    AgentIntroduction,
+    AgentRegistration,
     AgentRegistrationContract,
     BillingCatalogItem,
-    SupervaizerV2AgentRegistrationContract,
-    V2AgentFullDescription,
-    V2AgentIntroduction,
 )
 from supervaizer.examples.hello_world_agent import HELLO_WORLD_BILLING_CATALOG
 from supervaizer.examples.local_server import get_default_local_agent
-from tests.test_v2_only_agents import _v2_only_agent
+from tests.test_registration_only_agents import _registration_only_agent
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "supervaizer_v2"
 BASELINE = json.loads((FIXTURE_DIR / "registration_baseline.json").read_text())
@@ -51,26 +51,25 @@ BILLING_CATALOG = [
 
 
 def _registration_payloads() -> dict[str, Any]:
-    v2_only = _v2_only_agent()
+    registration_only = _registration_only_agent()
     fixture = json.loads((FIXTURE_DIR / "agent_interviewer_mvp.json").read_text())
     contract_keys = (
         "id",
         "slug",
         "name",
         "api_path",
-        "methods",
         "parameters_setup",
         "data_resources",
     )
     return {
-        "v2_only_agent.registration_info": v2_only.registration_info,
+        "registration_only_agent.registration_info": registration_only.registration_info,
         "local_agent.registration_info": get_default_local_agent().registration_info,
-        "fixture.registration": SupervaizerV2AgentRegistrationContract.model_validate(
+        "fixture.registration": AgentRegistration.model_validate(
             fixture["registration"]
         ).model_dump(mode="json"),
-        "v2_only_agent.AgentRegistrationContract": (
+        "registration_only_agent.AgentRegistrationContract": (
             AgentRegistrationContract.model_validate({
-                key: v2_only.registration_info[key] for key in contract_keys
+                key: registration_only.registration_info[key] for key in contract_keys
             }).model_dump(mode="json")
         ),
     }
@@ -89,14 +88,14 @@ def test_registration_without_introduction_has_no_introduction_key() -> None:
     contract = AgentRegistrationContract(slug="a", name="A", api_path="/agents/a")
 
     assert "introduction" not in contract.model_dump(mode="json")
-    assert "introduction" not in _v2_only_agent().registration_info
+    assert "introduction" not in _registration_only_agent().registration_info
 
 
 def test_agent_introduction_rides_on_registration_info() -> None:
     agent = Agent(
         name="Introduced Agent",
         version="1.0.0",
-        supervaizer_v2_registration=build_v2_agent_registration(
+        registration=build_agent_registration(
             agent_slug="introduced-agent",
             display_name="Introduced Agent",
             a2ui_catalog_version="introduced.1",
@@ -106,7 +105,7 @@ def test_agent_introduction_rides_on_registration_info() -> None:
     )
     info = agent.registration_info
 
-    assert isinstance(agent.introduction, V2AgentIntroduction)
+    assert isinstance(agent.introduction, AgentIntroduction)
     assert info["introduction"] == INTRODUCTION
     contract = AgentRegistrationContract.model_validate({
         key: info[key] for key in ("slug", "name", "api_path", "introduction")
@@ -115,7 +114,7 @@ def test_agent_introduction_rides_on_registration_info() -> None:
 
 
 def test_agent_introduction_omits_unset_avatar() -> None:
-    introduction = V2AgentIntroduction(**{**INTRODUCTION, "avatar_url": None})
+    introduction = AgentIntroduction(**{**INTRODUCTION, "avatar_url": None})
 
     assert "avatar_url" not in introduction.model_dump(mode="json")
 
@@ -137,21 +136,21 @@ def test_agent_introduction_rejects_out_of_contract_values(
     override: dict[str, Any],
 ) -> None:
     with pytest.raises(ValidationError):
-        V2AgentIntroduction.model_validate({**INTRODUCTION, **override})
+        AgentIntroduction.model_validate({**INTRODUCTION, **override})
 
 
 def test_registration_without_full_description_has_no_key() -> None:
     contract = AgentRegistrationContract(slug="a", name="A", api_path="/agents/a")
 
     assert "full_description" not in contract.model_dump(mode="json")
-    assert "full_description" not in _v2_only_agent().registration_info
+    assert "full_description" not in _registration_only_agent().registration_info
 
 
 def test_agent_full_description_rides_on_registration_info() -> None:
     agent = Agent(
         name="Described Agent",
         version="1.0.0",
-        supervaizer_v2_registration=build_v2_agent_registration(
+        registration=build_agent_registration(
             agent_slug="described-agent",
             display_name="Described Agent",
             a2ui_catalog_version="described.1",
@@ -161,7 +160,7 @@ def test_agent_full_description_rides_on_registration_info() -> None:
     )
     info = agent.registration_info
 
-    assert isinstance(agent.full_description, V2AgentFullDescription)
+    assert isinstance(agent.full_description, AgentFullDescription)
     assert info["full_description"] == FULL_DESCRIPTION
     contract = AgentRegistrationContract.model_validate({
         key: info[key] for key in ("slug", "name", "api_path", "full_description")
@@ -170,8 +169,8 @@ def test_agent_full_description_rides_on_registration_info() -> None:
 
 
 def test_agent_full_description_formats_and_size_cap() -> None:
-    assert V2AgentFullDescription(content="<p>Hi</p>").format == "markdown"
-    html = V2AgentFullDescription(format="html", content="x" * 100_000)
+    assert AgentFullDescription(content="<p>Hi</p>").format == "markdown"
+    html = AgentFullDescription(format="html", content="x" * 100_000)
 
     assert html.model_dump(mode="json") == {"format": "html", "content": "x" * 100_000}
 
@@ -190,14 +189,14 @@ def test_agent_full_description_rejects_out_of_contract_values(
     override: dict[str, Any],
 ) -> None:
     with pytest.raises(ValidationError):
-        V2AgentFullDescription.model_validate({**FULL_DESCRIPTION, **override})
+        AgentFullDescription.model_validate({**FULL_DESCRIPTION, **override})
 
 
 def _billed_agent(billing_catalog: list[dict[str, Any]] | None) -> Agent:
     return Agent(
         name="Billed Agent",
         version="1.0.0",
-        supervaizer_v2_registration=build_v2_agent_registration(
+        registration=build_agent_registration(
             agent_slug="billed-agent",
             display_name="Billed Agent",
             a2ui_catalog_version="billed.1",
@@ -211,7 +210,7 @@ def test_registration_without_billing_catalog_has_no_key() -> None:
     contract = AgentRegistrationContract(slug="a", name="A", api_path="/agents/a")
 
     assert "billing_catalog" not in contract.model_dump(mode="json")
-    assert "billing_catalog" not in _v2_only_agent().registration_info
+    assert "billing_catalog" not in _registration_only_agent().registration_info
     assert "billing_catalog" not in _billed_agent(None).registration_info
 
 

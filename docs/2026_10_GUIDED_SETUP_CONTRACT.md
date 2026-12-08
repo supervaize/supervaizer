@@ -4,7 +4,7 @@ Status: frozen. Field names and types are fixed by the approved contract
 freeze in the RUNWAIZE root repo,
 `docs/2026-10-28-guided-setup-contract-freeze.md` (2026-10-28). The models
 live in `src/supervaizer/contracts.py` and are documented in
-`2026_05_SUPERVAIZER_v2.md` (Introduction, Setup plan and field schema, Help
+`2026_05_SUPERVAIZER.md` (Introduction, Setup plan and field schema, Help
 actions and dry runs, Idempotency).
 
 Supervaizer-side work for the self-service campaign chat flow (see
@@ -54,7 +54,7 @@ agent and Studio.
 ## Contract discipline
 
 Update producer and consumer in the same workstream, with tests on both sides,
-and update the v2 protocol docs (`2026_05_SUPERVAIZER_v2.md`).
+and update the v2 protocol docs (`2026_05_SUPERVAIZER.md`).
 
 ## Compatibility
 

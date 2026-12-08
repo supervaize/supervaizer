@@ -3,7 +3,7 @@
 > **Created:** 2025-08-12
 > **Updated:** 2026-09-25
 
-> **Legacy.** These endpoints validate v1 `AgentMethod` fields and agent `Parameter` values on request. Supervaizer v2 agents validate inside their `job.start` surface and action handlers instead (see [2026_05_SUPERVAIZER_v2.md](2026_05_SUPERVAIZER_v2.md)).
+> **Legacy.** These endpoints validate v1 `AgentMethod` fields and agent `Parameter` values on request. Supervaizer v2 agents validate inside their `job.start` surface and action handlers instead (see [2026_05_SUPERVAIZER.md](2026_05_SUPERVAIZER.md)).
 
 ## Two Parameter Kinds
 

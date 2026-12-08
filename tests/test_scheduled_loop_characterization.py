@@ -11,17 +11,30 @@ import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from supervaizer import Account, Case, CaseNodeUpdate, EntityStatus, Job, JobContext
+from supervaizer import (
+    Account,
+    ActionMethod,
+    ActionMethods,
+    Agent,
+    Case,
+    CaseNodeUpdate,
+    EntityStatus,
+    Job,
+    JobContext,
+    build_agent_registration,
+)
 from supervaizer.case import Cases
+from supervaizer.contracts import ActionRequest, ActionResult
 from supervaizer.job import Jobs
 from supervaizer.scheduled_steps import (
     _execute_scheduled_method,
     _run_scheduled_step_loop,
+    execute_scheduled_step,
 )
 from supervaizer.server import Server
 from supervaizer.storage import StorageManager
@@ -34,7 +47,7 @@ class _ScheduledAgent:
     name: str
     allowed_methods: set[str]
 
-    def _declared_method_paths(self) -> set[str]:
+    def _declared_action_method_paths(self) -> set[str]:
         """Return the agent method allow-list."""
         return self.allowed_methods
 
@@ -410,6 +423,92 @@ async def test_scheduled_loop_rejects_methods_not_declared_by_owner(
 
     assert step.scheduled_status == "failed"
     assert invoked == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("via_poll_loop", "error_result"),
+    [
+        (False, None),
+        (True, None),
+        (True, ActionResult(status="error")),
+        (True, {"status": "error"}),
+    ],
+)
+async def test_execute_scheduled_step_dispatches_action_request(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    via_poll_loop: bool,
+    error_result: ActionResult | dict[str, str] | None,
+) -> None:
+    """Declared ActionMethod paths receive an ActionRequest, not bare kwargs."""
+    del isolated_scheduled_state
+
+    seen: list[ActionRequest] = []
+    module = ModuleType("scheduled_action_dispatch")
+
+    def follow_up(*, request: ActionRequest) -> dict[str, str]:
+        seen.append(request)
+        return {"status": "ok", "note": request.input.get("note", "")}
+
+    async def async_follow_up(
+        *, request: ActionRequest
+    ) -> ActionResult | dict[str, str]:
+        assert update.scheduled_status == "executing"
+        result = follow_up(request=request)
+        return error_result if error_result is not None else result
+
+    module.__dict__["follow_up"] = async_follow_up if via_poll_loop else follow_up
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    agent = Agent(
+        name="Scheduler Agent",
+        version="1.0.0",
+        description="scheduled dispatch",
+        registration=build_agent_registration(
+            agent_slug="scheduler-agent",
+            display_name="Scheduler Agent",
+            a2ui_catalog_version="scheduler.1",
+            actions=["agent.custom.follow_up"],
+            surfaces=["agent.custom.follow_up"],
+        ),
+        action_methods=ActionMethods(
+            custom={
+                "follow_up": ActionMethod(
+                    method=f"{module.__name__}.follow_up",
+                    params={},
+                )
+            }
+        ),
+    )
+    job = _new_job("action-job", agent.name)
+    case = _new_case(account_fixture, job.id)
+    job.add_case_id(case.id)
+    update = _due_update(
+        method=f"{module.__name__}.follow_up",
+        params={"note": "later"},
+    )
+
+    if via_poll_loop:
+        case.updates = [update]
+        sleep, _calls = _cancel_after_iterations()
+        monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+        with pytest.raises(asyncio.CancelledError):
+            await _run_scheduled_step_loop(
+                cast(Server, SimpleNamespace(agents=[agent]))
+            )
+        assert update.scheduled_status == (
+            "failed" if error_result is not None else "completed"
+        )
+    else:
+        result = execute_scheduled_step(agent=agent, job=job, case=case, update=update)
+        assert result == {"status": "ok", "note": "later"}
+    assert len(seen) == 1
+    assert seen[0].action == "agent.custom.follow_up"
+    assert seen[0].job_id == job.id
+    assert seen[0].case_id == case.id
+    assert seen[0].input == {"note": "later"}
 
 
 @pytest.mark.parametrize("allowed", [True, False])
