@@ -220,6 +220,28 @@ def test_migrate_main_write_applies(tmp_path: Path) -> None:
     )
 
 
+def test_migrate_main_diff_shows_original_and_rewritten_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    source = "request = V2ActionRequest\n"
+    target.write_text(source, encoding="utf-8")
+
+    assert main([str(target)]) == 0
+
+    output = capsys.readouterr().out
+    assert "- request = V2ActionRequest\n" in output
+    assert "+ request = ActionRequest\n" in output
+    assert target.read_text(encoding="utf-8") == source
+
+
+def test_migrate_main_succeeds_when_no_changes_are_needed(tmp_path: Path) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text("value = 1\n", encoding="utf-8")
+
+    assert main([str(target)]) == 0
+
+
 def test_migrate_paths_writes_python_sources_only(tmp_path: Path) -> None:
     root = tmp_path / "agent"
     nested = root / "package" / "nested.py"
