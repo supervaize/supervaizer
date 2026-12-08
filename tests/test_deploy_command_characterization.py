@@ -14,6 +14,7 @@ from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
+import typer
 from pytest_mock import MockerFixture
 from rich.console import Console
 from typer.testing import CliRunner
@@ -675,6 +676,48 @@ def test_cli_clean_rejects_conflicting_scopes_before_any_cleanup(
     assert "Cannot use both --docker-only and --state-only" in command_output.getvalue()
     for cleaner in cleaners:
         cleaner.assert_not_called()
+
+
+def test_check_pyproject_toml_prefers_current_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    canonical_project_file = tmp_path / "pyproject.toml"
+    canonical_project_file.write_text("[project]\nname='current'\n")
+    monkeypatch.chdir(tmp_path)
+    exists = mocker.spy(Path, "exists")
+
+    assert cli._check_pyproject_toml() == tmp_path
+    exists.assert_called_once_with(canonical_project_file)
+
+
+def test_check_pyproject_toml_selects_nearest_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outer_project = tmp_path / "outer"
+    nearest_project = outer_project / "nearest"
+    working_directory = nearest_project / "child"
+    working_directory.mkdir(parents=True)
+    (outer_project / "pyproject.toml").write_text("[project]\nname='outer'\n")
+    (nearest_project / "pyproject.toml").write_text("[project]\nname='nearest'\n")
+    monkeypatch.chdir(working_directory)
+
+    assert cli._check_pyproject_toml() == nearest_project
+
+
+def test_check_pyproject_toml_stops_before_fourth_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='outer'\n")
+    working_directory = tmp_path / "one" / "two" / "three" / "four"
+    working_directory.mkdir(parents=True)
+    monkeypatch.chdir(working_directory)
+    show_help = mocker.patch.object(cli, "_show_pyproject_toml_help")
+
+    with pytest.raises(typer.Exit) as error:
+        cli._check_pyproject_toml()
+
+    assert error.value.exit_code == 1
+    show_help.assert_called_once_with()
 
 
 @pytest.mark.parametrize("module", [plan, up, down, status])
