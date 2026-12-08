@@ -62,7 +62,7 @@ dashboards = [
 ]
 ```
 
-The contract, the rules and more examples are in `docs/2026_05_SUPERVAIZER_v2.md`, sections "Agent presentation" and "Graph and metric catalog".
+The contract, the rules and more examples are in `docs/2026_05_SUPERVAIZER.md`, sections "Agent presentation" and "Graph and metric catalog".
 
 ## Studio support
 

@@ -14,25 +14,17 @@ from supervaizer.job import EntityStatus, Jobs
 def _agent_api_endpoints(
     agent: Agent, base_url: str, agent_url: str
 ) -> list[dict[str, Any]]:
-    """Build the API endpoint block for an agent card."""
+    """Build the API endpoint block for an agent card.
+
+    Job operations use POST /a2a with action surfaces (job.start, job.sync, etc.),
+    not the removed /jobs API.
+    """
     examples = [
         {
             "name": "Get agent info",
             "description": "Retrieve information about the agent",
             "request": {"method": "GET", "url": agent_url},
         },
-        # v2-only agents have no v1 /jobs route.
-        *(
-            [
-                {
-                    "name": "Start a job",
-                    "description": "Start a new job with this agent",
-                    "request": {"method": "POST", "url": f"{agent_url}/jobs"},
-                }
-            ]
-            if agent.methods
-            else []
-        ),
     ]
     return [
         {
@@ -48,46 +40,12 @@ def _agent_api_endpoints(
 
 
 def _agent_card_tools(agent: Agent) -> list[dict[str, Any]]:
-    """Build the tools exposed by an agent card."""
-    tools: list[dict[str, Any]] = []
-    if agent.methods:
-        tools.append({
-            "name": "job_start",
-            "description": agent.methods.job_start.description
-            or f"Start a job with {agent.name}",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "job_fields": {"type": "object"},
-                    "job_context": {"type": "object"},
-                },
-            },
-        })
+    """Build the tools exposed by an agent card.
 
-        tools.append({
-            "name": "job_status",
-            "description": "Check the status of a job",
-            "input_schema": {
-                "type": "object",
-                "properties": {"job_id": {"type": "string"}},
-            },
-        })
-
-    if agent.methods and agent.methods.custom:
-        for name, method in agent.methods.custom.items():
-            tools.append({
-                "name": name,
-                "description": method.description or f"Execute {name} custom method",
-                "input_schema": {
-                    "type": "object",
-                    "properties": {
-                        "method_name": {"type": "string", "const": name},
-                        "params": {"type": "object"},
-                    },
-                },
-            })
-
-    return tools
+    Job tools are advertised via the v2 registration capabilities.actions,
+    not the removed v1 methods API.
+    """
+    return []
 
 
 def _agent_card_authentication() -> dict[str, str]:
@@ -130,10 +88,8 @@ def create_agent_card(agent: Agent, base_url: str) -> dict[str, Any]:
         "tools": _agent_card_tools(agent),
         "authentication": _agent_card_authentication(),
     }
-    if agent.supervaizer_v2_registration is not None:
-        agent_card["supervaizer"] = {
-            "v2": agent.supervaizer_v2_registration.model_dump(mode="json")
-        }
+    if agent.registration is not None:
+        agent_card["supervaizer"] = agent.registration.model_dump(mode="json")
 
     return agent_card
 
@@ -157,7 +113,7 @@ def create_agents_list(agents: list[Agent], base_url: str) -> dict[str, Any]:
                 "description": agent.description,
                 "developer": agent.developer or agent.author or "Supervaize",
                 "version": agent.version,
-                "agent_card_url": f"{base_url}/.well-known/agents/v{agent.version}/{agent.slug}_agent.json",
+                "agent_card_url": f"{base_url}/.well-known/agents/{agent.slug}_agent.json",
             }
             for agent in agents
         ],

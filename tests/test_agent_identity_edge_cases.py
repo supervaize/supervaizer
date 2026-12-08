@@ -10,9 +10,11 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from slugify import slugify
 
 from supervaizer.agent import Agent
 from supervaizer.common import ApiSuccess
+from supervaizer.contracts import build_agent_registration
 
 
 class FalseyAccount:
@@ -35,8 +37,18 @@ def _success(detail: dict[str, Any]) -> ApiSuccess:
     return ApiSuccess(message="ok", detail=detail, code=200)
 
 
+def _agent(**kwargs: Any) -> Agent:
+    name = kwargs.pop("name", "Identity Edge Agent")
+    registration = build_agent_registration(
+        agent_slug=slugify(name),
+        display_name=name,
+        a2ui_catalog_version="identity-edge.1",
+    )
+    return Agent(name=name, registration=registration, **kwargs)
+
+
 def test_update_replaces_empty_agent_id_with_studio_agent_id() -> None:
-    agent = Agent(name="Identity Edge Agent", server_agent_id="")
+    agent = _agent(server_agent_id="")
     account = Mock()
     account.get_agent_by.return_value = _success({"id": "studio-agent-1"})
 
@@ -48,7 +60,7 @@ def test_update_replaces_empty_agent_id_with_studio_agent_id() -> None:
 
 
 def test_update_rejects_empty_agent_id_when_studio_omits_agent_id() -> None:
-    agent = Agent(name="Identity Edge Agent", server_agent_id="")
+    agent = _agent(server_agent_id="")
     account = Mock()
     account.get_agent_by.return_value = _success({"status": "ready"})
 
@@ -57,7 +69,7 @@ def test_update_rejects_empty_agent_id_when_studio_omits_agent_id() -> None:
 
 
 def test_update_raises_when_studio_provider_returns_none() -> None:
-    agent = Agent(name="Identity Edge Agent")
+    agent = _agent()
     account = Mock()
     account.get_agent_by.return_value = None
 
@@ -66,7 +78,7 @@ def test_update_raises_when_studio_provider_returns_none() -> None:
 
 
 def test_update_skips_falsey_studio_account_without_lookup() -> None:
-    agent = Agent(name="Identity Edge Agent")
+    agent = _agent()
 
     updated = agent.update_agent_from_server(_server(FalseyAccount()))
 
@@ -75,7 +87,7 @@ def test_update_skips_falsey_studio_account_without_lookup() -> None:
 
 @pytest.mark.parametrize("wrapper", ["object", "agent", "data"])
 def test_update_reads_supported_studio_agent_response_shapes(wrapper: str) -> None:
-    agent = Agent(name="Identity Edge Agent")
+    agent = _agent()
     account = Mock()
     account.get_agent_by.return_value = _success({
         wrapper: {"id": "studio-agent-1", "status": "ready"}

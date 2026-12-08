@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Supervaize API",
-    "description": "API version: v1  Controller version: 1.9.0\n\nAPI for controlling and managing Supervaize agents. \n\nMore information at [https://doc.supervaize.com](https://doc.supervaize.com)\n\n## Authentication\n\nSome endpoints require API key authentication. Protected endpoints expect the API key in the X-API-Key header.\n\n[Swagger](/docs)\n[Redoc](/redoc)\n[OpenAPI](/openapi.json)\n",
+    "description": "API version: v1  Controller version: 1.14.0\n\nAPI for controlling and managing Supervaize agents. \n\nMore information at [https://doc.supervaize.com](https://doc.supervaize.com)\n\n## Authentication\n\nSome endpoints require API key authentication. Protected endpoints expect the API key in the X-API-Key header.\n\n[Swagger](/docs)\n[Redoc](/redoc)\n[OpenAPI](/openapi.json)\n",
     "termsOfService": "https://supervaize.com/terms/",
     "contact": {
       "name": "Support Team",
@@ -852,91 +852,6 @@
         }
       }
     },
-    "/api/supervaizer/agents/my-agent/validate-method-fields": {
-      "post": {
-        "tags": [
-          "Supervision",
-          "Supervision"
-        ],
-        "summary": "Validate method fields for agent: My Agent",
-        "description": "Validate job input fields against the method's field definitions before starting a job",
-        "operationId": "validate_method_fields_api_supervaizer_agents_my_agent_validate_method_fields_post",
-        "parameters": [
-          {
-            "name": "X-API-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "title": "Body Params"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response 200 Validate Method Fields Api Supervaizer Agents My Agent Validate Method Fields Post"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response 400 Validate Method Fields Api Supervaizer Agents My Agent Validate Method Fields Post"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/supervaizer/agents/my-agent/parameters": {
       "post": {
         "tags": [
@@ -1078,40 +993,15 @@
         }
       }
     },
-    "/.well-known/agents/v0.1.0/my-agent_agent.json": {
-      "get": {
-        "tags": [
-          "Public",
-          "Protocol A2A"
-        ],
-        "summary": "A2A Agent Card for My Agent (v1)",
-        "description": "Returns agent card for My Agent according to A2A protocol specification",
-        "operationId": "get_agent_card__well_known_agents_v0_1_0_my_agent_agent_json_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Get Agent Card  Well Known Agents V0 1 0 My Agent Agent Json Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/.well-known/agents/my-agent_agent.json": {
       "get": {
         "tags": [
           "Public",
           "Protocol A2A"
         ],
-        "summary": "A2A Agent Card for My Agent (Legacy)",
-        "description": "Legacy endpoint for My Agent agent card",
-        "operationId": "get_agent_card_legacy__well_known_agents_my_agent_agent_json_get",
+        "summary": "A2A Agent Card for My Agent",
+        "description": "Returns agent card for My Agent according to A2A protocol specification",
+        "operationId": "get_agent_card__well_known_agents_my_agent_agent_json_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1120,7 +1010,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Get Agent Card Legacy  Well Known Agents My Agent Agent Json Get"
+                  "title": "Response Get Agent Card  Well Known Agents My Agent Agent Json Get"
                 }
               }
             }
@@ -2299,7 +2189,7 @@
           "workbench"
         ],
         "summary": "Workbench Page",
-        "description": "Render the main workbench page.",
+        "description": "Render the main workbench page.\n\nJob start/stop for the old methods API is gone. Local jobs run via POST /a2a.",
         "operationId": "workbench_page_manage_agents__slug__workbench_get",
         "parameters": [
           {
@@ -2320,48 +2210,6 @@
                 "schema": {
                   "type": "string"
                 }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/manage/agents/{slug}/workbench/start": {
-      "post": {
-        "tags": [
-          "admin",
-          "workbench"
-        ],
-        "summary": "Workbench Start Job",
-        "description": "Start a job from the workbench \u2014 no Studio communication.",
-        "operationId": "workbench_start_job_manage_agents__slug__workbench_start_post",
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Slug"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
               }
             }
           },
@@ -2415,168 +2263,6 @@
                 "schema": {
                   "type": "string"
                 }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/manage/agents/{slug}/workbench/jobs/{job_id}/stop": {
-      "post": {
-        "tags": [
-          "admin",
-          "workbench"
-        ],
-        "summary": "Workbench Stop Job",
-        "description": "Stop a running job.",
-        "operationId": "workbench_stop_job_manage_agents__slug__workbench_jobs__job_id__stop_post",
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Slug"
-            }
-          },
-          {
-            "name": "job_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Job Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/manage/agents/{slug}/workbench/jobs/{job_id}/status": {
-      "get": {
-        "tags": [
-          "admin",
-          "workbench"
-        ],
-        "summary": "Workbench Job Status",
-        "description": "Get job status via agent's job_status method.",
-        "operationId": "workbench_job_status_manage_agents__slug__workbench_jobs__job_id__status_get",
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Slug"
-            }
-          },
-          {
-            "name": "job_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Job Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/manage/agents/{slug}/workbench/jobs/{job_id}/cases/{case_id}/answer": {
-      "post": {
-        "tags": [
-          "admin",
-          "workbench"
-        ],
-        "summary": "Workbench Answer Hitl",
-        "description": "Submit HITL answer \u2014 two-step dispatch (receive + invoke human_answer).",
-        "operationId": "workbench_answer_hitl_manage_agents__slug__workbench_jobs__job_id__cases__case_id__answer_post",
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Slug"
-            }
-          },
-          {
-            "name": "job_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Job Id"
-            }
-          },
-          {
-            "name": "case_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Case Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
               }
             }
           },
@@ -2921,290 +2607,6 @@
         "title": "AdminStats",
         "description": "Statistics for admin dashboard."
       },
-      "AgentMethod": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name",
-            "description": "The name of the method"
-          },
-          "method": {
-            "type": "string",
-            "title": "Method",
-            "description": "The name of the method in the project's codebase that will be called with the provided parameters"
-          },
-          "params": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Params",
-            "description": "A simple key-value dictionary of parameters what will be passed to the AgentMethod.method as kwargs"
-          },
-          "fields": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/AgentMethodField"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fields",
-            "description": "A list of field specifications for generating forms/UI, following the django.forms.fields definition"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description",
-            "description": "Optional description of what the method does"
-          },
-          "is_async": {
-            "type": "boolean",
-            "title": "Is Async",
-            "description": "Whether the method is asynchronous",
-            "default": false
-          },
-          "timeout": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Timeout",
-            "description": "Maximum automatic job duration in seconds. Use None for jobs that must run until Studio stops them manually.",
-            "default": 600
-          },
-          "nodes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaseNodes"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The definition of the Case Nodes (=steps) for this method"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "method"
-        ],
-        "title": "AgentMethod"
-      },
-      "AgentMethodField": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name",
-            "description": "The name of the field - displayed in the UI"
-          },
-          "type": {
-            "title": "Type",
-            "description": "Python type of the field for pydantic validation - note , ChoiceField and MultipleChoiceField are a list[str]"
-          },
-          "field_type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FieldTypeEnum"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Field Type",
-            "description": "Field type for persistence",
-            "default": "CharField"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description",
-            "description": "Description of the field - displayed in the UI"
-          },
-          "choices": {
-            "anyOf": [
-              {
-                "items": {
-                  "prefixItems": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "string"
-                    }
-                  ],
-                  "type": "array",
-                  "maxItems": 2,
-                  "minItems": 2
-                },
-                "type": "array"
-              },
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Choices",
-            "description": "For choice fields, list of [value, label] pairs"
-          },
-          "default": {
-            "title": "Default",
-            "description": "Default value for the field - displayed in the UI"
-          },
-          "widget": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Widget",
-            "description": "UI widget to use (e.g. RadioSelect, TextInput) - as a django widget name"
-          },
-          "required": {
-            "type": "boolean",
-            "title": "Required",
-            "description": "Whether field is required for form submission",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "type"
-        ],
-        "title": "AgentMethodField",
-        "description": "Represents a field specification for generating forms/UI in the Supervaize platform.\n\nFields are used to define user input parameters that will be collected through\nthe UI and passed as kwargs to the AgentMethod.method. They follow Django forms\nfield definitions for consistency.\n\n\n- [Django Widgets](https://docs.djangoproject.com/en/5.2/ref/forms/widgets/)\n\n\n** field_type  - available field types ** [Django Field classes](https://docs.djangoproject.com/en/5.2/ref/forms/fields/#built-in-field-classes)\n\n    - `CharField` - Text input\n    - `IntegerField` - Number input\n    - `BooleanField` - Checkbox\n    - `ChoiceField` - Dropdown with options\n    - `MultipleChoiceField` - Multi-select\n    - `JSONField` - JSON data input",
-        "examples": [
-          {
-            "choices": [
-              [
-                "B",
-                "Blue"
-              ],
-              [
-                "R",
-                "Red"
-              ],
-              [
-                "G",
-                "Green"
-              ]
-            ],
-            "field_type": "MultipleChoiceField",
-            "name": "color",
-            "required": true,
-            "type": "list[str]",
-            "widget": "RadioSelect"
-          },
-          {
-            "field_type": "IntegerField",
-            "name": "age",
-            "required": false,
-            "type": "int",
-            "widget": "NumberInput"
-          }
-        ]
-      },
-      "AgentMethods": {
-        "properties": {
-          "job_start": {
-            "$ref": "#/components/schemas/AgentMethod"
-          },
-          "job_stop": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentMethod"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "job_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentMethod"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "human_answer": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentMethod"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "chat": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentMethod"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "custom": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/AgentMethod"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Custom"
-          }
-        },
-        "type": "object",
-        "required": [
-          "job_start"
-        ],
-        "title": "AgentMethods"
-      },
       "AgentResponse": {
         "properties": {
           "name": {
@@ -3296,16 +2698,6 @@
             ],
             "title": "Tags"
           },
-          "methods": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentMethods"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "parameters_setup": {
             "anyOf": [
               {
@@ -3394,69 +2786,6 @@
         "type": "object",
         "title": "Body_server_update_agent_api_supervaizer_agents_my_agent_parameters_post"
       },
-      "CaseNode": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "type": {
-            "$ref": "#/components/schemas/CaseNodeType"
-          },
-          "factory": {
-            "title": "Factory"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description",
-            "default": ""
-          },
-          "can_be_confirmed": {
-            "type": "boolean",
-            "title": "Can Be Confirmed",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "type"
-        ],
-        "title": "CaseNode"
-      },
-      "CaseNodeType": {
-        "type": "string",
-        "enum": [
-          "chat",
-          "trigger",
-          "notification",
-          "status_update",
-          "intermediary_delivery",
-          "human_in_the_loop",
-          "deliverable",
-          "validation",
-          "delivery",
-          "error",
-          "warning",
-          "info"
-        ],
-        "title": "CaseNodeType",
-        "description": "CaseNodeType is an enum that represents the type of a case note."
-      },
-      "CaseNodes": {
-        "properties": {
-          "nodes": {
-            "items": {
-              "$ref": "#/components/schemas/CaseNode"
-            },
-            "type": "array",
-            "title": "Nodes",
-            "default": []
-          }
-        },
-        "type": "object",
-        "title": "CaseNodes"
-      },
       "CaseUpdateRequest": {
         "properties": {
           "answer": {
@@ -3521,7 +2850,7 @@
             "type": "string",
             "format": "date-time",
             "title": "Timestamp",
-            "default": "2026-10-30T08:49:49.903938"
+            "default": "2026-12-06T19:30:06.628474"
           },
           "status_code": {
             "type": "integer",
@@ -3549,21 +2878,6 @@
         ],
         "title": "ErrorType",
         "description": "Enumeration of possible error types"
-      },
-      "FieldTypeEnum": {
-        "type": "string",
-        "enum": [
-          "CharField",
-          "IntegerField",
-          "BooleanField",
-          "ChoiceField",
-          "MultipleChoiceField",
-          "DateField",
-          "DateTimeField",
-          "FloatField",
-          "EmailField"
-        ],
-        "title": "FieldTypeEnum"
       },
       "HTTPValidationError": {
         "properties": {

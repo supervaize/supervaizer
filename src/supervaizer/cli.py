@@ -19,7 +19,7 @@ import shutil
 import sys
 import webbrowser
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import httpx
 import typer
@@ -29,6 +29,7 @@ from rich.prompt import Confirm
 
 from supervaizer.__version__ import VERSION
 from supervaizer.deploy.cli import deploy_app
+from supervaizer.migrate import main as migrate_main
 from supervaizer.studio_login import (
     DEFAULT_API_URL,
     StudioLoginError,
@@ -124,6 +125,22 @@ app.add_typer(
 # Create scaffold subcommand group
 scaffold_app = typer.Typer(help="Scaffold commands for creating project files")
 app.add_typer(scaffold_app, name="scaffold", invoke_without_command=True)
+
+
+@app.command("migrate")
+def migrate_command(
+    paths: Annotated[
+        list[str],
+        typer.Argument(help="Files or directories of agent source to rewrite"),
+    ],
+    write: bool = typer.Option(
+        False,
+        "--write",
+        help="Apply rewrites in place (default is a dry-run diff)",
+    ),
+) -> None:
+    """Rewrite pre-2.0 V2-prefixed API names to the current public names."""
+    raise typer.Exit(code=migrate_main([*(["--write"] if write else []), *paths]))
 
 
 def _env_flag_is_true(name: str) -> bool:

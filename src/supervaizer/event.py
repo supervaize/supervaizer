@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from supervaizer.__version__ import VERSION
 from supervaizer.common import SvBaseModel
-from supervaizer.contracts import EventType, V2CaseSnapshot
+from supervaizer.contracts import CaseSnapshot, EventType
 from supervaizer.lifecycle import EntityStatus
 
 if TYPE_CHECKING:
@@ -170,19 +170,19 @@ class CaseUpdateEvent(Event):
         )
 
 
-def _v2_job_source(job_id: str) -> dict[str, Any]:
+def _job_event_source(job_id: str) -> dict[str, Any]:
     if not job_id or not job_id.strip():
-        raise ValueError("A Supervaizer v2 job event requires the Studio job id")
+        raise ValueError("A Supervaizer job event requires the Studio job id")
     return {"job": job_id}
 
 
-class V2JobUpdatedEvent(Event):
+class JobUpdatedEvent(Event):
     """Push a Supervaizer v2 job, case and step patch to Studio.
 
     Studio applies only the keys that are present. A case is sent with the
     fields the agent set: a case without ``steps`` keeps its steps in Studio.
 
-    Tests in tests/test_v2_job_events.py
+    Tests in tests/test_job_events.py
     """
 
     def __init__(
@@ -190,7 +190,7 @@ class V2JobUpdatedEvent(Event):
         job_id: str,
         account: Any,
         job: dict[str, Any] | None = None,
-        cases: Sequence[V2CaseSnapshot | dict[str, Any]] | None = None,
+        cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
     ) -> None:
@@ -200,7 +200,7 @@ class V2JobUpdatedEvent(Event):
         if cases is not None:
             details["cases"] = [
                 case.model_dump(mode="json", exclude_unset=True)
-                if isinstance(case, V2CaseSnapshot)
+                if isinstance(case, CaseSnapshot)
                 else case
                 for case in cases
             ]
@@ -209,18 +209,18 @@ class V2JobUpdatedEvent(Event):
         if reason is not None:
             details["reason"] = reason
         super().__init__(
-            type=EventType.V2_JOB_UPDATED,
+            type=EventType.JOB_UPDATED,
             account=account,
-            source=_v2_job_source(job_id),
+            source=_job_event_source(job_id),
             object_type="job",
             details=details,
         )
 
 
-class V2JobRefreshRequestedEvent(Event):
+class JobRefreshRequestedEvent(Event):
     """Ask Studio to call ``job.sync`` on the agent for one job.
 
-    Tests in tests/test_v2_job_events.py
+    Tests in tests/test_job_events.py
     """
 
     def __init__(
@@ -236,9 +236,9 @@ class V2JobRefreshRequestedEvent(Event):
         if reason is not None:
             details["reason"] = reason
         super().__init__(
-            type=EventType.V2_JOB_REFRESH_REQUESTED,
+            type=EventType.JOB_REFRESH_REQUESTED,
             account=account,
-            source=_v2_job_source(job_id),
+            source=_job_event_source(job_id),
             object_type="job",
             details=details,
         )

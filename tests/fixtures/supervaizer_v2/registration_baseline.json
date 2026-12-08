@@ -1,18 +1,17 @@
 {
-  "v2_only_agent.registration_info": {
-    "name": "V2 Only Agent",
-    "id": "NRa939JB9mNyTHejxVJ5zk",
+  "registration_only_agent.registration_info": {
+    "name": "Registration Only Agent",
+    "id": "FCUTUEZPHY4GTcsMpZ4Tqr",
     "author": null,
     "developer": null,
     "maintainer": null,
     "editor": null,
     "version": "1.0.0",
     "release_notes_url": null,
-    "description": "Agent with a v2 registration and no v1 methods.",
-    "api_path": "/agents/v2-only-agent",
-    "slug": "v2-only-agent",
+    "description": "Agent with a registration contract.",
+    "api_path": "/agents/registration-only-agent",
+    "slug": "registration-only-agent",
     "tags": null,
-    "methods": {},
     "parameters_setup": [],
     "server_agent_id": "None",
     "server_agent_status": null,
@@ -20,21 +19,21 @@
     "max_execution_time": 3600,
     "instructions_path": "supervaize_instructions.html",
     "data_resources": [],
-    "supervaizer_v2": {
+    "registration": {
       "supervaizer_contract_version": 2,
       "agent": {
-        "id": "v2-only-agent",
-        "slug": "v2-only-agent",
-        "display_name": "V2 Only Agent"
+        "id": "registration-only-agent",
+        "slug": "registration-only-agent",
+        "display_name": "Registration Only Agent"
       },
       "versions": {
         "a2ui_version": "v0.8",
-        "a2ui_catalog_version": "v2-only-ui.1",
+        "a2ui_catalog_version": "registration-only-ui.1",
         "a2a_version": "0.2.6",
         "ag_ui_version": null
       },
       "a2a": {
-        "agent_card_url": "/.well-known/agents/v1.0.0/v2-only-agent_agent.json",
+        "agent_card_url": "/.well-known/agents/registration-only-agent_agent.json",
         "controller_url": "/a2a",
         "transport": {
           "json_rpc": true,
@@ -90,79 +89,6 @@
       "ai agent",
       "local"
     ],
-    "methods": {
-      "job_start": {
-        "name": "start",
-        "method": "supervaizer.examples.hello_world_agent.job_start",
-        "params": {
-          "action": "start"
-        },
-        "fields": [
-          {
-            "name": "How many times to say hello",
-            "field_type": "IntegerField",
-            "description": null,
-            "choices": null,
-            "default": 3,
-            "widget": null,
-            "required": true,
-            "type": "int"
-          },
-          {
-            "name": "Enable human review",
-            "field_type": "BooleanField",
-            "description": null,
-            "choices": null,
-            "default": false,
-            "widget": null,
-            "required": false,
-            "type": "bool"
-          }
-        ],
-        "description": "Say hello N times (local test)",
-        "is_async": false,
-        "timeout": 600,
-        "nodes": null
-      },
-      "job_stop": {
-        "name": "stop",
-        "method": "supervaizer.examples.hello_world_agent.job_stop",
-        "params": {
-          "action": "stop"
-        },
-        "fields": [],
-        "description": "Stop the running job",
-        "is_async": false,
-        "timeout": 600,
-        "nodes": null
-      },
-      "job_status": {
-        "name": "status",
-        "method": "supervaizer.examples.hello_world_agent.job_status",
-        "params": {
-          "action": "status"
-        },
-        "fields": [],
-        "description": "Get the status of the agent",
-        "is_async": false,
-        "timeout": 600,
-        "nodes": null
-      },
-      "human_answer": {
-        "name": "human_answer",
-        "method": "supervaizer.examples.hello_world_agent.human_answer",
-        "params": {
-          "action": "human_answer"
-        },
-        "fields": [],
-        "description": "Handle human-in-the-loop answers",
-        "is_async": false,
-        "timeout": 600,
-        "nodes": null
-      },
-      "chat": null,
-      "custom": {}
-    },
     "parameters_setup": [
       {
         "name": "SIMPLE AGENT PARAMETER",
@@ -185,7 +111,7 @@
     "max_execution_time": 3600,
     "instructions_path": "supervaize_instructions.html",
     "data_resources": [],
-    "supervaizer_v2": {
+    "registration": {
       "supervaizer_contract_version": 2,
       "agent": {
         "id": "hello-world-ai-agent",
@@ -199,7 +125,7 @@
         "ag_ui_version": null
       },
       "a2a": {
-        "agent_card_url": "/.well-known/agents/v1.0/hello-world-ai-agent_agent.json",
+        "agent_card_url": "/.well-known/agents/hello-world-ai-agent_agent.json",
         "controller_url": "/a2a",
         "transport": {
           "json_rpc": true,
@@ -735,13 +661,12 @@
     "dashboards": [],
     "workspace_binding": null
   },
-  "v2_only_agent.AgentRegistrationContract": {
-    "id": "NRa939JB9mNyTHejxVJ5zk",
-    "slug": "v2-only-agent",
-    "name": "V2 Only Agent",
-    "api_path": "/agents/v2-only-agent",
+  "registration_only_agent.AgentRegistrationContract": {
+    "id": "FCUTUEZPHY4GTcsMpZ4Tqr",
+    "slug": "registration-only-agent",
+    "name": "Registration Only Agent",
+    "api_path": "/agents/registration-only-agent",
     "release_notes_url": null,
-    "methods": {},
     "parameters_setup": [],
     "data_resources": []
   }

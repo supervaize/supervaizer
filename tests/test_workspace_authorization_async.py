@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from supervaizer.contracts import V2WorkspaceContext
+from supervaizer.contracts import WorkspaceContext
 from supervaizer.workspace_authorization import (
     WorkspaceAuthorizationError,
     verify_workspace_authorization_for_request_async,
@@ -18,7 +18,7 @@ from supervaizer.workspace_authorization import (
 
 def test_async_workspace_verification_honors_optional_configuration() -> None:
     server = SimpleNamespace(workspace_authorization=None)
-    workspace = V2WorkspaceContext(id="workspace-1")
+    workspace = WorkspaceContext(id="workspace-1")
 
     assert (
         asyncio.run(

@@ -10,9 +10,9 @@ SUPERVAIZER uses several protocol layers. They are related, but they do differen
 | **A2A** | Transport and discovery: Agent Cards, controller URL, JSON-RPC method calls, and event streams. | Implemented for discovery, `supervaizer/action.invoke`, `supervaizer/surface.load`, and SSE observation. |
 | **A2UI** | Surface payloads: declarative UI documents for Studio-rendered forms, dashboards, detail views, and mounted resource workflows. | Implemented as the payload format returned by `supervaizer/surface.load`. |
 | **AG-UI** | Live agent-user runtime: bidirectional event flow for streaming messages, tool calls, state updates, and interactive agent sessions. | Not part of the MVP runtime; v2 registration only carries optional `ag_ui_version` metadata. |
-| **Supervaizer v2** | Application semantics: Jobs, Cases, Steps, Resources, Datasets, Surfaces, Actions, Artifacts, and sync/offline policy. | Implemented as the Studio operation contract layered on A2A and A2UI. |
+| **Supervaizer** | Application semantics: Jobs, Cases, Steps, Resources, Datasets, Surfaces, Actions, Artifacts, and sync/offline policy. | Implemented as the Studio operation contract layered on A2A and A2UI. |
 
-The detailed Supervaizer v2 model is documented in [2026_05_SUPERVAIZER_v2.md](2026_05_SUPERVAIZER_v2.md).
+The detailed Supervaizer model is documented in [2026_05_SUPERVAIZER.md](2026_05_SUPERVAIZER.md).
 
 ## Agent-to-Agent (A2A) Protocol
 
@@ -23,14 +23,14 @@ SUPERVAIZER implements [A2A](https://a2a-protocol.org/)-style agent discovery an
 ### Implemented A2A Features
 
 - **Agent Discovery**: `/.well-known/agents.json` lists every agent served by the controller
-- **Agent Cards**: `/.well-known/agents/v{version}/{agent_slug}_agent.json`, plus the unversioned legacy route `/.well-known/agents/{agent_slug}_agent.json`. The card's `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`, `human_url` at that agent's instructions page, and `authentication` declares the `X-API-Key` header. `version_info.changelog_url` appears only when the agent sets `release_notes_url`
+- **Agent Cards**: `/.well-known/agents/{agent_slug}_agent.json`. The card's `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`, `human_url` at that agent's instructions page, and `authentication` declares the `X-API-Key` header. `version_info.changelog_url` appears only when the agent sets `release_notes_url`
 - **Health Monitoring**: system and agent health at `/.well-known/health`
-- **JSON-RPC Controller Endpoint**: `POST /a2a` supports Supervaizer v2 methods including `supervaizer/action.invoke` and `supervaizer/surface.load`; requests require `X-API-Key` with write scope
-- **Server-Sent Events**: `GET /a2a/events` streams Supervaizer v2 action effects for observers that need a live feed; requests require `X-API-Key` with read scope
+- **JSON-RPC Controller Endpoint**: `POST /a2a` supports Supervaizer methods including `supervaizer/action.invoke` and `supervaizer/surface.load`; requests require `X-API-Key` with write scope
+- **Server-Sent Events**: `GET /a2a/events` streams Supervaizer action effects for observers that need a live feed; requests require `X-API-Key` with read scope
 
-### Supervaizer v2 Agent Card Extension
+### Supervaizer Agent Card Extension
 
-When an agent declares `supervaizer_v2_registration`, its A2A Agent Card includes a `supervaizer.v2` extension. Studio reads this extension to validate protocol compatibility and discover:
+When an agent declares `registration`, its A2A Agent Card includes a `supervaizer` extension. Studio reads this extension to validate protocol compatibility and discover:
 
 - pinned protocol versions: `supervaizer_contract_version`, `a2a_version`, `a2ui_version`, optional `ag_ui_version`, and agent-specific `a2ui_catalog_version`
 - controller URLs and transport support
@@ -43,19 +43,19 @@ This extension does **not** replace the existing Studio server-registration trus
 
 ### Workspace Authorization
 
-Workspace and tenant slugs are not enough to authorize shared-agent access. A Supervaizer v2 controller should treat them as display and routing hints only.
+Workspace and tenant slugs are not enough to authorize shared-agent access. A Supervaizer controller should treat them as display and routing hints only.
 
 The shared-agent model uses a Studio-owned Workspace Agent Grant and a short-lived Studio-signed workspace authorization token. Studio sends the token with Studio-to-agent requests, and the Supervaizer SDK verifies it before dispatching handlers. This lets stateless agents safely serve multiple workspaces without storing grant state locally.
 
 Studio sends the token in the `X-Supervaize-Workspace-Authorization: Bearer <token>` header. With `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED` unset, every non-bootstrap `/a2a` call fails with JSON-RPC error `-32030 workspace_authorization_not_configured`.
 
-Local mode is the only exception. When `SUPERVAIZER_LOCAL_MODE=true`, the server has no `supervisor_account`, and no workspace authorization setting is present (`enabled`, `issuer`, `audience`, `public_key_pem`, or `jwks_url`), `/a2a` dispatches without a token. Handlers get an unverified `V2VerifiedWorkspaceContext` with `grant_id="local-mode"` (`LOCAL_MODE_WORKSPACE_GRANT_ID`), the request's workspace, the controller agent `id`, and exactly the scopes the call needs. The server logs a warning at startup. If a Studio account is attached or any of those settings is present, even without `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true`, the normal fail-closed check applies, local mode or not. Agent data-resource routes do not take this bypass.
+Local mode is the only exception. When `SUPERVAIZER_LOCAL_MODE=true`, the server has no `supervisor_account`, and no workspace authorization setting is present (`enabled`, `issuer`, `audience`, `public_key_pem`, or `jwks_url`), `/a2a` dispatches without a token. Handlers get an unverified `VerifiedWorkspaceContext` with `grant_id="local-mode"` (`LOCAL_MODE_WORKSPACE_GRANT_ID`), the request's workspace, the controller agent `id`, and exactly the scopes the call needs. The server logs a warning at startup. If a Studio account is attached or any of those settings is present, even without `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true`, the normal fail-closed check applies, local mode or not. Agent data-resource routes do not take this bypass.
 
 See [2026_05_WORKSPACE_AGENT_GRANTS.md](2026_05_WORKSPACE_AGENT_GRANTS.md).
 
-### Supervaizer v2 JSON-RPC Methods
+### Supervaizer JSON-RPC Methods
 
-Supervaizer v2 currently exposes two A2A JSON-RPC methods:
+Supervaizer currently exposes two A2A JSON-RPC methods:
 
 | Method                      | Purpose                                                                                                                                              |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,11 +83,11 @@ A2A push notifications are intentionally not advertised until they are implement
 
 ### A2UI Version Pinning
 
-Supervaizer v2 registrations include a frozen A2UI protocol version and an agent-owned A2UI catalog version. This is separate from the Python package version:
+Supervaizer registrations include a frozen A2UI protocol version and an agent-owned A2UI catalog version. This is separate from the Python package version:
 
-- `SUPERVAIZER_V2_CONTRACT_VERSION` identifies the Supervaizer v2 semantic contract.
-- `SUPERVAIZER_V2_A2A_VERSION` identifies the supported A2A protocol version.
-- `SUPERVAIZER_V2_A2UI_VERSION` identifies the supported A2UI payload version.
+- `SUPERVAIZER_CONTRACT_VERSION` identifies the Supervaizer semantic contract.
+- `SUPERVAIZER_A2A_VERSION` identifies the supported A2A protocol version.
+- `SUPERVAIZER_A2UI_VERSION` identifies the supported A2UI payload version.
 - `a2ui_catalog_version` identifies the agent's own surface-document catalog.
 
 Studio should reject incompatible protocol versions explicitly instead of attempting best-effort rendering.
@@ -103,7 +103,7 @@ Useful source links:
 - [A2UI v0.8 specification](https://a2ui.org/specification/v0.8-a2ui/)
 - [A2UI v0.9 specification](https://a2ui.org/specification/v0.9-a2ui/)
 
-In Supervaizer v2, A2UI is used for surface payloads:
+In Supervaizer, A2UI is used for surface payloads:
 
 - `job.start` forms
 - `case.step.awaiting` HITL forms or review UIs
@@ -112,11 +112,11 @@ In Supervaizer v2, A2UI is used for surface payloads:
 - `mission.agent.overview` pages
 - mounted resource views such as prompt editors, scenario builders, or contact import flows
 
-Mounted HITL surfaces can return specialized A2UI document types, such as `DocumentReview`, through the generic `V2SurfaceResult.document` payload. Supervaizer keeps this opaque and typed only as an A2UI document transport; the agent declares the surface/action and Studio renders the document.
+Mounted HITL surfaces can return specialized A2UI document types, such as `DocumentReview`, through the generic `SurfaceResult.document` payload. Supervaizer keeps this opaque and typed only as an A2UI document transport; the agent declares the surface/action and Studio renders the document.
 
 Mounted resource import views can return `ResourceImport`. This document declares contextual fields, accepted file formats, row columns, and the submit action. Studio uses it to communicate and enforce the import structure, while the agent still owns validation and persistence.
 
-Dashboard declarations live in the Supervaizer v2 registration contract. Widgets can point at datasets, typed actions, or inline data, and can declare `visualization: { type: "vega-lite", spec: ... }` using the [Vega-Lite](https://vega.github.io/vega-lite/) JSON grammar. This ports the useful chart declaration idea into the generic contract without reviving AnalyticsResource REST routes.
+Dashboard declarations live in the Supervaizer registration contract. Widgets can point at datasets, typed actions, or inline data, and can declare `visualization: { type: "vega-lite", spec: ... }` using the [Vega-Lite](https://vega.github.io/vega-lite/) JSON grammar. This ports the useful chart declaration idea into the generic contract without reviving AnalyticsResource REST routes.
 
 SUPERVAIZER does not render A2UI. The controller transports A2UI documents through `supervaizer/surface.load`; Studio validates the declared `a2ui_version` and renders the document.
 
@@ -139,7 +139,7 @@ AG-UI is a good fit for:
 - collaborative chat-style workflows
 - interrupt, approval, or live human-in-the-loop interactions
 
-In the Supervaizer v2 MVP, AG-UI is **not** the runtime used for Studio job management. Studio currently operates agents through A2A JSON-RPC actions, A2UI surface documents, and `job.sync` snapshots. The v2 registration has an optional `ag_ui_version` field so an agent can later advertise a compatible AG-UI runtime without changing the rest of the v2 contract.
+In the Supervaizer MVP, AG-UI is **not** the runtime used for Studio job management. Studio currently operates agents through A2A JSON-RPC actions, A2UI surface documents, and `job.sync` snapshots. The v2 registration has an optional `ag_ui_version` field so an agent can later advertise a compatible AG-UI runtime without changing the rest of the v2 contract.
 
 The intended division is:
 
@@ -148,7 +148,7 @@ The intended division is:
 | Discover an agent and call controller methods                    | A2A            |
 | Render a stable Studio form, dashboard, detail view, or workflow | A2UI           |
 | Run a live streaming agent-user session                          | AG-UI          |
-| Persist and reconcile Studio operational state                   | Supervaizer v2 |
+| Persist and reconcile Studio operational state                   | Supervaizer |
 
 ### A2A Examples
 

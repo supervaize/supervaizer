@@ -30,10 +30,9 @@ from supervaizer import Server
 from supervaizer.__version__ import VERSION
 from supervaizer.agent import Agent
 from supervaizer.common import ApiSuccess
-from supervaizer.contracts import V2WorkspaceAuthorizationSettings
-from supervaizer.job import Job, JobContext
+from supervaizer.contracts import WorkspaceAuthorizationSettings
+from supervaizer.job import Job
 from supervaizer.lifecycle import EntityStatus
-from supervaizer.parameter import ParametersSetup
 from supervaizer.server_utils import ErrorType, create_error_response
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
@@ -53,7 +52,7 @@ def _enable_workspace_authorization_eddsa(
         )
         .decode("utf-8")
     )
-    server.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         public_key_pem=public_key_pem,
@@ -232,7 +231,7 @@ def test_studio_a2a_requires_workspace_authorization(server_fixture: Server) -> 
 def test_studio_a2a_accepts_enabled_workspace_authorization(
     server_fixture: Server,
 ) -> None:
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.supervaize.com",
         jwks_url="https://studio.supervaize.com/jwks",
@@ -252,7 +251,7 @@ def test_local_a2a_can_start_without_workspace_authorization(
 def test_server_registration_handshake_sets_workspace_authorization_audience(
     server_fixture: Server,
 ) -> None:
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.supervaize.com",
         jwks_url="https://studio.supervaize.com/jwks",
@@ -291,7 +290,7 @@ def test_server_registration_handshake_sets_workspace_authorization_audience(
 def test_server_registration_handshake_requires_workspace_authorization_agent_binding(
     server_fixture: Server,
 ) -> None:
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.supervaize.com",
         jwks_url="https://studio.supervaize.com/jwks",
@@ -320,7 +319,7 @@ def test_server_registration_handshake_requires_workspace_authorization_agent_bi
 def test_server_registration_handshake_requires_workspace_authorization_audience(
     server_fixture: Server,
 ) -> None:
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.supervaize.com",
         jwks_url="https://studio.supervaize.com/jwks",
@@ -660,390 +659,6 @@ def test_utils_routes(server_fixture: Server) -> None:
     assert decrypted == "test_string"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "exception,expected_error_type,expected_status,use_no_response_validation",
-    [  # The use_no_response_validation parameter is a dummy to trigger the fixture
-        (None, None, status.HTTP_202_ACCEPTED, False),
-        (
-            ValueError("Job already exists"),
-            ErrorType.JOB_ALREADY_EXISTS,
-            status.HTTP_409_CONFLICT,
-            True,
-        ),
-        (
-            ValueError("Other error"),
-            ErrorType.INVALID_REQUEST,
-            status.HTTP_400_BAD_REQUEST,
-            True,
-        ),
-        (
-            Exception("General error"),
-            ErrorType.INTERNAL_ERROR,
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            True,
-        ),
-    ],
-    ids=[
-        "success",
-        "exception1-job_already_exists",
-        "exception2-invalid_request",
-        "exception3-internal_error",
-    ],
-)
-async def test_start_job_endpoint(
-    server_fixture: Server,
-    agent_fixture: Agent,
-    job_fixture: Job,
-    context_fixture: JobContext,
-    parameters_fixture: ParametersSetup,
-    monkeypatch: pytest.MonkeyPatch,
-    no_response_validation: Any,
-    mocker: Any,
-    exception: Exception,
-    expected_error_type: ErrorType | None,
-    expected_status: int,
-    use_no_response_validation: bool,
-) -> None:
-    """Test the start_job endpoint with parametrization"""
-    i_tested_something = False
-
-    if not use_no_response_validation:
-        monkeypatch.undo()
-
-    # Use the real job context and parameters_fixture
-    # Remove MagicMock for job context, job fields, job model, etc.
-
-    # Mock the service layer function
-    async def mock_service_job_start(*args, **kwargs):
-        if exception:
-            raise exception
-        return job_fixture
-
-    mocker.patch(
-        "supervaizer.routes.service_job_start",
-        new=mock_service_job_start,
-    )
-
-    # Patch Server.decrypt to return parameters_fixture as dict
-    mocker.patch(
-        "supervaizer.common.decrypt_value",
-        "decrypt",
-        lambda self, encrypted: json.dumps({
-            k: v.value for k, v in parameters_fixture.definitions.items()
-        }),
-    )
-
-    # Set up client with API key
-    client = TestClient(server_fixture.app)
-    headers: dict[str, Any] = {"X-API-Key": server_fixture.api_key}
-    url = f"/api/supervaizer{agent_fixture.path}/jobs"
-
-    # Always make the API request regardless of exception case
-    data = {
-        "job_context": {
-            "workspace_id": context_fixture.workspace_id,
-            "job_id": context_fixture.job_id,
-            "started_by": context_fixture.started_by,
-            "started_at": context_fixture.started_at.isoformat(),
-            "mission_id": context_fixture.mission_id,
-            "mission_name": context_fixture.mission_name,
-        },
-        "job_fields": {},
-    }
-
-    # Test with valid auth
-    response = client.post(url, json=data, headers=headers)
-    i_tested_something = True
-
-    assert response.status_code == expected_status
-    if expected_error_type:
-        response_data = response.json()
-        assert response_data["error_type"] == expected_error_type.value
-
-    assert i_tested_something, "No test was performed"
-
-
-@pytest.mark.asyncio
-async def test_custom_method_endpoint_accepts_dict_body(
-    server_fixture: Server,
-    agent_fixture: Agent,
-    job_fixture: Job,
-    context_fixture: JobContext,
-    mocker: Any,
-) -> None:
-    captured: dict[str, Any] = {}
-
-    async def mock_service_job_custom(*args: Any) -> Job:
-        captured["method_name"] = args[0]
-        captured["sv_context"] = args[4]
-        captured["job_fields"] = args[5]
-        captured["encrypted_agent_parameters"] = args[6]
-        return job_fixture
-
-    mocker.patch(
-        "supervaizer.routes.service_job_custom",
-        new=mock_service_job_custom,
-    )
-
-    client = TestClient(server_fixture.app)
-    response = client.post(
-        f"/api/supervaizer{agent_fixture.path}/custom/method2",
-        json={
-            "job_context": {
-                "workspace_id": context_fixture.workspace_id,
-                "job_id": context_fixture.job_id,
-                "started_by": context_fixture.started_by,
-                "started_at": context_fixture.started_at.isoformat(),
-                "mission_id": context_fixture.mission_id,
-                "mission_name": context_fixture.mission_name,
-            },
-            "job_fields": {"answer": 42},
-            "encrypted_agent_parameters": "encrypted",
-        },
-        headers={"X-API-Key": server_fixture.api_key},
-    )
-
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json()["job_id"] == job_fixture.id
-    assert captured["method_name"] == "method2"
-    assert captured["sv_context"].job_id == context_fixture.job_id
-    assert captured["job_fields"] == {"answer": 42}
-    assert captured["encrypted_agent_parameters"] == "encrypted"
-
-
-@pytest.mark.asyncio
-async def test_custom_method_endpoint_binds_its_own_method_name(
-    server_fixture: Server,
-    agent_fixture: Agent,
-    job_fixture: Job,
-    context_fixture: JobContext,
-    mocker: Any,
-) -> None:
-    # method1 is not the last registered method, so a late-bound closure
-    # would call method2 instead.
-    captured: dict[str, Any] = {}
-
-    async def mock_service_job_custom(*args: Any) -> Job:
-        captured["method_name"] = args[0]
-        return job_fixture
-
-    mocker.patch(
-        "supervaizer.routes.service_job_custom",
-        new=mock_service_job_custom,
-    )
-
-    client = TestClient(server_fixture.app)
-    response = client.post(
-        f"/api/supervaizer{agent_fixture.path}/custom/method1",
-        json={
-            "job_context": {
-                "workspace_id": context_fixture.workspace_id,
-                "job_id": context_fixture.job_id,
-                "started_by": context_fixture.started_by,
-                "started_at": context_fixture.started_at.isoformat(),
-                "mission_id": context_fixture.mission_id,
-                "mission_name": context_fixture.mission_name,
-            },
-        },
-        headers={"X-API-Key": server_fixture.api_key},
-    )
-
-    assert response.status_code == status.HTTP_200_OK
-    assert captured["method_name"] == "method1"
-    assert "'method1'" in response.json()["message"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "exception,status_filter,expected_error_type,expected_status",
-    [
-        (None, None, None, 200),  # Success case, no filter
-        (None, EntityStatus.COMPLETED, None, 200),  # Success case with filter
-        (
-            ValueError("Test error"),
-            None,
-            ErrorType.INVALID_REQUEST,
-            status.HTTP_400_BAD_REQUEST,
-        ),
-        (
-            Exception("Test error"),
-            None,
-            ErrorType.INTERNAL_ERROR,
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-        ),
-    ],
-)
-async def test_get_agent_jobs_endpoint(
-    server_fixture: Server,
-    agent_fixture: Agent,
-    job_fixture: Job,
-    mocker: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    no_response_validation: Any,
-    exception: Exception | None,
-    status_filter: EntityStatus | None,
-    expected_error_type: ErrorType | None,
-    expected_status: int | None,
-) -> None:
-    """Test the get_agent_jobs endpoint with parametrization"""
-    i_tested_something = False
-
-    if not exception:
-        monkeypatch.undo()
-
-    # Create mock jobs
-    mock_jobs = mocker.patch("supervaizer.routes.Jobs")
-    mock_jobs_instance = mocker.MagicMock()
-    mock_jobs.return_value = mock_jobs_instance
-
-    # Configure based on test parameters
-    if exception:
-        # Mock the Jobs registry to raise the exception
-        mock_jobs_instance.get_agent_jobs.side_effect = exception
-    elif status_filter:
-        job_fixture.status = status_filter
-        jobs_list = [job_fixture]
-        mock_jobs_instance.get_agent_jobs.return_value = {j.id: j for j in jobs_list}
-    else:
-        # The endpoint iterates over the values of the returned dict.
-        # Let's make the mock return a list directly to be clearer.
-        jobs_list = [job_fixture]
-        mock_jobs_instance.get_agent_jobs.return_value = {j.id: j for j in jobs_list}
-
-    # Mock error response for exceptions
-    if exception:
-        mock_error = mocker.patch("supervaizer.routes.create_error_response")
-        error_content = {"detail": str(exception)}
-        if expected_error_type:
-            error_content["error_type"] = expected_error_type.value
-        mock_error.return_value = JSONResponse(
-            status_code=expected_status, content=error_content
-        )
-
-    # Add API key headers and prepare client
-    client = TestClient(server_fixture.app)
-    headers = {"X-API-Key": server_fixture.api_key}
-
-    # Create test URL and add status filter if provided
-    url = f"/api/supervaizer/agents/{agent_fixture.slug}/jobs"
-    if status_filter:
-        url += f"?status={status_filter.value}"
-
-    # Make the API call
-    response = client.get(url, headers=headers)
-    i_tested_something = True
-
-    assert response.status_code == expected_status
-
-    if not exception:
-        assert len(response.json()) > 0
-
-    assert i_tested_something, "No test was performed"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "job_exists,exception,expected_error_type,expected_status,expected_error_message",
-    [
-        (True, None, None, status.HTTP_200_OK, None),  # Success case
-        (
-            False,
-            None,
-            ErrorType.JOB_NOT_FOUND,
-            status.HTTP_404_NOT_FOUND,
-            "Job with ID test-job-id not found for agent",
-        ),
-        (
-            False,
-            ValueError("Test error"),
-            ErrorType.INVALID_REQUEST,
-            status.HTTP_400_BAD_REQUEST,
-            "Test error",
-        ),
-        (
-            False,
-            Exception("Test error"),
-            ErrorType.INTERNAL_ERROR,
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Test error",
-        ),
-    ],
-)
-async def test_get_job_status_for_agent(
-    server_fixture: Server,
-    agent_fixture: Agent,
-    job_fixture: Job,
-    mocker: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    no_response_validation: Any,
-    job_exists: bool,
-    exception: Exception | None,
-    expected_error_type: ErrorType | None,
-    expected_status: int | None,
-    expected_error_message: str | None,
-) -> None:
-    """Test the get_job_status endpoint for a specific agent with parametrization"""
-    i_tested_something = False
-
-    if not exception and job_exists:
-        monkeypatch.undo()
-
-    # Simple mocking approach using existing fixtures
-    mock_jobs = mocker.patch("supervaizer.routes.Jobs")
-    mock_jobs_instance = mocker.MagicMock()
-    mock_jobs.return_value = mock_jobs_instance
-
-    # Configure mocks based on test parameters
-    if exception:
-        mock_jobs_instance.get_job.side_effect = exception
-    elif job_exists:
-        mock_jobs_instance.get_job.return_value = job_fixture
-    else:
-        mock_jobs_instance.get_job.return_value = None
-
-    # Mock error response creation for error cases
-    if exception or not job_exists:
-        mock_error = mocker.patch("supervaizer.routes.create_error_response")
-        if exception:
-            error_content = {"detail": str(exception)}
-            if expected_error_type:
-                error_content["error_type"] = expected_error_type.value
-            mock_error.return_value = JSONResponse(
-                status_code=expected_status, content=error_content
-            )
-        else:
-            error_content = {
-                "detail": f"Job with ID {job_fixture.id} not found for agent {agent_fixture.name}"
-            }
-            if expected_error_type:
-                error_content["error_type"] = expected_error_type.value
-
-            mock_error.return_value = JSONResponse(
-                status_code=expected_status, content=error_content
-            )
-
-    # Set up client and add API key headers
-    client = TestClient(server_fixture.app)
-    headers = {"X-API-Key": server_fixture.api_key}
-
-    # Create test URL - try different formats
-    url = f"/api/supervaizer{agent_fixture.path}/jobs/{job_fixture.id}"
-
-    # Make the API call
-    response = client.get(url, headers=headers)
-    i_tested_something = True
-
-    assert response.status_code == expected_status
-
-    if expected_error_type:
-        response_data = response.json()
-        assert "detail" in response_data
-        assert response_data["error_type"] == expected_error_type.value
-
-    assert i_tested_something, "No test was performed"
-
-
 def test_error_response() -> None:
     """Test error response creation"""
     error = create_error_response(
@@ -1074,11 +689,12 @@ def test_server_registration_info(server_fixture: Server) -> None:
     assert "agents" in registration_info
     assert "url" in registration_info
     assert "server_id" in registration_info
-    assert registration_info["controller_contract_version"] == "1.0"
+    assert registration_info["controller_contract_version"] == "1.1"
     assert registration_info["api_base_path"] == "/api"
-    assert registration_info["endpoints"]["POST_AGENT_JOB_START"].startswith(
+    assert registration_info["endpoints"]["GET_JOB_STATUS"].startswith(
         "/api/supervaizer/"
     )
+    assert "POST_AGENT_JOB_START" not in registration_info["endpoints"]
 
     # Check values match the fixture
     assert registration_info.pop("public_key").startswith("-----BEGIN PUBLIC KEY")
@@ -1100,7 +716,7 @@ def test_server_registration_info(server_fixture: Server) -> None:
         "uri": "server:E2-AC-ED-22-BF-B2",
         "api_version": "v1",
         "controller_version": VERSION,
-        "controller_contract_version": "1.0",
+        "controller_contract_version": "1.1",
         "api_base_path": "/api",
         "endpoints": registration_info["endpoints"],
         "environment": "test",
@@ -1125,7 +741,7 @@ class TestServerLocalMode:
             assert len(server.agents) == 2
             assert server.agents[0].name == "Hello World AI Agent"
             assert server.agents[1].name == agent_fixture.name
-            assert server.agents[0].supervaizer_v2_registration is not None
+            assert server.agents[0].registration is not None
         finally:
             del os.environ["SUPERVAIZER_LOCAL_MODE"]
 
@@ -1144,15 +760,12 @@ class TestServerLocalMode:
             client = TestClient(server.app)
             key = _enable_workspace_authorization_eddsa(server)
 
-            card_response = client.get(
-                f"/.well-known/agents/v{server.agents[0].version}/{agent_slug}_agent.json"
-            )
+            card_response = client.get(f"/.well-known/agents/{agent_slug}_agent.json")
             assert card_response.status_code == 200
             assert (
-                card_response.json()["supervaizer"]["v2"]["a2a"]["controller_url"]
-                == "/a2a"
+                card_response.json()["supervaizer"]["a2a"]["controller_url"] == "/a2a"
             )
-            capabilities = card_response.json()["supervaizer"]["v2"]["capabilities"]
+            capabilities = card_response.json()["supervaizer"]["capabilities"]
             assert "case.step.awaiting" in capabilities["surfaces"]
             assert "mission.agent.resource.hello_messages" in capabilities["surfaces"]
             action_ids = [action["id"] for action in capabilities["actions"]]

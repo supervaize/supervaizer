@@ -14,9 +14,9 @@ import pytest
 from pydantic import ValidationError
 
 from supervaizer.contracts import (
-    V2AgentMethod,
-    V2AgentMethods,
-    V2WorkspaceBindingDefinition,
+    ActionMethod,
+    ActionMethods,
+    WorkspaceBindingDefinition,
     _agent_methods,
     _workspace_binding,
 )
@@ -36,7 +36,7 @@ def test_workspace_binding_converter_validates_dict_to_contract_model() -> None:
         "modes": ["bind_existing"],
     })
 
-    assert isinstance(binding, V2WorkspaceBindingDefinition)
+    assert isinstance(binding, WorkspaceBindingDefinition)
     assert binding.required is True
     assert binding.existing is not None
 
@@ -44,19 +44,19 @@ def test_workspace_binding_converter_validates_dict_to_contract_model() -> None:
 def test_agent_methods_converter_validates_dict_to_contract_model() -> None:
     methods = _agent_methods({"refresh": {"method": "agent.refresh"}})
 
-    assert isinstance(methods, V2AgentMethods)
+    assert isinstance(methods, ActionMethods)
     assert methods.refresh is not None
     assert methods.refresh.method == "agent.refresh"
 
 
 def test_workspace_binding_converter_keeps_existing_contract_model_identity() -> None:
-    binding = V2WorkspaceBindingDefinition(modes=["bind_existing"])
+    binding = WorkspaceBindingDefinition(modes=["bind_existing"])
 
     assert _workspace_binding(binding) is binding
 
 
 def test_agent_methods_converter_keeps_existing_contract_model_identity() -> None:
-    methods = V2AgentMethods(refresh=V2AgentMethod(method="agent.refresh"))
+    methods = ActionMethods(refresh=ActionMethod(method="agent.refresh"))
 
     assert _agent_methods(methods) is methods
 
@@ -67,7 +67,7 @@ def test_workspace_binding_converter_preserves_model_validation_error() -> None:
     with pytest.raises(ValidationError) as converted_error:
         _workspace_binding(value)
     with pytest.raises(ValidationError) as model_error:
-        V2WorkspaceBindingDefinition.model_validate(value)
+        WorkspaceBindingDefinition.model_validate(value)
 
     assert converted_error.value.json() == model_error.value.json()
 
@@ -78,6 +78,6 @@ def test_agent_methods_converter_preserves_model_validation_error() -> None:
     with pytest.raises(ValidationError) as converted_error:
         _agent_methods(value)
     with pytest.raises(ValidationError) as model_error:
-        V2AgentMethods.model_validate(value)
+        ActionMethods.model_validate(value)
 
     assert converted_error.value.json() == model_error.value.json()

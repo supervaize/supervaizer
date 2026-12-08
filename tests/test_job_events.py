@@ -25,31 +25,32 @@ from pytest_mock import MockerFixture
 
 from supervaizer import (
     Account,
+    CaseSnapshot,
     EventType,
-    V2CaseSnapshot,
-    V2JobRefreshRequestedEvent,
-    V2JobUpdatedEvent,
-    V2StepSnapshot,
+    JobRefreshRequestedEvent,
+    JobUpdatedEvent,
+    StepSnapshot,
 )
 
 JOB_ID = "job-123"
 
 
 def test_event_type_values() -> None:
-    assert EventType.V2_JOB_UPDATED.value == "supervaizer.v2.job.updated"
+    assert EventType.JOB_UPDATED.value == "supervaizer.job.updated"
+    assert EventType.JOB_REFRESH_REQUESTED.value == "supervaizer.job.refresh_requested"
+    assert EventType.JOB_UPDATED.value != "supervaizer.v2.job.updated"
     assert (
-        EventType.V2_JOB_REFRESH_REQUESTED.value
-        == "supervaizer.v2.job.refresh_requested"
+        EventType.JOB_REFRESH_REQUESTED.value != "supervaizer.v2.job.refresh_requested"
     )
 
 
 def test_job_updated_payload(account_fixture: Account) -> None:
-    case = V2CaseSnapshot(
+    case = CaseSnapshot(
         id="case-1",
         status="in_progress",
-        steps=[V2StepSnapshot(id="step-1", activity="operation", status="in_progress")],
+        steps=[StepSnapshot(id="step-1", activity="operation", status="in_progress")],
     )
-    event = V2JobUpdatedEvent(
+    event = JobUpdatedEvent(
         job_id=JOB_ID,
         account=account_fixture,
         job={"status": "in_progress", "information": {"started_at": "2026-11-16"}},
@@ -61,7 +62,7 @@ def test_job_updated_payload(account_fixture: Account) -> None:
     assert event.payload == {
         "source": {"job": JOB_ID},
         "workspace": account_fixture.workspace_id,
-        "event_type": "supervaizer.v2.job.updated",
+        "event_type": "supervaizer.job.updated",
         "object_type": "job",
         "details": {
             "job": {
@@ -90,17 +91,17 @@ def test_job_updated_payload(account_fixture: Account) -> None:
 
 def test_job_updated_omits_absent_keys(account_fixture: Account) -> None:
     """A case without steps must not send `steps: []`: Studio reads that as zero steps."""
-    event = V2JobUpdatedEvent(
+    event = JobUpdatedEvent(
         job_id=JOB_ID,
         account=account_fixture,
-        cases=[V2CaseSnapshot(id="case-1", status="completed")],
+        cases=[CaseSnapshot(id="case-1", status="completed")],
     )
 
     assert event.details == {"cases": [{"id": "case-1", "status": "completed"}]}
 
 
 def test_job_refresh_requested_payload(account_fixture: Account) -> None:
-    event = V2JobRefreshRequestedEvent(
+    event = JobRefreshRequestedEvent(
         job_id=JOB_ID,
         account=account_fixture,
         input={"cursor": "abc"},
@@ -108,22 +109,22 @@ def test_job_refresh_requested_payload(account_fixture: Account) -> None:
     )
 
     assert event.payload["source"] == {"job": JOB_ID}
-    assert event.payload["event_type"] == "supervaizer.v2.job.refresh_requested"
+    assert event.payload["event_type"] == "supervaizer.job.refresh_requested"
     assert event.payload["details"] == {
         "input": {"cursor": "abc"},
         "reason": "external change",
     }
     assert (
-        V2JobRefreshRequestedEvent(job_id=JOB_ID, account=account_fixture).details == {}
+        JobRefreshRequestedEvent(job_id=JOB_ID, account=account_fixture).details == {}
     )
 
 
 @pytest.mark.parametrize("job_id", ["", "  "])
 def test_blank_job_id_is_refused(account_fixture: Account, job_id: str) -> None:
     with pytest.raises(ValueError, match="Studio job id"):
-        V2JobUpdatedEvent(job_id=job_id, account=account_fixture)
+        JobUpdatedEvent(job_id=job_id, account=account_fixture)
     with pytest.raises(ValueError, match="Studio job id"):
-        V2JobRefreshRequestedEvent(job_id=job_id, account=account_fixture)
+        JobRefreshRequestedEvent(job_id=job_id, account=account_fixture)
 
 
 @pytest.mark.asyncio
@@ -141,8 +142,8 @@ async def test_account_helpers_use_send_event(
 
     sent = [call.kwargs["json"] for call in mock_post.call_args_list]
     assert [body["event_type"] for body in sent] == [
-        "supervaizer.v2.job.updated",
-        "supervaizer.v2.job.refresh_requested",
+        "supervaizer.job.updated",
+        "supervaizer.job.refresh_requested",
     ]
     assert all(body["source"] == {"job": JOB_ID} for body in sent)
     assert sent[0]["details"] == {"job": {"status": "awaiting"}}
@@ -177,7 +178,7 @@ async def test_async_job_update_sends_all_changes_to_studio(
     await account_fixture.push_job_update(
         JOB_ID,
         job={"status": "in_progress"},
-        cases=[V2CaseSnapshot(id="case-1", status="completed")],
+        cases=[CaseSnapshot(id="case-1", status="completed")],
         removed_cases=[{"id": "case-0", "reason": "duplicate"}],
         reason="phase complete",
     )
@@ -186,7 +187,7 @@ async def test_async_job_update_sends_all_changes_to_studio(
     payload = post.await_args.kwargs["json"]
     assert payload["source"] == {"job": JOB_ID}
     assert payload["workspace"] == account_fixture.workspace_id
-    assert payload["event_type"] == "supervaizer.v2.job.updated"
+    assert payload["event_type"] == "supervaizer.job.updated"
     assert payload["details"] == {
         "job": {"status": "in_progress"},
         "cases": [{"id": "case-1", "status": "completed"}],
@@ -213,7 +214,7 @@ def test_sync_job_update_sends_all_changes_to_studio(
     payload = post.call_args.kwargs["json"]
     assert payload["source"] == {"job": JOB_ID}
     assert payload["workspace"] == account_fixture.workspace_id
-    assert payload["event_type"] == "supervaizer.v2.job.updated"
+    assert payload["event_type"] == "supervaizer.job.updated"
     assert payload["details"] == {
         "job": {"status": "in_progress"},
         "cases": [{"id": "case-1", "status": "completed"}],
@@ -240,7 +241,7 @@ async def test_async_job_refresh_sends_input_and_reason_to_studio(
     payload = post.await_args.kwargs["json"]
     assert payload["source"] == {"job": JOB_ID}
     assert payload["workspace"] == account_fixture.workspace_id
-    assert payload["event_type"] == "supervaizer.v2.job.refresh_requested"
+    assert payload["event_type"] == "supervaizer.job.refresh_requested"
     assert payload["details"] == {
         "input": {"cursor": "page-2"},
         "reason": "external change",
@@ -261,7 +262,7 @@ def test_sync_job_refresh_sends_input_and_reason_to_studio(
     payload = post.call_args.kwargs["json"]
     assert payload["source"] == {"job": JOB_ID}
     assert payload["workspace"] == account_fixture.workspace_id
-    assert payload["event_type"] == "supervaizer.v2.job.refresh_requested"
+    assert payload["event_type"] == "supervaizer.job.refresh_requested"
     assert payload["details"] == {
         "input": {"cursor": "page-2"},
         "reason": "external change",
@@ -271,11 +272,11 @@ def test_sync_job_refresh_sends_input_and_reason_to_studio(
 def test_job_update_serializes_case_timestamps_for_studio(
     account_fixture: Account,
 ) -> None:
-    event = V2JobUpdatedEvent(
+    event = JobUpdatedEvent(
         job_id=JOB_ID,
         account=account_fixture,
         cases=[
-            V2CaseSnapshot(
+            CaseSnapshot(
                 id="case-1",
                 status="in_progress",
                 started_at=datetime(2026, 11, 25, 10, 30, tzinfo=UTC),

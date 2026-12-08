@@ -20,8 +20,8 @@ Pick a mode at the start. It controls how much of the interview you run, not whe
 
 | Mode | When | Interview | Build |
 | --- | --- | --- | --- |
-| **greenfield** | New integration, no v2 control script yet | Full rounds (below), one round at a time | After the developer confirms the summary |
-| **upgrade** | The project already has `supervaizer_control.py`, v1 `AgentMethod`, or partial v2 | Skip empty rounds: run `analyze-agent`, propose mission / job / case / step mapping and open topics in **one** message with recommendations and evidence from the code | After one confirm on that blob (corrections OK; do not restart round 1 from scratch) |
+| **greenfield** | New integration, no control script yet | Full rounds (below), one round at a time | After the developer confirms the summary |
+| **upgrade** | The project already has `supervaizer_control.py` or a partial registration | Skip empty rounds: run `analyze-agent`, propose mission / job / case / step mapping and open topics in **one** message with recommendations and evidence from the code. If the code still uses the pre-2.0 `V2*` / `AgentMethod` API, run `supervaizer migrate` first (see `skills/supervaizer-migrate/`) | After one confirm on that blob (corrections OK; do not restart round 1 from scratch) |
 | **recs-accepted** | The developer says “go with your recommendations”, “use your judgment”, or equivalent | Same as **upgrade**: one consolidated design message with numbered recommendations, then **one** confirm | Build after that single confirm |
 
 In **upgrade** and **recs-accepted**, you still ask when the code contradicts a recommendation or when an outside effect, cost, or human step is unclear. You do not re-run round 1–4 serially when the developer has already delegated the mapping to you.
@@ -36,12 +36,12 @@ Guides are at `https://docs.runwaize.com/docs/supervaizer-controller/<page>`. He
 
 | Topic | Guide page | Pattern to copy in Hello World |
 | --- | --- | --- |
-| Missions, jobs, cases, steps | `core-concepts` | `agent_v2.py` |
-| Registration, start form, field definitions, job state | `controller-setup` | `agent_v2.py`, `supervaizer_control.py` |
+| Missions, jobs, cases, steps | `core-concepts` | `agent_contract.py` |
+| Registration, start form, field definitions, job state | `controller-setup` | `agent_contract.py`, `supervaizer_control.py` |
 | Parameters and secrets | `parameters` | `supervaizer_control.py` |
-| Shared resources | `resources` | `agent_data_resource.py`, `agent_v2.py` |
-| Cost reporting | `cost-reporting` | `agent_v2.py` |
-| Human in the loop | `human-in-the-loop` | `agent_v2.py`, `tests/test_hitl.py` |
+| Shared resources | `resources` | `agent_data_resource.py`, `agent_contract.py` |
+| Cost reporting | `cost-reporting` | `agent_contract.py` |
+| Human in the loop | `human-in-the-loop` | `agent_contract.py`, `tests/test_hitl.py` |
 | Guardrail controls (rule checkpoints) | `rule-checkpoints` | `agent_rules.py`, `tests/test_rule_checkpoints.py` |
 | Configure screen | `job-configurator` | `agent_configurator.py`, `tests/test_configurator.py` |
 | Analytics dashboards | `job-analytics` | `agent_dashboard.py` |
@@ -56,9 +56,10 @@ The Studio account guide is at `https://docs.runwaize.com/docs/supervaize-fleet/
 Other references:
 
 - Controller starting point: `supervaizer scaffold`.
-- Full contract: [Supervaizer v2 guide](https://github.com/supervaize/supervaizer/blob/main/docs/2026_05_SUPERVAIZER_v2.md) and the [model reference](https://github.com/supervaize/supervaizer/tree/main/docs/model_reference).
+- Full contract: [Supervaizer guide](https://github.com/supervaize/supervaizer/blob/main/docs/2026_05_SUPERVAIZER.md) and the [model reference](https://github.com/supervaize/supervaizer/tree/main/docs/model_reference).
 - Workspace authorization: [Workspace agent grants](https://github.com/supervaize/supervaizer/blob/main/docs/2026_05_WORKSPACE_AGENT_GRANTS.md).
-- Scheduled start, guided setup, billing, labels: the v2 guide sections of those names.
+- Scheduled start, guided setup, billing, labels: the Supervaizer guide sections of those names.
+- Pre-2.0 API rename: [supervaizer-migrate](../supervaizer-migrate/SKILL.md).
 - What each release added: [SDK changelog](https://github.com/supervaize/supervaizer/blob/main/docs/CHANGELOG.md). Check it against the installed version.
 
 This skill lives in the SDK repository, in `skills/supervaizer-integration/`. Inside a checkout of the SDK, the docs are in `../../docs/` and the examples in `../../src/supervaizer/examples/`. If the project has a local checkout of the SDK or of Hello World, read that copy.
