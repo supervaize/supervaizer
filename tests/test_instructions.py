@@ -12,9 +12,12 @@
 
 """Test for instructions module to improve coverage."""
 
+import re
+from io import StringIO
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
+from rich.console import Console
 from rich.layout import Layout
 from rich.panel import Panel
 from rich.syntax import Syntax
@@ -67,10 +70,22 @@ class TestMakeDocumentationMessage:
         panel = make_documentation_message(server_url)
         assert isinstance(panel, Panel)
 
-        # Verify the function was called with the correct URL
-        # (Rich content is complex to validate, so we focus on function behavior)
         assert panel.title == "[b red]Check Supervaize documentation"
         assert panel.border_style == "bright_blue"
+
+        output = StringIO()
+        Console(file=output, color_system=None, width=120).print(panel)
+        rendered = output.getvalue()
+
+        for label, url in (
+            ("Integration documentation", "https://supervaize.com/docs/integration"),
+            ("Swagger", f"{server_url}/docs"),
+            ("Redoc", f"{server_url}/redoc"),
+            ("API", f"{server_url}/api"),
+        ):
+            assert re.search(
+                rf"(?<!\S){re.escape(label)}[ \t]+{re.escape(url)}(?!\S)", rendered
+            )
 
 
 class TestHeader:
