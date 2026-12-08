@@ -94,9 +94,25 @@ def test_refresh_custom_filename_still_creates_the_fixed_template_name(
     assert str(custom) in result.stdout.replace("\n", "")
 
 
-@pytest.mark.parametrize("public_url", [None, "https://cli.example.test"])
+@pytest.mark.parametrize(
+    ("shell_public_url", "public_url", "expected_public_url"),
+    [
+        (None, None, "https://script.example.test"),
+        (None, "https://cli.example.test", "https://cli.example.test"),
+        ("https://shell.example.test", None, "https://shell.example.test"),
+        (
+            "https://shell.example.test",
+            "https://cli.example.test",
+            "https://cli.example.test",
+        ),
+    ],
+)
 def test_start_selects_the_first_server_and_keeps_override_rules(
-    tmp_path: Path, mocker: MockerFixture, public_url: str | None
+    tmp_path: Path,
+    mocker: MockerFixture,
+    shell_public_url: str | None,
+    public_url: str | None,
+    expected_public_url: str,
 ) -> None:
     control = tmp_path / "control.py"
     control.write_text(
@@ -111,15 +127,23 @@ def test_start_selects_the_first_server_and_keeps_override_rules(
         args.extend(["--public-url", public_url])
     args.append(str(control))
 
-    with patch.dict(os.environ, {}, clear=True):
+    environment = (
+        {"SUPERVAIZER_PUBLIC_URL": shell_public_url}
+        if shell_public_url is not None
+        else {}
+    )
+    with patch.dict(os.environ, environment, clear=True):
         result = CliRunner().invoke(cli.app, args)
+        assert os.environ.get("SUPERVAIZER_PUBLIC_URL") == (
+            expected_public_url if public_url is not None else shell_public_url
+        )
 
     assert result.exit_code == 0, result.stdout
     launch.assert_called_once()
     selected = cast(Server, launch.call_args.args[0])
     assert selected.host == "127.0.0.2"
     assert selected.port == 9010
-    assert selected.public_url == (public_url or "https://script.example.test")
+    assert selected.public_url == expected_public_url
     assert launch.call_args.kwargs == {"log_level": "INFO"}
 
 

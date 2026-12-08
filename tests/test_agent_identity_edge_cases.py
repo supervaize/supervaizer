@@ -59,6 +59,18 @@ def test_update_replaces_empty_agent_id_with_studio_agent_id() -> None:
     account.get_agent_by.assert_called_once_with(agent_slug=agent.slug)
 
 
+def test_update_uses_existing_studio_agent_id_and_keeps_it_stable() -> None:
+    agent = _agent(server_agent_id="studio-agent-1")
+    account = Mock()
+    account.get_agent_by.return_value = _success({"id": "studio-agent-1"})
+
+    updated = agent.update_agent_from_server(_server(account))
+
+    assert updated is agent
+    assert agent.server_agent_id == "studio-agent-1"
+    account.get_agent_by.assert_called_once_with(agent_id="studio-agent-1")
+
+
 def test_update_rejects_empty_agent_id_when_studio_omits_agent_id() -> None:
     agent = _agent(server_agent_id="")
     account = Mock()
