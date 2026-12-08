@@ -222,15 +222,31 @@ class TestLocalTesting:
         )
         assert re.search(r"Api Docs\s+│\s+404\s+│\s+N/A\s+│\s+Not found", rendered)
 
-    def test_display_service_info(self, mocker: MockerFixture):
-        """Test service info display."""
-        mock_console = mocker.patch("supervaizer.deploy.commands.local.console")
+    @pytest.mark.parametrize(
+        ("api_key", "displayed_key"),
+        [("12345678", "12345678"), ("123456789secret", "12345678...")],
+    )
+    def test_display_service_info(
+        self, mocker: MockerFixture, api_key: str, displayed_key: str
+    ) -> None:
+        """Show the service details without exposing a long API key."""
+        output = StringIO()
+        mocker.patch(
+            "supervaizer.deploy.commands.local.console",
+            Console(file=output, color_system=None, width=120),
+        )
 
-        secrets = {"SUPERVAIZER_API_KEY": "test-api-key-123456789"}
-        _display_service_info("test-service", "http://localhost:8000", 8000, secrets)
+        _display_service_info(
+            "test-service",
+            "http://localhost:8000",
+            8000,
+            {"SUPERVAIZER_API_KEY": api_key},
+        )
 
-        # Verify console.print was called (table creation)
-        assert mock_console.print.called
+        rendered = output.getvalue()
+        assert re.search(rf"API Key\s+│\s+{re.escape(displayed_key)}\s+│", rendered)
+        if len(api_key) > 8:
+            assert api_key not in rendered
 
     def test_show_service_logs(self, mocker: MockerFixture) -> None:
         """Test service logs display."""

@@ -40,16 +40,13 @@ def test_event(event_fixture: Event) -> None:
     assert event_fixture.type == EventType.AGENT_WAKEUP
     assert event_fixture.source == {"test": "value"}
     assert event_fixture.details == {"test": "value"}
-    assert (
-        list(event_fixture.payload.keys()).sort()
-        == [
-            "name",
-            "source",
-            "workspace_id",
-            "event_type",
-            "details",
-        ].sort()
-    )
+    assert set(event_fixture.payload) == {
+        "source",
+        "workspace",
+        "event_type",
+        "object_type",
+        "details",
+    }
 
 
 def test_agent_register_event(agent_fixture: Agent, account_fixture: Account) -> None:
@@ -128,6 +125,7 @@ def test_case_update_event(
         "case": case_fixture.id,
     }
     assert case_update_event.details == case_node_update_fixture.registration_info
+    assert case_update_event.payload["workspace"] == account_fixture.workspace_id
 
 
 def test_job_start_confirmation_event(

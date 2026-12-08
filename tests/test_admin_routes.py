@@ -383,6 +383,16 @@ class TestConsoleCommands:
         assert "test" in result["message"]
 
     @pytest.mark.asyncio
+    async def test_debug_command_uses_dev_when_environment_is_unset(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("SUPERVAIZER_ENVIRONMENT", raising=False)
+
+        result = await process_console_command("debug")
+
+        assert result["message"].startswith("Environment: dev | API Version: ")
+
+    @pytest.mark.asyncio
     async def test_process_console_command_clear(self) -> None:
         """Test processing clear command."""
         result = await process_console_command("clear")
