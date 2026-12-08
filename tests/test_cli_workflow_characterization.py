@@ -388,3 +388,22 @@ def test_start_ignores_environment_file_comments_with_equals(
         assert "# DISABLED_SETTING" not in os.environ
 
     launch.assert_called_once()
+
+
+def test_start_loads_exported_environment_variable(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    env_file = tmp_path / "settings.conf"
+    env_file.write_text("export CLI_EXPORTED_SETTING=loaded\n")
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = CliRunner().invoke(
+            cli.app, ["start", "--local", "--env-file", str(env_file)]
+        )
+
+        assert result.exit_code == 0, result.stdout
+        assert os.environ["CLI_EXPORTED_SETTING"] == "loaded"
+        assert "export CLI_EXPORTED_SETTING" not in os.environ
+
+    launch.assert_called_once()

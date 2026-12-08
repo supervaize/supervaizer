@@ -455,3 +455,39 @@ def test_prerequisites_check_doctl_version_and_account(
             check=True,
         ),
     ]
+
+
+def test_registry_auth_requests_short_lived_write_credentials(
+    mocker: MockerFixture,
+) -> None:
+    run = mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        return_value=_completed(
+            json.dumps({
+                "auths": {
+                    "registry.digitalocean.com": {
+                        "auth": "dXNlcjpwYXNzOndpdGgtY29sb24="
+                    }
+                }
+            })
+        ),
+    )
+
+    assert DOAppPlatformDriver("nyc3", "project").registry_auth() == {
+        "username": "user",
+        "password": "pass:with-colon",
+    }
+    run.assert_called_once_with(
+        [
+            "doctl",
+            "registry",
+            "docker-config",
+            "--read-write",
+            "--expiry-seconds",
+            "3600",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
