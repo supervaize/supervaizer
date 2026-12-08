@@ -1,6 +1,6 @@
 # Model Reference extra
 
-**Version:** 2.0.0
+**Version:** 2.0.1
 
 ### `contracts.BillableConsumption`
 
