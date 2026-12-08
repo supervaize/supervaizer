@@ -130,6 +130,35 @@ class TestDOAppPlatformCharacterization:
             {"exception_type": "RuntimeError"},
         )
 
+    def test_app_spec_preserves_normal_service_sizing_and_image_metadata(
+        self,
+        driver: DOAppPlatformDriver,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+
+        spec_path = driver._create_app_spec(
+            "agent-prod",
+            "registry.digitalocean.com/acme/agent:next",
+            9000,
+            {},
+            {},
+        )
+
+        app_spec = yaml.safe_load(spec_path.read_text())
+        service = app_spec["services"][0]
+        assert app_spec["name"] == "agent-prod"
+        assert app_spec["region"] == "nyc3"
+        assert service["image"] == {
+            "registry_type": "DOCR",
+            "repository": "agent",
+            "tag": "next",
+        }
+        assert service["http_port"] == 9000
+        assert service["instance_count"] == 1
+        assert service["instance_size_slug"] == "basic-xxs"
+
     def test_set_public_url_replaces_existing_value_and_preserves_other_envs(
         self,
         driver: DOAppPlatformDriver,
@@ -203,14 +232,19 @@ class TestDOAppPlatformCharacterization:
             ]
 
     @pytest.mark.parametrize(
-        ("app_data", "health", "expected_health"),
+        ("app_data", "health", "expected_url", "expected_status", "expected_health"),
         [
             (
-                {"spec": {"ingress": {"default_route": "https://agent.do"}}},
+                {
+                    "spec": {"ingress": {"default_route": "https://agent.do"}},
+                    "last_deployment_active_at": "2026-12-08T12:00:00Z",
+                },
                 True,
+                "https://agent.do",
+                "2026-12-08T12:00:00Z",
                 "healthy",
             ),
-            ({}, False, "unknown"),
+            ({}, False, None, "unknown", "unknown"),
         ],
     )
     def test_status_maps_doctl_json_and_health(
@@ -219,6 +253,8 @@ class TestDOAppPlatformCharacterization:
         mocker: MockerFixture,
         app_data: dict[str, object],
         health: bool,
+        expected_url: str | None,
+        expected_status: str,
         expected_health: str,
     ) -> None:
         mocker.patch.object(
@@ -235,12 +271,14 @@ class TestDOAppPlatformCharacterization:
         assert (
             result.success,
             result.service_id,
+            result.service_url,
             result.status,
             result.health_status,
         ) == (
             True,
             "agent-prod",
-            app_data.get("last_deployment_active_at", "unknown"),
+            expected_url,
+            expected_status,
             expected_health,
         )
         if result.service_url:
