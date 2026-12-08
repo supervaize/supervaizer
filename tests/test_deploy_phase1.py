@@ -552,6 +552,7 @@ class TestDockerManagerAdvanced:
 
         # The actual implementation returns the full digest string, not just the hash part
         assert digest == "test@sha256:abc123def456"
+        mock_client.images.get.assert_called_once_with("test:latest")
 
     def test_get_image_digest_no_digest(self, mocker: MockerFixture) -> None:
         """Test image digest retrieval when no digest exists."""
@@ -766,15 +767,44 @@ class TestStateManagerAdvanced:
             key2 = manager.get_service_key("test-service", "")
             assert key2 == "test-service-"
 
-    def test_state_file_corruption(self) -> None:
+    @pytest.mark.parametrize(
+        ("contents", "expected_cause"),
+        [
+            ("{ invalid json }", "Expecting property name"),
+            (
+                json.dumps({
+                    "version": 2,
+                    "created_at": "not-an-iso-timestamp",
+                    "updated_at": "2026-01-01T00:00:00+00:00",
+                }),
+                "Invalid isoformat string",
+            ),
+            (
+                json.dumps({
+                    "version": 2,
+                    "created_at": None,
+                    "updated_at": "2026-01-01T00:00:00+00:00",
+                }),
+                "argument must be str",
+            ),
+        ],
+    )
+    def test_state_file_corruption(
+        self, mocker: MockerFixture, contents: str, expected_cause: str
+    ) -> None:
         """Test handling of corrupted state file."""
         with tempfile.TemporaryDirectory() as temp_dir:
             deployment_dir = Path(temp_dir) / ".deployment"
             manager = StateManager(deployment_dir)
+            log_error = mocker.patch("supervaizer.deploy.state.log.error")
 
-            # Create corrupted JSON file
-            manager.state_file.write_text("{ invalid json }")
+            manager.state_file.write_text(contents)
 
-            # Should return None for corrupted file
             state = manager.load_state()
+
             assert state is None
+            log_error.assert_called_once()
+            diagnostic = log_error.call_args.args[0]
+            assert isinstance(diagnostic, str)
+            assert "Failed to load or validate deployment state" in diagnostic
+            assert expected_cause in diagnostic
