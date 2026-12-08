@@ -178,6 +178,32 @@ def test_local_start_parses_mocked_configuration_without_overriding_existing_val
 
 
 @pytest.mark.parametrize(
+    ("option", "expected_environment"),
+    [(["--environment", "production"], "production"), ([], "staging")],
+)
+def test_local_start_environment_flag_overrides_shell_only_when_explicit(
+    mocker: MockerFixture, option: list[str], expected_environment: str
+) -> None:
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(
+        os.environ,
+        {
+            "SUPERVAIZER_API_KEY": "dummy-key",
+            "SUPERVAIZER_ENVIRONMENT": "staging",
+        },
+        clear=True,
+    ):
+        result = CliRunner().invoke(cli.app, ["start", "--local", *option])
+
+        assert result.exit_code == 0, result.stdout
+        assert os.environ["SUPERVAIZER_ENVIRONMENT"] == expected_environment
+
+    launch.assert_called_once()
+    assert launch.call_args.args[0].environment == expected_environment
+
+
+@pytest.mark.parametrize(
     ("source", "expected"),
     [
         (None, False),

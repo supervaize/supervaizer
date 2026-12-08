@@ -109,17 +109,28 @@ def test_resolve_workspace_authorization_settings_reads_environment(
     assert settings.leeway_seconds == 9
 
 
+@pytest.mark.parametrize(
+    ("environment", "expected_environment"),
+    [("module-test", "module-test"), (None, "development")],
+)
 def test_get_server_info_from_live_uses_server_start_time(
     server_fixture: Server,
     monkeypatch: pytest.MonkeyPatch,
+    environment: str | None,
+    expected_environment: str,
 ) -> None:
-    monkeypatch.setenv("SUPERVAIZER_ENVIRONMENT", "module-test")
+    if environment is None:
+        monkeypatch.delenv("SUPERVAIZER_ENVIRONMENT", raising=False)
+    else:
+        monkeypatch.setenv("SUPERVAIZER_ENVIRONMENT", environment)
     object.__setattr__(server_fixture, "_start_time", 123.0)
 
     info = server_info.get_server_info_from_live(server_fixture)
 
     assert info.start_time == 123.0
-    assert info.environment == "module-test"
+    assert info.port == server_fixture.port
+    assert info.port > 0
+    assert info.environment == expected_environment
     assert info.agents == [
         {
             "name": server_fixture.agents[0].name,

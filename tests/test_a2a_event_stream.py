@@ -6,6 +6,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime
 
 import pytest
 
@@ -22,14 +23,24 @@ async def test_event_stream_continues_after_heartbeat_and_unsubscribes(
     try:
         connected = await asyncio.wait_for(anext(stream), timeout=1)
         heartbeat = await asyncio.wait_for(anext(stream), timeout=1)
-        events.publish_event(server_fixture, "supervaizer.effect", {"id": "effect-1"})
+        events.publish_event(
+            server_fixture,
+            "supervaizer.effect",
+            {
+                "id": "effect-1",
+                "observed_at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+            },
+        )
         effect = await asyncio.wait_for(anext(stream), timeout=1)
 
         assert connected["event"] == "supervaizer.connected"
         assert heartbeat["event"] == "supervaizer.heartbeat"
         assert json.loads(heartbeat["data"]) == {"status": "ok"}
         assert effect["event"] == "supervaizer.effect"
-        assert json.loads(effect["data"]) == {"id": "effect-1"}
+        assert json.loads(effect["data"]) == {
+            "id": "effect-1",
+            "observed_at": "2026-01-02 03:04:05+00:00",
+        }
     finally:
         await stream.aclose()
 
