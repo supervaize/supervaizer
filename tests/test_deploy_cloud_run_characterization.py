@@ -214,6 +214,8 @@ class TestCloudRunDriverCharacterization:
         assert plan.current_image == "image:tag"
         assert plan.current_url == "https://agent.example.com"
         assert plan.current_status == "running"
+        assert plan.project_id == "project-1"
+        assert plan.actions[0].description == "Service image is up to date"
         assert plan.target_port == 8080
         assert plan.target_env_vars == {"PORT": "8080"}
         assert plan.target_secrets == {"SUPERVAIZER_API_KEY": "secret"}

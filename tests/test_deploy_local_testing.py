@@ -16,11 +16,15 @@ Tests for Local Docker Testing
 This module tests the local Docker testing functionality.
 """
 
+import re
 import subprocess
+from io import StringIO
+from unittest.mock import call
 
 import httpx
 import pytest
 from pytest_mock import MockerFixture
+from rich.console import Console
 
 from supervaizer.deploy.commands.local import (
     _check_docker_available,
@@ -164,7 +168,7 @@ class TestLocalTesting:
 
         assert result is False
 
-    def test_run_health_checks_success(self, mocker: MockerFixture):
+    def test_run_health_checks_success(self, mocker: MockerFixture) -> None:
         """Test successful health checks."""
         mock_httpx = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
 
@@ -182,12 +186,26 @@ class TestLocalTesting:
 
         results = _run_health_checks("http://localhost:8000")
 
-        assert results["health_endpoint"]["success"] is True
-        assert results["api_docs"]["success"] is True
+        assert results == {
+            "health_endpoint": {
+                "status": 200,
+                "success": True,
+                "response_time": 0.1,
+            },
+            "api_docs": {"status": 200, "success": True},
+        }
+        assert mock_httpx.call_args_list == [
+            call("http://localhost:8000/.well-known/health", timeout=10),
+            call("http://localhost:8000/docs", timeout=10),
+        ]
 
-    def test_display_health_results(self, mocker: MockerFixture):
+    def test_display_health_results(self, mocker: MockerFixture) -> None:
         """Test health results display."""
-        mock_console = mocker.patch("supervaizer.deploy.commands.local.console")
+        output = StringIO()
+        mocker.patch(
+            "supervaizer.deploy.commands.local.console",
+            Console(file=output, color_system=None, width=120),
+        )
 
         results = {
             "health_endpoint": {"success": True, "status": 200, "response_time": 0.1},
@@ -196,8 +214,11 @@ class TestLocalTesting:
 
         _display_health_results(results)
 
-        # Verify console.print was called (table creation)
-        assert mock_console.print.called
+        rendered = output.getvalue()
+        assert re.search(
+            r"Health Endpoint\s+│\s+200\s+│\s+0\.100s\s+│\s+✓ OK", rendered
+        )
+        assert re.search(r"Api Docs\s+│\s+404\s+│\s+N/A\s+│\s+Not found", rendered)
 
     def test_display_service_info(self, mocker: MockerFixture):
         """Test service info display."""
