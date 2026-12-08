@@ -203,7 +203,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   - Admin: Server page → register, `POST /manage/api/server/register`
   - `POST /api/supervaizer/registration/refresh`
 - Access: Launch uses the agent-to-Studio key (`SUPERVAIZE_API_KEY` on the `Account`). The admin register button is Tailscale-gated (loopback in local mode) and uses no API key.
-- Preconditions: `SUPERVAIZE_WORKSPACE_ID`, `SUPERVAIZE_API_KEY`, and `SUPERVAIZE_API_URL` are passed into `Account` by the control script. `Server` does not read those variables. With A2A on, launch also requires `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true`, `SUPERVAIZER_WORKSPACE_AUTH_ISSUER`, and either `SUPERVAIZER_WORKSPACE_AUTH_PUBLIC_KEY` or `SUPERVAIZER_WORKSPACE_AUTH_JWKS_URL`.
+- Preconditions: The control script passes `SUPERVAIZE_WORKSPACE_ID`, `SUPERVAIZE_API_KEY`, and `SUPERVAIZE_API_URL` into `Account`. With A2A enabled on production Studio, the SDK sets the workspace authorization defaults from the account. For other Studio deployments, set `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true`, the issuer, and the public key or JWKS URL.
 - Main flow:
   1. Build `Account` and pass it as `supervisor_account`.
   2. Start the server.
@@ -211,7 +211,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Expected result: Studio receives `server.register`. `details.server_id` is the stable server identity. `details.url` is `public_url`.
 - Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
 - Source: `src/supervaizer/account.py`, `src/supervaizer/server.py`, `src/supervaizer/studio_handshake.py`
-- Verification: `tests/test_admin_routes.py`, `tests/test_routes.py`
+- Verification: `tests/test_server.py`, `tests/test_admin_routes.py`, `tests/test_routes.py`
 - Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` when more than one process must keep the same identity.
 
 ## Push v2 job progress to Studio
