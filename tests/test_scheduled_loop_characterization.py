@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from typing import Any, cast
 
 import pytest
@@ -488,6 +488,11 @@ async def test_scheduled_loop_rechecks_later_steps_after_awaiting(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("index", "expected_step_id"),
+    [(0, "0"), (None, "Scheduled step")],
+    ids=["indexed", "named"],
+)
+@pytest.mark.parametrize(
     ("via_poll_loop", "error_result"),
     [
         (False, None),
@@ -495,15 +500,18 @@ async def test_scheduled_loop_rechecks_later_steps_after_awaiting(
         (True, ActionResult(status="error")),
         (True, {"status": "error"}),
     ],
+    ids=["direct", "polling-success", "polling-action-error", "polling-dict-error"],
 )
 async def test_execute_scheduled_step_dispatches_action_request(
     isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
+    index: int | None,
+    expected_step_id: str,
     via_poll_loop: bool,
     error_result: ActionResult | dict[str, str] | None,
 ) -> None:
-    """Declared ActionMethod paths receive an ActionRequest, not bare kwargs."""
+    """Each declared-action dispatch path provides the handler request context."""
     del isolated_scheduled_state
 
     seen: list[ActionRequest] = []
@@ -550,26 +558,44 @@ async def test_execute_scheduled_step_dispatches_action_request(
         method=f"{module.__name__}.follow_up",
         params={"note": "later"},
     )
+    update.index = index
 
-    if via_poll_loop:
+    if not via_poll_loop:
+        result = execute_scheduled_step(
+            agent=agent,
+            job=job,
+            case=case,
+            update=update,
+        )
+        assert result == {"status": "ok", "note": "later"}
+    else:
         case.updates = [update]
-        sleep, _calls = _cancel_after_iterations()
+        sleep, _sleep_calls = _cancel_after_iterations()
         monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+
         with pytest.raises(asyncio.CancelledError):
             await _run_scheduled_step_loop(
-                cast(Server, SimpleNamespace(agents=[agent]))
+                _as_server(_ScheduledServer([cast(_ScheduledAgent, agent)]))
             )
+
         assert update.scheduled_status == (
             "failed" if error_result is not None else "completed"
         )
-    else:
-        result = execute_scheduled_step(agent=agent, job=job, case=case, update=update)
-        assert result == {"status": "ok", "note": "later"}
     assert len(seen) == 1
-    assert seen[0].action == "agent.custom.follow_up"
-    assert seen[0].job_id == job.id
-    assert seen[0].case_id == case.id
-    assert seen[0].input == {"note": "later"}
+
+    request = seen[0]
+    assert request.action == "agent.custom.follow_up"
+    assert request.surface == "agent.custom.follow_up"
+    assert request.job_id == job.id
+    assert request.case_id == case.id
+    assert request.step_id == expected_step_id
+    assert request.input == {"note": "later"}
+    assert request.actor.user_id == "tester"
+    assert request.workspace.id == "workspace"
+    assert request.mission_id == "mission"
+    assert request.mission is not None
+    assert request.mission.id == "mission"
+    assert request.mission.name == "Mission"
 
 
 @pytest.mark.parametrize("allowed", [True, False])
