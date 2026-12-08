@@ -43,6 +43,12 @@ Test coverage:
 Name Stmts Miss Cover
 TOTAL 8522 563 93%
 
+---
+
+just must run
+
+⠦ 17024/17024 🎉 11490 🫥 577 ⏰ 7 🤔 0 🙁 4950 🔇 0
+
 ## [1.14.0] - 2026-12-02
 
 What's new, with examples: `docs/release_notes_v1_14_0.md`.

@@ -41,9 +41,22 @@ test-no-cov *args:
 test-failed:
     uv run pytest --lf --no-cov -n "${TEST_WORKERS:-auto}"
 
-# Run mutation tests
+# Run mutation tests with the existing cache
 mutmut target="run" *args:
     uv run mutmut run {{if target == "run" { "" } else { target }}} {{args}}
+
+# Save the existing cache and run mutation tests with a fresh cache
+[positional-arguments]
+mutmut-fresh *args:
+    #!/usr/bin/env bash
+    set -eu
+    if [[ -e mutants || -L mutants ]]; then
+        mkdir -p .cache
+        backup_dir=$(mktemp -d .cache/mutmut-backup.XXXXXXXX)
+        mv mutants "$backup_dir/"
+        printf 'Saved the old mutmut cache to %s/mutants\n' "$backup_dir"
+    fi
+    exec uv run mutmut run "$@"
 
 # Export mutation test stats for CI/CD
 mutmut-stats:
