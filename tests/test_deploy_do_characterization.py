@@ -451,6 +451,21 @@ def test_app_spec_sets_health_check_timing(
     ) == (10, 10, 5)
 
 
+def test_app_spec_routes_requests_to_web_service(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    driver = DOAppPlatformDriver("nyc3", "project")
+
+    spec_path = driver._create_app_spec(
+        "agent-prod", "registry.digitalocean.com/acme/agent:next", 9000, {}, {}
+    )
+
+    service = yaml.safe_load(spec_path.read_text())["services"][0]
+    assert service["name"] == "web"
+    assert service["routes"] == [{"path": "/"}]
+
+
 def test_prerequisites_check_doctl_version_and_account(
     mocker: MockerFixture,
 ) -> None:

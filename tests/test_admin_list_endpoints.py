@@ -393,3 +393,23 @@ class TestAgentsEndpointWithoutServerInfo:
         page = rig.get("/manage/api/agents")
         assert page.status == 500
         assert "Server information not available" in page.response.json()["detail"]
+
+
+def test_recent_activity_excludes_jobs_before_the_last_five(rig: AdminRig) -> None:
+    rig.seed(
+        "Job",
+        [
+            {
+                "id": f"job-{index}",
+                "name": f"Job {index}",
+                "status": "completed",
+                "created_at": f"2024-01-0{index}",
+            }
+            for index in range(1, 7)
+        ],
+    )
+
+    page = rig.get("/manage/api/recent-activity")
+
+    assert page.status == 200
+    assert page.ids("activities") == ["job-6", "job-5", "job-4", "job-3", "job-2"]

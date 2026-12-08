@@ -419,3 +419,18 @@ def test_local_start_normalizes_unspecified_hosts_to_loopback(
         assert result == ("127.0.0.1", "http://127.0.0.1:9012")
         assert os.environ["SUPERVAIZER_HOST"] == "127.0.0.1"
         assert os.environ["SUPERVAIZER_PUBLIC_URL"] == "http://127.0.0.1:9012"
+
+
+def test_local_start_passes_requested_log_level_to_server(
+    mocker: MockerFixture,
+) -> None:
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = CliRunner().invoke(
+            cli.app, ["start", "--local", "--log-level", "WARNING"]
+        )
+
+    assert result.exit_code == 0, result.stdout
+    launch.assert_called_once()
+    assert launch.call_args.kwargs == {"log_level": "WARNING"}
