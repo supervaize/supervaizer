@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-08
+
 ### Changed
 
 - **SDK docs for the docs site** (PR #215). The reference docs use the 2.0 API names. The release bump now updates the version line in `docs/model_reference/*.md`.
