@@ -212,8 +212,6 @@ class TestAdminDataFunctions:
         mock_server_info.port = 8001
         mock_server_info.environment = "test"
         mock_server_info.api_version = "1.0.0"  # Use real string, not mock
-        mock_server_info.storage.database_type = "sqlite"
-        mock_server_info.storage.storage_path = "/tmp/test.db"
 
         # Create real dictionary agents instead of Mock objects
         agent1_dict = {"name": "agent1", "version": "1.0.0"}
@@ -231,6 +229,8 @@ class TestAdminDataFunctions:
         assert config.port == 8001
         assert config.environment == "test"
         assert config.api_version == "1.0.0"
+        assert config.database_type == "TinyDB"
+        assert config.storage_path == str(storage_manager.db_path.absolute())
         assert len(config.agents) == 2
         assert config.agents[0]["name"] == "agent1"
         assert config.agents[1]["version"] == "2.0.0"

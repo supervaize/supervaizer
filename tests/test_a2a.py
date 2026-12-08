@@ -19,6 +19,7 @@ import time
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import jsonschema
@@ -49,6 +50,7 @@ from supervaizer.protocol.a2a import (
     create_agent_card,
     create_agents_list,
     create_health_data,
+    model as a2a_model,
 )
 from supervaizer.protocol.a2a.controller import (
     JSON_RPC_ACTION_NOT_REGISTERED,
@@ -284,14 +286,34 @@ def test_agent_health_status(
     )
 
 
-def test_create_health_data(agent_fixture: Agent) -> None:
+def test_create_health_data(
+    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test the create_health_data function."""
-    health_data = create_health_data([agent_fixture])
+    agent_fixture.server_agent_id = "studio-agent-1"
+    idle_agent = agent_fixture.model_copy(
+        update={"id": "idle-agent", "name": "idle-agent"}
+    )
+    jobs_registry = Mock()
+    jobs_registry.get_agent_jobs.side_effect = {
+        agent_fixture.name: {
+            "completed-1": Mock(status=a2a_model.EntityStatus.COMPLETED),
+            "completed-2": Mock(status=a2a_model.EntityStatus.COMPLETED),
+            "failed": Mock(status=a2a_model.EntityStatus.FAILED),
+            "in-progress-1": Mock(status=a2a_model.EntityStatus.IN_PROGRESS),
+            "in-progress-2": Mock(status=a2a_model.EntityStatus.IN_PROGRESS),
+            "in-progress-3": Mock(status=a2a_model.EntityStatus.IN_PROGRESS),
+        },
+        idle_agent.name: {},
+    }.get
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: jobs_registry)
+
+    health_data = create_health_data([agent_fixture, idle_agent])
 
     # Test that the required fields are present
     assert "schema_version" in health_data
     assert health_data["schema_version"] == "a2a_2023_v1"
-    assert "status" in health_data
+    assert health_data["status"] == "operational"
     assert "timestamp" in health_data
     assert "agents" in health_data
 
@@ -301,18 +323,29 @@ def test_create_health_data(agent_fixture: Agent) -> None:
 
     # Check agent health fields
     assert "agent_id" in agent_health
-    assert "name" in agent_health
-    assert "status" in agent_health
-    assert "version" in agent_health
+    assert agent_health["agent_server_id"] == "studio-agent-1"
+    assert agent_health["name"] == agent_fixture.name
+    assert agent_health["status"] == "busy"
+    assert agent_health["version"] == agent_fixture.version
     assert "statistics" in agent_health
 
     # Check statistics fields
     stats = agent_health["statistics"]
-    assert "total_jobs" in stats
-    assert "completed_jobs" in stats
-    assert "failed_jobs" in stats
-    assert "in_progress_jobs" in stats
-    assert "success_rate" in stats
+    assert stats == {
+        "total_jobs": 6,
+        "completed_jobs": 2,
+        "failed_jobs": 1,
+        "in_progress_jobs": 3,
+        "success_rate": pytest.approx(100 / 3),
+    }
+    assert health_data["agents"][idle_agent.id]["status"] == "available"
+    assert health_data["agents"][idle_agent.id]["statistics"] == {
+        "total_jobs": 0,
+        "completed_jobs": 0,
+        "failed_jobs": 0,
+        "in_progress_jobs": 0,
+        "success_rate": 100,
+    }
 
 
 def test_a2a_route_endpoints(server_fixture: Server) -> None:
