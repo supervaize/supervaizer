@@ -110,3 +110,17 @@ def test_update_reads_supported_studio_agent_response_shapes(wrapper: str) -> No
     assert updated is agent
     assert agent.server_agent_id == "studio-agent-1"
     assert agent.server_agent_status == "ready"
+
+
+def test_agent_accepts_action_methods_as_dictionary() -> None:
+    agent = _agent(
+        action_methods={
+            "refresh": {"method": "tests.test_agent.refresh_agent", "timeout": 45}
+        }
+    )
+
+    assert agent.action_methods is not None
+    assert agent.action_methods.refresh is not None
+    assert agent.action_methods.refresh.method == "tests.test_agent.refresh_agent"
+    assert agent.action_methods.refresh.timeout == 45
+    assert "agent.refresh" in agent.action_ids

@@ -55,6 +55,22 @@ def test_rewrite_records_identifier_rename_location() -> None:
     )
 
 
+def test_rewrite_records_identifier_location_after_leading_blank_line() -> None:
+    source = "\nrequest = V2ActionRequest\n"
+
+    result = rewrite_source(Path("sample.py"), source)
+
+    assert result.hits[0].line == 2
+
+
+def test_rewrite_preserves_original_source() -> None:
+    source = "request = V2ActionRequest\n"
+
+    result = rewrite_source(Path("sample.py"), source)
+
+    assert result.original == source
+
+
 def test_rewrite_updates_event_string_literals() -> None:
     source = 'EVENT = "supervaizer.v2.job.updated"\n'
     result = rewrite_source(Path("sample.py"), source)
@@ -86,6 +102,14 @@ def test_rewrite_records_event_string_literal_location() -> None:
             text='EVENT_TYPE = "supervaizer.v2.job.updated"',
         ),
     )
+
+
+def test_rewrite_records_string_location_after_leading_blank_line() -> None:
+    source = '\nEVENT = "supervaizer.v2.job.updated"\n'
+
+    result = rewrite_source(Path("sample.py"), source)
+
+    assert result.hits[0].line == 2
 
 
 def test_rewrite_reports_removed_agent_method() -> None:

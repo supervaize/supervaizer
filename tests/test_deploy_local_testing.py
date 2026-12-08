@@ -77,7 +77,7 @@ class TestLocalTesting:
 
         assert result is False
 
-    def test_generate_test_secrets_with_api_key(self, mocker: MockerFixture):
+    def test_generate_test_secrets_with_api_key(self, mocker: MockerFixture) -> None:
         """Test secret generation with API key."""
         mock_token = mocker.patch("secrets.token_urlsafe")
         mock_token.return_value = "test-api-key-123"
@@ -85,8 +85,9 @@ class TestLocalTesting:
         secrets = _generate_test_secrets(generate_api_key=True, generate_rsa=False)
 
         assert secrets == {"SUPERVAIZER_API_KEY": "test-api-key-123"}
+        mock_token.assert_called_once_with(32)
 
-    def test_generate_test_secrets_with_rsa(self, mocker: MockerFixture):
+    def test_generate_test_secrets_with_rsa(self, mocker: MockerFixture) -> None:
         """Test secret generation with RSA key."""
         mock_rsa = mocker.patch(
             "cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key"
@@ -100,6 +101,7 @@ class TestLocalTesting:
 
         assert secrets["SUPERVAIZER_API_KEY"] == "test-api-key-local"
         assert secrets["SUPERVAIZER_PRIVATE_KEY"] == "test-rsa-key"
+        mock_rsa.assert_called_once_with(public_exponent=65537, key_size=2048)
 
     def test_generate_test_secrets_default(self):
         """Test default secret generation."""
