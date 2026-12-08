@@ -25,6 +25,11 @@ What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0
 
 - **Scheduled steps use ActionRequest** — A due `scheduled_method` that matches a declared `ActionMethod` runs through `Agent.execute_action_method` with job/case context. Workbench Execute now uses the same allow-list. Start/Stop buttons are removed from the workbench UI (start jobs via `POST /a2a`).
 
+### Fixed
+
+- **Async scheduled actions** (PR #209). The scheduler and Workbench Execute now wait for async action handlers to finish. They mark the step as failed if the handler raises an error.
+- **Migration diagnostics** (PR #209). `supervaizer migrate` reports removed SDK symbols imported under aliases and exits with status 1.
+
 ### Tests
 
 `uv run just test-cov -p no:sugar -q`
