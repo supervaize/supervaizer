@@ -140,6 +140,22 @@ def test_cleanup_obeys_the_confirmation_response(
     assert ("Cleanup cancelled." in output) is not accepted
 
 
+def test_state_cleanup_preview_uses_canonical_state_filenames(
+    cleanup_tree: Path,
+    cleanup_output: StringIO,
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch("supervaizer.deploy.commands.clean.Confirm.ask", return_value=False)
+
+    clean_state_only(verbose=True)
+
+    assert remaining_files(cleanup_tree) == ALL_FILES
+    output = cleanup_output.getvalue()
+    assert "State files to be deleted:" in output
+    for filename in ("state.json", "config.yaml", "config.yml"):
+        assert filename in output
+
+
 def test_verbose_full_cleanup_reports_size_and_nested_contents(
     tmp_path: Path,
     cleanup_output: StringIO,

@@ -229,14 +229,17 @@ def test_create_agent_card_includes_registration_under_supervaizer() -> None:
 def test_create_agents_list(agent_fixture: Agent) -> None:
     """Test the create_agents_list function."""
     base_url = "http://test.example.com"
-    agents_list = create_agents_list([agent_fixture], base_url)
+    author_only_agent = agent_fixture.model_copy(
+        update={"name": "Author agent", "developer": None}
+    )
+    agents_list = create_agents_list([agent_fixture, author_only_agent], base_url)
 
     # Test that the required A2A fields are present
     assert "schema_version" in agents_list
     assert agents_list["schema_version"] == "a2a_2023_v1"
     assert "agents" in agents_list
     assert isinstance(agents_list["agents"], list)
-    assert len(agents_list["agents"]) == 1
+    assert len(agents_list["agents"]) == 2
 
     # Test the agent entry
     agent_entry = agents_list["agents"][0]
@@ -250,6 +253,8 @@ def test_create_agents_list(agent_fixture: Agent) -> None:
         agent_entry["agent_card_url"]
         == f"{base_url}/.well-known/agents/{agent_fixture.slug}_agent.json"
     )
+    assert agent_entry["developer"] == agent_fixture.developer
+    assert agents_list["agents"][1]["developer"] == author_only_agent.author
 
 
 @pytest.mark.parametrize(
