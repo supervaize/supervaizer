@@ -13,7 +13,7 @@ import pytest
 from slugify import slugify
 
 from supervaizer.agent import Agent
-from supervaizer.common import ApiSuccess
+from supervaizer.common import ApiError, ApiSuccess
 from supervaizer.contracts import build_agent_registration
 
 
@@ -87,6 +87,20 @@ def test_update_raises_when_studio_provider_returns_none() -> None:
 
     with pytest.raises(AttributeError):
         agent.update_agent_from_server(_server(account))
+
+
+def test_update_reports_studio_lookup_failure_without_http_response() -> None:
+    agent = _agent(server_agent_id="studio-agent-1")
+    account = Mock()
+    account.get_agent_by.return_value = ApiError(
+        message="Connection failed", exception=ConnectionError("unreachable")
+    )
+
+    with pytest.raises(RuntimeError, match="no response") as error:
+        agent.update_agent_from_server(_server(account))
+
+    assert f"slug={agent.slug}" in str(error.value)
+    assert "server_agent_id=studio-agent-1" in str(error.value)
 
 
 def test_update_skips_falsey_studio_account_without_lookup() -> None:

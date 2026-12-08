@@ -40,6 +40,15 @@ from supervaizer.deploy.commands.local import (
 )
 
 
+def test_wait_for_service_requests_health_endpoint(mocker: MockerFixture) -> None:
+    """Use the health endpoint and a bounded request timeout."""
+    get = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
+    get.return_value.status_code = 200
+
+    assert _wait_for_service("http://localhost:8123", 10) is True
+    get.assert_called_once_with("http://localhost:8123/.well-known/health", timeout=5)
+
+
 class TestLocalTesting:
     """Test local Docker testing functionality."""
 

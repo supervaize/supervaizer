@@ -359,3 +359,15 @@ def test_rewrite_reports_removed_symbol_after_leading_blank_line_in_broken_sourc
             text="method = AgentMethod",
         ),
     )
+
+
+def test_migrate_paths_defaults_to_dry_run(tmp_path: Path) -> None:
+    target = tmp_path / "agent.py"
+    source = "request = V2ActionRequest\n"
+    target.write_text(source, encoding="utf-8")
+
+    results, exit_code = migrate_paths([target])
+
+    assert exit_code == 0
+    assert results[0].rewritten == "request = ActionRequest\n"
+    assert target.read_text(encoding="utf-8") == source
