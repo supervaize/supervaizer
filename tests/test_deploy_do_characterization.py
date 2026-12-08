@@ -431,3 +431,27 @@ def test_app_spec_keeps_environment_and_health_check(
         {"key": "API_KEY", "value": "secret", "scope": "RUN_TIME", "type": "SECRET"},
     ]
     assert service["health_check"]["http_path"] == "/.well-known/health"
+
+
+def test_prerequisites_check_doctl_version_and_account(
+    mocker: MockerFixture,
+) -> None:
+    run = mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        side_effect=[
+            _completed("doctl 1.0"),
+            _completed('{"email": "user@example.com"}'),
+        ],
+    )
+
+    assert DOAppPlatformDriver("nyc3", "project").check_prerequisites() == []
+    assert run.call_args_list == [
+        mocker.call(["doctl", "version"], capture_output=True, text=True, check=True),
+        mocker.call(
+            ["doctl", "account", "get", "--output", "json"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ),
+    ]

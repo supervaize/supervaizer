@@ -339,3 +339,29 @@ def test_local_start_configures_the_server_endpoints_and_address(
     assert server.host == "127.0.0.2"
     assert server.port == 9012
     assert server.public_url == "https://controller.example.test"
+
+
+def test_scaffold_instructions_warns_when_preserving_existing_file(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "supervaize_instructions.html"
+    target.write_text("user documentation")
+
+    result = CliRunner().invoke(cli.app, ["scaffold", "instructions"])
+
+    assert result.exit_code == 0
+    assert target.read_text() == "user documentation"
+    assert "already exists" in result.stdout
+    assert "--force" in result.stdout
+
+
+def test_scaffold_instructions_reports_missing_template(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "__file__", str(tmp_path / "cli.py"))
+
+    result = CliRunner().invoke(cli.app, ["scaffold", "instructions"])
+
+    assert result.exit_code == 1
+    assert "Template file not found" in result.stdout
+    assert not (tmp_path / "supervaize_instructions.html").exists()
