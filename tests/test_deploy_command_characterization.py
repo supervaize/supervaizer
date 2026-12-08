@@ -287,6 +287,65 @@ def test_up_preserves_previous_state_when_the_provider_rejects_the_update(
     assert "Deployment failed: dummy update rejected" in command_output.getvalue()
 
 
+def test_plan_uses_explicit_target_and_structured_provider_input(
+    mocker: MockerFixture,
+) -> None:
+    driver = mocker.Mock()
+    driver.check_prerequisites.return_value = []
+    driver.plan_deployment.return_value = mocker.Mock()
+    create_driver = mocker.patch.object(plan, "create_driver", return_value=driver)
+    mocker.patch.object(plan, "get_supported_platforms", return_value=["cloud-run"])
+    mocker.patch.object(plan, "get_git_sha", return_value="12345678")
+    build_service_env = mocker.patch.object(
+        plan,
+        "build_service_env",
+        return_value=(
+            {"SUPERVAIZER_ENVIRONMENT": "staging"},
+            {"synthetic-placeholder": "value"},
+        ),
+    )
+    display_plan = mocker.patch.object(plan, "_display_plan")
+
+    plan.plan_deployment(
+        "cloud-run",
+        name="planned-service",
+        env="staging",
+        region="europe-west1",
+        project_id="planned-project",
+    )
+
+    create_driver.assert_called_once_with(
+        "cloud-run", "europe-west1", "planned-project"
+    )
+    build_service_env.assert_called_once()
+    assert build_service_env.call_args.args[:2] == ("staging", 8000)
+    driver.plan_deployment.assert_called_once_with(
+        service_name="planned-service",
+        environment="staging",
+        image_tag="planned-service-staging:12345678",
+        port=8000,
+        env_vars={"SUPERVAIZER_ENVIRONMENT": "staging"},
+        secrets={"synthetic-placeholder": "value"},
+    )
+    display_plan.assert_called_once_with(driver.plan_deployment.return_value)
+
+
+def test_plan_reports_each_unmet_prerequisite_without_planning(
+    mocker: MockerFixture,
+) -> None:
+    output = StringIO()
+    driver = mocker.Mock()
+    driver.check_prerequisites.return_value = ["synthetic provider prerequisite"]
+    mocker.patch.object(plan, "console", Console(file=output, color_system=None))
+    mocker.patch.object(plan, "get_supported_platforms", return_value=["cloud-run"])
+    mocker.patch.object(plan, "create_driver", return_value=driver)
+
+    plan.plan_deployment("cloud-run", name="planned-service")
+
+    assert "synthetic provider prerequisite" in output.getvalue()
+    driver.plan_deployment.assert_not_called()
+
+
 @pytest.mark.parametrize("existing_state", [False, True])
 @pytest.mark.parametrize("yes", [False, True])
 def test_down_removes_only_the_selected_project_deployment_after_provider_success(
