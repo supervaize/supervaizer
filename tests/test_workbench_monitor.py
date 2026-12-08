@@ -10,16 +10,19 @@ Calls go over HTTP on the real Cases and Jobs registries; template input is
 read from the recorded TemplateResponse call.
 """
 
+import sys
 from datetime import UTC, datetime
+from types import ModuleType
 from typing import Any
 
 import pytest
 from jinja2 import Environment
 from pytest_mock import MockerFixture
 
-from supervaizer import CaseNodeUpdate, EntityStatus
+from supervaizer import ActionMethod, ActionMethods, CaseNodeUpdate, EntityStatus
 from supervaizer.admin import workbench_routes
 from supervaizer.admin.workbench_routes import _normalize_hitl_form
+from supervaizer.contracts import ActionRequest, ActionResult
 from tests.workbench_rig import AGENT_NAME, JOB_ID, WorkbenchRig
 
 
@@ -258,35 +261,63 @@ def test_monitor_renders_scheduled_step_controls(workbench: WorkbenchRig) -> Non
     assert "later" in response.text
 
 
-@pytest.mark.parametrize(("handler_fails", "status_code"), [(False, 200), (True, 500)])
+@pytest.mark.parametrize(
+    ("scenario", "status_code", "expected_error"),
+    [
+        ("success", 200, ""),
+        ("exception", 500, "Scheduled action failed"),
+        ("error result", 500, "Scheduled action returned an error result"),
+        ("ambiguous", 500, "matches multiple actions"),
+    ],
+)
 def test_execute_now_awaits_scheduled_handler(
     workbench: WorkbenchRig,
     monkeypatch: pytest.MonkeyPatch,
-    handler_fails: bool,
+    scenario: str,
     status_code: int,
+    expected_error: str,
 ) -> None:
+    module = ModuleType("workbench_scheduled_action")
+    method_path = f"{module.__name__}.execute"
+    custom = ActionMethod(method=method_path, params={"label": "custom"})
+    workbench.agent.action_methods = ActionMethods(
+        custom={
+            "follow_up": custom,
+            "other": ActionMethod(method=f"{module.__name__}.other"),
+        },
+        refresh=ActionMethod(method=method_path, params={"label": "refresh"})
+        if scenario == "ambiguous"
+        else None,
+    )
     step = CaseNodeUpdate(
         name="follow up",
         scheduled_at=datetime(2030, 1, 1, tzinfo=UTC),
         scheduled_status="pending",
-        scheduled_method="agent.follow_up",
+        scheduled_method=method_path,
     )
     workbench.case.updates = [step]
-    observed_statuses: list[str | None] = []
+    calls: list[tuple[str | None, str, str | None]] = []
 
-    async def execute() -> None:
-        observed_statuses.append(step.scheduled_status)
-        if handler_fails:
+    async def execute(*, request: ActionRequest, label: str) -> ActionResult:
+        calls.append((step.scheduled_status, label, request.case_id))
+        if scenario == "exception":
             raise RuntimeError("Scheduled action failed")
+        return ActionResult(status="error" if scenario == "error result" else "ok")
 
-    monkeypatch.setattr(
-        workbench_routes, "execute_scheduled_step", lambda **_kwargs: execute()
-    )
+    module.__dict__["execute"] = execute
+    monkeypatch.setitem(sys.modules, module.__name__, module)
     response = workbench.request(
         "POST", workbench.job_url(f"/steps/{workbench.case.id}/0/execute")
     ).response
 
-    expected_status = "failed" if handler_fails else "completed"
-    assert observed_statuses == ["executing"]
+    expected_calls = (
+        [] if scenario == "ambiguous" else [("executing", "custom", workbench.case.id)]
+    )
+    expected_status = "completed" if status_code == 200 else "failed"
+    assert calls == expected_calls
     assert response.status_code == status_code
     assert response.json()["status"] == step.scheduled_status == expected_status
+    if scenario == "ambiguous":
+        assert expected_error in response.json()["message"]
+    elif expected_error:
+        assert response.json()["message"] == f"Execution failed: {expected_error}"

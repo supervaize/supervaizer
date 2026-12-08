@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Mapping
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +16,7 @@ from supervaizer.case import Cases
 from supervaizer.common import log
 from supervaizer.contracts import (
     ActionRequest,
+    ActionResult,
     ActorContext,
     MissionContext,
     WorkspaceContext,
@@ -43,12 +45,18 @@ def _resolve_case_job(jobs: Jobs, case: Case) -> Job | None:
 
 
 def _action_id_for_method_path(agent: Agent, method_path: str) -> str | None:
-    """Return the action id whose declared method path matches ``method_path``."""
+    """Return the unique action ID for the declared method path."""
+    matched_action_id = None
     for action_id in agent.action_ids:
         declared = agent.action_method_for_action(action_id)
         if declared is not None and declared.method == method_path:
-            return action_id
-    return None
+            if matched_action_id is not None:
+                raise ValueError(
+                    f"Scheduled method {method_path!r} matches multiple actions: "
+                    f"{matched_action_id!r} and {action_id!r}"
+                )
+            matched_action_id = action_id
+    return matched_action_id
 
 
 def _action_request_for_scheduled_step(
@@ -146,6 +154,21 @@ def execute_scheduled_step(
     )
 
 
+async def check_scheduled_step_result(result: Any) -> None:
+    """Wait for the handler and raise when it reports an error."""
+    if isawaitable(result):
+        result = await result
+    status: object
+    if isinstance(result, ActionResult):
+        status = result.status
+    elif isinstance(result, Mapping):
+        status = result.get("status")
+    else:
+        return
+    if status == "error":
+        raise ValueError("Scheduled action returned an error result")
+
+
 async def _run_scheduled_step_loop(server: Server) -> None:
     """Poll for due scheduled steps and execute them."""
     while True:
@@ -197,8 +220,7 @@ async def _run_scheduled_step_loop(server: Server) -> None:
                             update.scheduled_params or {},
                             allowed_methods=allowed_methods,
                         )
-                    if isawaitable(result):
-                        await result
+                    await check_scheduled_step_result(result)
                     object.__setattr__(update, "scheduled_status", "completed")
                     log.info(f"[Scheduled step] Completed: {update.name}")
                 except Exception as exc:

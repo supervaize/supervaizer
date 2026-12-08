@@ -29,7 +29,7 @@ from supervaizer import (
     build_agent_registration,
 )
 from supervaizer.case import Cases
-from supervaizer.contracts import ActionRequest
+from supervaizer.contracts import ActionRequest, ActionResult
 from supervaizer.job import Jobs
 from supervaizer.scheduled_steps import (
     _execute_scheduled_method,
@@ -426,12 +426,21 @@ async def test_scheduled_loop_rejects_methods_not_declared_by_owner(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("via_poll_loop", [False, True])
+@pytest.mark.parametrize(
+    ("via_poll_loop", "error_result"),
+    [
+        (False, None),
+        (True, None),
+        (True, ActionResult(status="error")),
+        (True, {"status": "error"}),
+    ],
+)
 async def test_execute_scheduled_step_dispatches_action_request(
     isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
     via_poll_loop: bool,
+    error_result: ActionResult | dict[str, str] | None,
 ) -> None:
     """Declared ActionMethod paths receive an ActionRequest, not bare kwargs."""
     del isolated_scheduled_state
@@ -443,9 +452,12 @@ async def test_execute_scheduled_step_dispatches_action_request(
         seen.append(request)
         return {"status": "ok", "note": request.input.get("note", "")}
 
-    async def async_follow_up(*, request: ActionRequest) -> dict[str, str]:
+    async def async_follow_up(
+        *, request: ActionRequest
+    ) -> ActionResult | dict[str, str]:
         assert update.scheduled_status == "executing"
-        return follow_up(request=request)
+        result = follow_up(request=request)
+        return error_result if error_result is not None else result
 
     module.__dict__["follow_up"] = async_follow_up if via_poll_loop else follow_up
     monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -486,7 +498,9 @@ async def test_execute_scheduled_step_dispatches_action_request(
             await _run_scheduled_step_loop(
                 cast(Server, SimpleNamespace(agents=[agent]))
             )
-        assert update.scheduled_status == "completed"
+        assert update.scheduled_status == (
+            "failed" if error_result is not None else "completed"
+        )
     else:
         result = execute_scheduled_step(agent=agent, job=job, case=case, update=update)
         assert result == {"status": "ok", "note": "later"}

@@ -350,13 +350,13 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   - Background poll every 60s (`scheduled_steps._run_scheduled_step_loop`)
   - Workbench: Execute now / Cancel / reschedule on a pending scheduled step
 - Access: Same process as the controller. Workbench controls need `/manage` access.
-- Preconditions: The owning job resolves to one agent. `scheduled_method` must match an `ActionMethod.method` on that agent (allow-list). Handlers receive an `ActionRequest` (`scheduled_params` → `input`).
+- Preconditions: The owning job resolves to one agent. `scheduled_method` must match exactly one action on that agent. Handlers receive an `ActionRequest` (`scheduled_params` → `input`).
 - Main flow:
   1. During a job, create a step with `scheduled_at` in the future.
   2. Wait for the poll loop, or click Execute now in the workbench.
-  3. The step stays `executing` until the handler completes or raises an error.
+  3. The step stays `executing` until the handler returns or raises an error.
 - Expected result: The declared action runs with job/case context filled on the `ActionRequest`.
-- Important states: No owning job → `failed`. Path not on the allow-list → `failed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
+- Important states: A missing owner, a disallowed or ambiguous path, an exception, or an error result sets the step to `failed`. A successful action sets it to `completed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
 - Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`
 - Verification: `tests/test_scheduled_loop_characterization.py`
 - Known caveats: This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.

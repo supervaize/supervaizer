@@ -11,7 +11,6 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from inspect import isawaitable
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +25,10 @@ from supervaizer.common import log
 from supervaizer.contracts import API_VERSION
 from supervaizer.job import Job, Jobs
 from supervaizer.lifecycle import EntityStatus
-from supervaizer.scheduled_steps import execute_scheduled_step
+from supervaizer.scheduled_steps import (
+    check_scheduled_step_result,
+    execute_scheduled_step,
+)
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -283,8 +285,7 @@ async def _run_step(
             result = execute_scheduled_step(
                 agent=agent, job=job, case=case, update=update
             )
-            if isawaitable(result):
-                await result
+            await check_scheduled_step_result(result)
         object.__setattr__(update, "scheduled_status", "completed")
         return JSONResponse({
             "status": "completed",
