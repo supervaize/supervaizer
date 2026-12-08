@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-08
+
 What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
 
 > **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. Supervaizer **&lt; 2.0** remains supported and is **not** deprecated in the next Studio release. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
