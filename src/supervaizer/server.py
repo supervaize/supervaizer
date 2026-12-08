@@ -521,7 +521,8 @@ class Server(ServerAbstract):
         if private_key is None:
             private_key = _get_or_create_private_key()
         workspace_authorization_settings = _resolve_workspace_authorization_settings(
-            workspace_authorization
+            workspace_authorization,
+            studio_account=supervisor_account if a2a_endpoints else None,
         )
         validate_workspace_authorization_settings(workspace_authorization_settings)
 

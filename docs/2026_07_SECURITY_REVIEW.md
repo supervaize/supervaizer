@@ -4,7 +4,7 @@
 > **Scope:** Full (non-diff) review of the entire `supervaizer` SDK source tree (~20k LOC).
 > **Type:** Security review + performance/scalability review.
 >
-> **⚠️ Disclosure note:** Per [`SECURITY.md`](../SECURITY.md), detailed vulnerability
+> **⚠️ Disclosure note:** Per [`SECURITY.md`](https://github.com/supervaize/supervaizer/blob/main/SECURITY.md), detailed vulnerability
 > findings — attack scenarios, exact code locations, and remediation specifics — are **not**
 > published here. This page is a non-actionable high-level summary only. The complete
 > findings are handled through the project's private vulnerability channel (GitHub Security
@@ -47,7 +47,7 @@ administrative surface**, not in the request-validation core. Themes (no specifi
 ## Supply-chain posture (already in place)
 
 The repository already implements a strong supply-chain baseline, documented in
-[`SECURITY.md`](../SECURITY.md): a committed `uv.lock` with `uv sync --frozen` enforced in
+[`SECURITY.md`](https://github.com/supervaize/supervaizer/blob/main/SECURITY.md): a committed `uv.lock` with `uv sync --frozen` enforced in
 CI, Dependabot security updates, OSV-Scanner on every PR, secret scanning with push
 protection, SHA-pinned third-party Actions, and OIDC Trusted Publishing. Pinned dependency
 floors were reviewed and are modern (no known-vulnerable pins). **No supply-chain action is
@@ -83,4 +83,4 @@ architecture does not require redesign.
 
 *For the complete findings and remediation detail, maintainers should refer to the private
 security advisory. Report any deviation from the documented security posture via the private
-channel in [`SECURITY.md`](../SECURITY.md).*
+channel in [`SECURITY.md`](https://github.com/supervaize/supervaizer/blob/main/SECURITY.md).*

@@ -179,9 +179,9 @@ search = 'VERSION = "{current_version}"'
 replace = 'VERSION = "{new_version}"'
 
 [[tool.bumpversion.files]]
-filename = "pyproject.toml"
-search = 'current_version = "{current_version}"'
-replace = 'current_version = "{new_version}"'
+glob = "docs/model_reference/*.md"
+search = "**Version:** {current_version}"
+replace = "**Version:** {new_version}"
 
 [[tool.bumpversion.files]]
 filename = "docs/CHANGELOG.md"

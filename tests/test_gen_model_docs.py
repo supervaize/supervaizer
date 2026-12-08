@@ -4,13 +4,15 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Tests for the link and brace rewriting of tools/gen_model_docs.py."""
+"""Tests for the Markdown output of tools/gen_model_docs.py."""
 
 import importlib.util
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from supervaizer.__version__ import VERSION
 
 _TOOL = Path(__file__).resolve().parent.parent / "tools" / "gen_model_docs.py"
 
@@ -107,3 +109,30 @@ def test_escape_mdx_braces_leaves_inline_code_alone() -> None:
 
 def test_escape_mdx_braces_without_braces_is_unchanged() -> None:
     assert gen.escape_mdx_braces("plain `code` text") == "plain `code` text"
+
+
+def test_generated_reference_has_version_and_no_upload_timestamp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gen, "LOCAL_MODEL_DOCS", tmp_path / "model_reference")
+    monkeypatch.setattr(gen, "EXTERNAL_DOC_PATH", tmp_path / "site" / "model_reference")
+
+    gen.generate_model_docs()
+
+    for filename in ("model_core.md", "model_extra.md"):
+        content = (gen.LOCAL_MODEL_DOCS / filename).read_text()
+        assert content.splitlines()[2] == f"**Version:** {VERSION}"
+        assert "Uploaded on" not in content
+        assert (gen.EXTERNAL_DOC_PATH / filename).read_text() == content
+
+
+def test_copied_doc_has_no_upload_timestamp(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = repo / "docs" / "a.md"
+    source.write_text("# Example\n")
+    monkeypatch.setattr(gen, "EXTERNAL_REF_PATH", repo / "site")
+
+    gen.copy_to_docs_dir()
+
+    assert (gen.EXTERNAL_REF_PATH / "a.md").read_text() == "# Example\n"

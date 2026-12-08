@@ -19,7 +19,7 @@ On the v2 agent registration, `capabilities.scheduled_start` is an optional bool
 
 Put it on `capabilities`, next to `rule_checkpoints`. It is not an action and not a surface. The agent does not run the clock, so there is no `job.schedule` action to declare.
 
-`build_v2_agent_registration` grows an optional `scheduled_start: bool = False`. `False` omits the key. Only `True` serializes `"scheduled_start": true`.
+`build_agent_registration` accepts an optional `scheduled_start: bool = False`. `False` omits the key. Only `True` serializes `"scheduled_start": true`.
 
 When `scheduled_start` is `true`, the final capabilities must declare `job.start`. The SDK rejects the registration if it does not.
 

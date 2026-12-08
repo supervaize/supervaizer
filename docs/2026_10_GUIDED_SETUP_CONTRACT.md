@@ -26,12 +26,10 @@ agent and Studio.
 - **Typed setup schema.** Formalize what is now informal between
   agent_interviewer and Studio: `depends_on` (conditional fields),
   `{value, label}` choices, `min_rows`, plus field validation rules beyond
-  `required`. Today `AgentMethodField` stops at type, choices, default, widget.
-- **Typed setup plan.** Replace the untyped `plan: dict` in the v2 setup policy
-  (`V2JobSetupPolicy.plan`, line 663 of `src/supervaizer/contracts.py` before
-  the freeze) and the untyped `V2ActionResult.setup_plan` (line 1331 before the
-  freeze) with a typed multi-step wizard model, `V2SetupPlan`. A dict is still
-  accepted and passes through untouched.
+  `required`. The contract defines these fields in `SetupFieldDefinition`.
+- **Typed setup plan.** Use `SetupPlan` to define a multi-step wizard in
+  `JobSetupPolicy.plan` or `ActionResult.setup_plan`. Both fields still accept
+  a dict and pass it through unchanged.
 - **Help actions.** A generic way for an agent to expose setup-time help
   actions (suggest, validate) that a client can call mid-setup and whose
   results map to a draft of a setup field.

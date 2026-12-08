@@ -6,11 +6,12 @@ Companion PR: [#209](https://github.com/supervaize/supervaizer/pull/209).
 
 ## What changed
 
-The public Python API and the Studio wire no longer use a `v2` name. The old `AgentMethod` / `POST .../jobs` stack is gone. Jobs start and stop through `POST /a2a`.
+The public Python API and the Studio wire no longer use a `v2` name. 2.0 removes the method-based job API. Jobs start and stop through `POST /a2a`.
 
 | Was (1.x) | Now (2.0) |
 | --- | --- |
 | `V2ActionRequest`, `build_v2_agent_registration`, `Agent.supervaizer_v2_registration`, `@server.v2_action` / `@server.v2_surface` | `ActionRequest`, `build_agent_registration`, `Agent.registration`, `@server.action` / `@server.surface` |
+| `server.register_v2_action` / `server.register_v2_surface` | `server.register_action` / `server.register_surface` |
 | Registration payload field `supervaizer_v2` | `registration` |
 | Agent card nested under `supervaizer.v2` | Flat object under `supervaizer` |
 | Events `supervaizer.v2.job.*` | `supervaizer.job.updated`, `supervaizer.job.refresh_requested` |
@@ -27,12 +28,12 @@ The public Python API and the Studio wire no longer use a `v2` name. The old `Ag
    supervaizer migrate --write PATH  # apply
    ```
 
-   Or `python -m supervaizer.migrate`. The tool renames V2-prefixed symbols and wire string literals. It exits non-zero when it finds `AgentMethod` / `methods=` — those are removed, not renamed. Delete that stack and declare `Agent(registration=...)` with `@server.action` / `@server.surface`.
+   Or `python -m supervaizer.migrate`. The tool renames V2-prefixed symbols and wire string literals. It exits with a non-zero status when it finds a removed API. Replace that code with `Agent(registration=...)` and `@server.action` or `@server.surface` as needed.
 
 2. **Follow the coding-agent skills**
 
-   - [`skills/supervaizer-migrate/`](../skills/supervaizer-migrate/) — upgrade an existing Python agent from the pre-2.0 API
-   - [`skills/supervaizer-integration/`](../skills/supervaizer-integration/) — new or incomplete Studio integrations (upgrade mode runs migrate first)
+   - [`skills/supervaizer-migrate/`](https://github.com/supervaize/supervaizer/tree/main/skills/supervaizer-migrate/) — upgrade an existing Python agent from the pre-2.0 API
+   - [`skills/supervaizer-integration/`](https://github.com/supervaize/supervaizer/tree/main/skills/supervaizer-integration/) — new or incomplete Studio integrations (upgrade mode runs migrate first)
 
 3. **Confirm the wire**
 
@@ -46,7 +47,7 @@ The public Python API and the Studio wire no longer use a `v2` name. The old `Ag
    - [`docs/2026_05_SUPERVAIZER.md`](2026_05_SUPERVAIZER.md) — registration, surfaces, actions, presentation
    - [`docs/2026_05_PROTOCOLS.md`](2026_05_PROTOCOLS.md) — A2A / A2UI layering
    - [`docs/product/feature-map.md`](product/feature-map.md) — workflows and pytest evidence
-   - Public guides: [docs.runwaize.com/docs/supervaizer-controller](https://docs.runwaize.com/docs/supervaizer-controller/)
+   - Public guides: [Supervaizer Controller](https://docs.runwaize.com/docs/category/supervaizer-controller)
    - Example: [supervaize/supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world)
 
 ## Other changes in 2.0.0
@@ -61,12 +62,12 @@ Agent developers do not deploy Studio. Compatibility you need to know:
 | Supervaizer | Studio |
 | --- | --- |
 | **2.0.0** | Supported on **Studio 1.23.0** and later (dual-reads the new wire keys). |
-| **&lt; 2.0** (1.x) | Still supported. Supervaizer 1.x is **not** deprecated in the next Studio release after 1.23.0. |
+| **&lt; 2.0** (1.x) | Still supported. Studio support continues in the next release after 1.23.0. |
 
 You can keep running 1.x controllers against current Studio, or move to 2.0.0 on Studio ≥ 1.23.0 when you are ready.
 
 ## Check before you upgrade
 
-- Every agent still using `AgentMethod`, `methods=`, or `POST .../jobs` will fail to start jobs on 2.0 until rewritten for `registration` + `/a2a`.
+- For agents that use the 1.x job API, declare `registration` and start jobs through `POST /a2a` before you adopt 2.0.
 - Registration no longer advertises removed job REST endpoints; start jobs with `POST /a2a`.
 - Re-run agent tests after `supervaizer migrate --write`. Fix every `REMOVED` hit the tool prints.
