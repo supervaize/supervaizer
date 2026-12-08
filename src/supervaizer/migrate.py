@@ -217,12 +217,30 @@ def _find_removed(path: Path, source: str) -> list[RewriteHit]:
             )
         return hits
 
+    source_lines = source.splitlines()
     for node in ast.walk(tree):
         name: str | None = None
         if isinstance(node, ast.Name) and node.id in REMOVED_SYMBOLS:
             name = node.id
         elif isinstance(node, ast.Attribute) and node.attr in REMOVED_SYMBOLS:
             name = node.attr
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and (node.module or "").partition(".")[0] == "supervaizer"
+        ):
+            hits.extend(
+                RewriteHit(
+                    path=path,
+                    line=alias.lineno,
+                    kind="removed",
+                    old=alias.name,
+                    new=None,
+                    text=source_lines[alias.lineno - 1],
+                )
+                for alias in node.names
+                if alias.name in REMOVED_SYMBOLS
+            )
         elif isinstance(node, ast.Call) and _is_agent_constructor(node):
             for kw in node.keywords:
                 if kw.arg == "methods" and hasattr(kw, "lineno"):

@@ -256,3 +256,37 @@ def test_monitor_renders_scheduled_step_controls(workbench: WorkbenchRig) -> Non
     response = workbench.get(workbench.job_url()).response
     assert response.status_code == 200
     assert "later" in response.text
+
+
+@pytest.mark.parametrize(("handler_fails", "status_code"), [(False, 200), (True, 500)])
+def test_execute_now_awaits_scheduled_handler(
+    workbench: WorkbenchRig,
+    monkeypatch: pytest.MonkeyPatch,
+    handler_fails: bool,
+    status_code: int,
+) -> None:
+    step = CaseNodeUpdate(
+        name="follow up",
+        scheduled_at=datetime(2030, 1, 1, tzinfo=UTC),
+        scheduled_status="pending",
+        scheduled_method="agent.follow_up",
+    )
+    workbench.case.updates = [step]
+    observed_statuses: list[str | None] = []
+
+    async def execute() -> None:
+        observed_statuses.append(step.scheduled_status)
+        if handler_fails:
+            raise RuntimeError("Scheduled action failed")
+
+    monkeypatch.setattr(
+        workbench_routes, "execute_scheduled_step", lambda **_kwargs: execute()
+    )
+    response = workbench.request(
+        "POST", workbench.job_url(f"/steps/{workbench.case.id}/0/execute")
+    ).response
+
+    expected_status = "failed" if handler_fails else "completed"
+    assert observed_statuses == ["executing"]
+    assert response.status_code == status_code
+    assert response.json()["status"] == step.scheduled_status == expected_status

@@ -354,7 +354,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. During a job, create a step with `scheduled_at` in the future.
   2. Wait for the poll loop, or click Execute now in the workbench.
-  3. The step becomes `completed` or `failed`.
+  3. The step stays `executing` until the handler completes or raises an error.
 - Expected result: The declared action runs with job/case context filled on the `ActionRequest`.
 - Important states: No owning job → `failed`. Path not on the allow-list → `failed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
 - Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`

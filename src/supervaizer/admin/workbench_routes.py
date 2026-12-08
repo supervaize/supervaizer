@@ -11,6 +11,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from inspect import isawaitable
 from pathlib import Path
 from typing import Any
 
@@ -272,14 +273,18 @@ def _pending_step(case: Case, step_index: int) -> CaseNodeUpdate:
     return update
 
 
-def _run_step(
+async def _run_step(
     update: CaseNodeUpdate, agent: Agent, *, job: Job, case: Case
 ) -> JSONResponse:
     """Run a scheduled step through the agent's declared action allow-list."""
     object.__setattr__(update, "scheduled_status", "executing")
     try:
         if update.scheduled_method:
-            execute_scheduled_step(agent=agent, job=job, case=case, update=update)
+            result = execute_scheduled_step(
+                agent=agent, job=job, case=case, update=update
+            )
+            if isawaitable(result):
+                await result
         object.__setattr__(update, "scheduled_status", "completed")
         return JSONResponse({
             "status": "completed",
@@ -327,9 +332,7 @@ async def workbench_execute_step(
             detail=f"Case '{case_id}' not found for agent '{slug}'",
         )
 
-    return _run_step(
-        _pending_step(case, step_index), agent, job=job, case=case
-    )
+    return await _run_step(_pending_step(case, step_index), agent, job=job, case=case)
 
 
 async def workbench_cancel_step(

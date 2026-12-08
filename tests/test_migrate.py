@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from supervaizer.migrate import main, rewrite_source
 
 
@@ -58,6 +60,23 @@ def test_migrate_main_dry_run_exit_code(tmp_path: Path) -> None:
     )
     assert main([str(target)]) == 0
     assert "V2ActionRequest" in target.read_text(encoding="utf-8")
+
+
+def test_migrate_main_reports_removed_import_alias(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text(
+        "from supervaizer.agent import AgentMethod as Legacy\n"
+        "from other_sdk import AgentMethod as Other\n"
+        "handler = Legacy()\n",
+        encoding="utf-8",
+    )
+
+    assert main([str(target)]) == 1
+    output = capsys.readouterr().out
+    assert "@@ line 1 @@ REMOVED AgentMethod" in output
+    assert "other_sdk" not in output
 
 
 def test_migrate_main_write_applies(tmp_path: Path) -> None:

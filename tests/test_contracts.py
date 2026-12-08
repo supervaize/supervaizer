@@ -142,12 +142,8 @@ def test_controller_contract_endpoints_are_api_prefixed() -> None:
     assert API_VERSION == "v1"
     assert info["controller_contract_version"] == "1.1"
     assert info["api_base_path"] == "/api"
-    assert (
-        info["endpoints"]["GET_JOB_STATUS"] == "/api/supervaizer/jobs/{job_id}"
-    )
-    assert (
-        info["endpoints"]["GET_AGENT_BY_ID"] == "/api/supervaizer/agent/{agent_id}"
-    )
+    assert info["endpoints"]["GET_JOB_STATUS"] == "/api/supervaizer/jobs/{job_id}"
+    assert info["endpoints"]["GET_AGENT_BY_ID"] == "/api/supervaizer/agent/{agent_id}"
     assert (
         info["endpoints"]["DATA_RESOURCE"]
         == "/api/agents/{agent_slug}/data/{resource_name}/"

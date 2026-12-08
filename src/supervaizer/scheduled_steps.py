@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from inspect import isawaitable
 from typing import TYPE_CHECKING, Any
 
+from supervaizer.case import Cases
 from supervaizer.common import log
 from supervaizer.contracts import (
     ActionRequest,
@@ -146,8 +148,6 @@ def execute_scheduled_step(
 
 async def _run_scheduled_step_loop(server: Server) -> None:
     """Poll for due scheduled steps and execute them."""
-    from supervaizer.case import Cases
-
     while True:
         await asyncio.sleep(SCHEDULED_STEP_POLL_SECONDS)
         try:
@@ -185,18 +185,20 @@ async def _run_scheduled_step_loop(server: Server) -> None:
                     # Real Agents expose execute_action_method; characterization
                     # doubles only expose the allow-list and use the plain path.
                     if agent is not None and hasattr(agent, "execute_action_method"):
-                        execute_scheduled_step(
+                        result = execute_scheduled_step(
                             agent=agent,
                             job=owning_job,
                             case=case,
                             update=update,
                         )
                     else:
-                        _execute_scheduled_method(
+                        result = _execute_scheduled_method(
                             update.scheduled_method,
                             update.scheduled_params or {},
                             allowed_methods=allowed_methods,
                         )
+                    if isawaitable(result):
+                        await result
                     object.__setattr__(update, "scheduled_status", "completed")
                     log.info(f"[Scheduled step] Completed: {update.name}")
                 except Exception as exc:
