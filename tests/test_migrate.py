@@ -257,3 +257,41 @@ def test_migrate_paths_reports_removed_api_after_writing_renames(
     assert target.read_text(encoding="utf-8") == (
         "from supervaizer import AgentMethod, ActionRequest\nmethod = AgentMethod\n"
     )
+
+
+def test_rewrite_reports_removed_import_with_source_location() -> None:
+    path = Path("agent.py")
+    source = "# Agent setup\nfrom supervaizer.agent import AgentMethod as Legacy\n"
+
+    result = rewrite_source(path, source)
+
+    assert result.removed == (
+        RewriteHit(
+            path=path,
+            line=2,
+            kind="removed",
+            old="AgentMethod",
+            new=None,
+            text="from supervaizer.agent import AgentMethod as Legacy",
+        ),
+    )
+
+
+def test_rewrite_reports_removed_symbol_after_leading_blank_line_in_broken_source() -> (
+    None
+):
+    path = Path("broken.py")
+    source = "\nmethod = AgentMethod\nbroken = (\n"
+
+    result = rewrite_source(path, source)
+
+    assert result.removed == (
+        RewriteHit(
+            path=path,
+            line=2,
+            kind="removed",
+            old="AgentMethod",
+            new=None,
+            text="method = AgentMethod",
+        ),
+    )
