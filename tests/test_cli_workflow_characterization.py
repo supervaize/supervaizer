@@ -434,3 +434,24 @@ def test_local_start_passes_requested_log_level_to_server(
     assert result.exit_code == 0, result.stdout
     launch.assert_called_once()
     assert launch.call_args.kwargs == {"log_level": "WARNING"}
+
+
+def test_create_instructions_preserves_existing_file_by_default(tmp_path: Path) -> None:
+    target = tmp_path / "supervaize_instructions.html"
+    target.write_text("user documentation")
+
+    assert cli._create_instructions_file(tmp_path) == target
+    assert target.read_text() == "user documentation"
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_resolve_public_url_obeys_explicit_flag(
+    monkeypatch: pytest.MonkeyPatch, explicit: bool
+) -> None:
+    monkeypatch.setenv("SUPERVAIZER_PUBLIC_URL", "https://shell.example.test")
+
+    result = cli._resolve_start_public_url("https://cli.example.test", explicit)
+
+    assert result == (
+        "https://cli.example.test" if explicit else "https://shell.example.test"
+    )

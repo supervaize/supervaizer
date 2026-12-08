@@ -532,3 +532,31 @@ def test_status_requests_the_named_service_and_reports_healthy(
     )
     assert result.success is True
     assert result.health_status == "healthy"
+
+
+def test_prepare_registry_creates_missing_docker_repository(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    registry = mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    registry_client = cast(Mock, driver.registry_client)
+    registry_client.get_repository.side_effect = cloud_run.NotFound("missing")
+
+    image = driver.prepare_registry("agent:v2")
+
+    assert image == "us-central1-docker.pkg.dev/project-1/agent/agent:v2"
+    registry_client.get_repository.assert_called_once_with(
+        name="projects/project-1/locations/us-central1/repositories/agent"
+    )
+    registry.Repository.assert_called_once_with(
+        format_=registry.Repository.Format.DOCKER
+    )
+    registry_client.create_repository.assert_called_once_with(
+        parent="projects/project-1/locations/us-central1",
+        repository_id="agent",
+        repository=registry.Repository.return_value,
+    )
+    registry_client.create_repository.return_value.result.assert_called_once_with()
