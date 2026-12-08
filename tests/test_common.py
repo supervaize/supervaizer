@@ -33,6 +33,7 @@ from supervaizer.common import (
     encrypt_value,
     log,
     log_access_denied_api,
+    log_access_denied_tailscale,
     singleton,
 )
 
@@ -479,3 +480,31 @@ def test_structured_logging_filters_below_configured_level(
     assert [(record["severity"], record["message"]) for record in records] == [
         ("ERROR", "keep this error")
     ]
+
+
+def test_api_error_default_code_is_empty() -> None:
+    error = ApiError(message="failed")
+
+    assert error.dict["code"] == ""
+
+
+def test_tailscale_denial_logs_request_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(STRUCTURED_LOG_FORMAT_ENV, "json")
+    output = StringIO()
+    sink_id = configure_controller_logging("INFO", sink=output)
+    try:
+        log_access_denied_tailscale("100.64.0.1", "/manage", "outside network")
+    finally:
+        log.remove(sink_id)
+
+    record = json.loads(output.getvalue())
+    assert record["severity"] == "WARNING"
+    assert record["message"] == (
+        "[access:tailscale] denied ip='100.64.0.1' path='/manage' reason='outside network'"
+    )
+    assert record["access_type"] == "tailscale"
+    assert record["ip"] == "100.64.0.1"
+    assert record["path"] == "/manage"
+    assert record["reason"] == "outside network"

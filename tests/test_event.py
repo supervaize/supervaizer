@@ -126,6 +126,7 @@ def test_case_update_event(
     }
     assert case_update_event.details == case_node_update_fixture.registration_info
     assert case_update_event.payload["workspace"] == account_fixture.workspace_id
+    assert case_update_event.payload["object_type"] == "case"
 
 
 def test_job_start_confirmation_event(
