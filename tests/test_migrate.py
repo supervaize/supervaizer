@@ -32,6 +32,33 @@ def test_rewrite_updates_event_string_literals() -> None:
     assert result.rewritten == 'EVENT = "supervaizer.job.updated"\n'
 
 
+def test_rewrite_records_event_string_literal_location() -> None:
+    path = Path("sample.py")
+    source = (
+        "# Keep this event type stable for Studio.\n"
+        "\n"
+        'EVENT_TYPE = "supervaizer.v2.job.updated"\n'
+    )
+
+    result = rewrite_source(path, source)
+
+    assert result.rewritten == (
+        "# Keep this event type stable for Studio.\n"
+        "\n"
+        'EVENT_TYPE = "supervaizer.job.updated"\n'
+    )
+    assert result.hits == (
+        RewriteHit(
+            path=path,
+            line=3,
+            kind="string",
+            old="supervaizer.v2.job.updated",
+            new="supervaizer.job.updated",
+            text='EVENT_TYPE = "supervaizer.v2.job.updated"',
+        ),
+    )
+
+
 def test_rewrite_reports_removed_agent_method() -> None:
     path = Path("sample.py")
     source = "import supervaizer\nmethod = supervaizer.AgentMethod\n"
