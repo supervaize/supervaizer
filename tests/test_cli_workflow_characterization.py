@@ -94,6 +94,34 @@ def test_refresh_custom_filename_still_creates_the_fixed_template_name(
     assert str(custom) in result.stdout.replace("\n", "")
 
 
+@pytest.mark.parametrize("existing", [False, True])
+def test_scaffold_instructions_creates_or_preserves_the_canonical_file(
+    tmp_path: Path, existing: bool
+) -> None:
+    target = tmp_path / "supervaize_instructions.html"
+    if existing:
+        target.write_text("user documentation")
+
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "scaffold",
+            "instructions",
+            "--control-file",
+            str(tmp_path / "supervaizer_control.py"),
+        ],
+    )
+
+    assert result.exit_code == 0, result.stdout
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "supervaize_instructions.html"
+    }
+    if existing:
+        assert target.read_text() == "user documentation"
+    else:
+        assert target.read_text()
+
+
 @pytest.mark.parametrize(
     ("shell_public_url", "public_url", "expected_public_url"),
     [
