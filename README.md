@@ -248,7 +248,7 @@ export SUPERVAIZE_API_URL=https://app.supervaize.com
 export SUPERVAIZER_API_KEY=...           # Studio -> controller calls (X-API-Key); generated if unset
 export SUPERVAIZER_PUBLIC_URL=https://your-controller.example.com
 
-# Workspace authorization: required when A2A is enabled and the controller registers with Studio
+# Optional overrides for production Studio. Other Studio deployments provide their own values.
 export SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true
 export SUPERVAIZER_WORKSPACE_AUTH_ISSUER=https://studio.supervaize.com
 export SUPERVAIZER_WORKSPACE_AUTH_JWKS_URL=https://app.supervaize.com/w/your-workspace-slug/api/v1/workspace-agent-grants/jwks/  # or SUPERVAIZER_WORKSPACE_AUTH_PUBLIC_KEY=<PEM>
@@ -275,7 +275,7 @@ server = Server(agents=[agent], supervisor_account=account)
 
 To bill workspaces for the agent's work, declare `Agent(billing_catalog=[...])` and push records with `account.report_consumption(...)`; see [docs/2026_10_BILLABLE_CONSUMPTION.md](docs/2026_10_BILLABLE_CONSUMPTION.md).
 
-Without the three `SUPERVAIZER_WORKSPACE_AUTH_*` variables, a Studio-registered controller refuses to launch (`Studio-registered Supervaizer v2 A2A requires workspace authorization`). Local mode does not need them. See [docs/2026_05_WORKSPACE_AGENT_GRANTS.md](docs/2026_05_WORKSPACE_AGENT_GRANTS.md).
+With A2A enabled and `Account.api_url` set to `https://app.supervaize.com`, the SDK enables workspace authorization by default. It uses `https://studio.supervaize.com` as the issuer and builds the JWKS URL from `Account.workspace_id`. To override the verification settings, set the issuer and either the JWKS URL or the public key. For other Studio deployments, copy all three `SUPERVAIZER_WORKSPACE_AUTH_*` settings from Studio. Local mode does not need them. See [docs/2026_05_WORKSPACE_AGENT_GRANTS.md](docs/2026_05_WORKSPACE_AGENT_GRANTS.md).
 
 Then start the controller:
 
