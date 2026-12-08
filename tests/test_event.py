@@ -177,6 +177,11 @@ def test_event_payload_json_encodable_with_metadata_datetime(
             [EntityStatus.COMPLETED, EntityStatus.FAILED],
             EventType.JOB_ERROR,
         ),
+        (
+            EntityStatus.COMPLETED,
+            [EntityStatus.COMPLETED, EntityStatus.FAILED, EntityStatus.COMPLETED],
+            EventType.JOB_END,
+        ),
     ],
 )
 def test_job_finished_event_uses_latest_response_status(
@@ -196,4 +201,5 @@ def test_job_finished_event_uses_latest_response_status(
 
     assert event.type == expected_type
     assert event.source == {"job": job_fixture.id}
+    assert event.payload["object_type"] == "job"
     assert event.details == job_fixture.registration_info
