@@ -27,6 +27,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from supervaizer import (
@@ -71,6 +72,7 @@ from supervaizer.protocol.a2a.events import (
     unsubscribe_events,
 )
 from supervaizer.protocol.a2a.model import _agent_health_status
+from supervaizer.protocol.a2a.routes import create_routes
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
 
@@ -365,13 +367,33 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
 
     # Test the agent card endpoint
     agent = server_fixture.agents[0]
-    response = client.get(f"/.well-known/agents/{agent.slug}_agent.json")
+    relative_agent_card_url = f"/.well-known/agents/{agent.slug}_agent.json"
+    assert agents_list["agents"][0]["agent_card_url"] == relative_agent_card_url
+    response = client.get(relative_agent_card_url)
     assert response.status_code == 200
     agent_card = response.json()
 
     # Verify the structure
     assert "name" in agent_card
     assert agent_card["name"] == agent.name
+
+    public_url = "https://controller.example"
+    public_app = FastAPI()
+    public_server = server_fixture.model_copy(update={"public_url": public_url})
+    public_app.include_router(create_routes(public_server))
+    public_client = TestClient(public_app)
+    public_agents_response = public_client.get("/.well-known/agents.json")
+    assert public_agents_response.status_code == 200
+    public_agents_list = public_agents_response.json()
+    assert public_agents_list["agents"][0]["agent_card_url"] == (
+        f"{public_url}{relative_agent_card_url}"
+    )
+    public_card_response = public_client.get(relative_agent_card_url)
+    assert public_card_response.status_code == 200
+    public_card = public_card_response.json()
+    assert public_card["api_endpoints"][0]["url"] == (
+        f"{public_url}/api/supervaizer{agent.path}"
+    )
 
     # Test 404 for non-existent agent
     response = client.get("/.well-known/agents/nonexistent_agent.json")
