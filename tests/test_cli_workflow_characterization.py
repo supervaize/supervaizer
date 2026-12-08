@@ -306,3 +306,13 @@ def test_existing_control_script_does_not_use_local_fallback(
     script.write_text("# test control script\n")
 
     assert cli._resolve_start_script(str(script), local) == (str(script), False)
+
+
+def test_start_uses_the_configured_control_script_when_path_is_omitted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "configured-control.py"
+    script.write_text("# configured control script\n")
+    monkeypatch.setenv("SUPERVAIZER_SCRIPT_PATH", str(script))
+
+    assert cli._resolve_start_script(None, False) == (str(script), False)
