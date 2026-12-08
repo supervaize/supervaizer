@@ -139,22 +139,39 @@ class TestCloudRunDriverCharacterization:
         assert result.status == "not_found"
         delete_secrets.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("uri", "verified", "expected_health"),
+        [
+            ("https://agent.example.com", False, "unhealthy"),
+            (None, True, "unknown"),
+        ],
+    )
     def test_status_reports_health_for_service_url(
-        self, driver: CloudRunDriver, run_client: Mock, mocker: MockerFixture
+        self,
+        driver: CloudRunDriver,
+        run_client: Mock,
+        mocker: MockerFixture,
+        uri: str | None,
+        verified: bool,
+        expected_health: str,
     ) -> None:
-        run_client.get_service.return_value = _service()
-        mocker.patch.object(driver, "verify_health", return_value=False)
+        run_client.get_service.return_value = _service(uri=uri)
+        verify_health = mocker.patch.object(
+            driver, "verify_health", return_value=verified
+        )
 
         result = driver.get_service_status("agent", "dev")
 
-        assert result.model_dump(exclude_none=True) == {
-            "success": True,
-            "service_url": "https://agent.example.com",
-            "service_id": "service-id",
-            "revision": "revision-1",
-            "status": "running",
-            "health_status": "unhealthy",
-        }
+        assert result.success is True
+        assert result.service_url == uri
+        assert result.service_id == "service-id"
+        assert result.revision == "revision-1"
+        assert result.status == "running"
+        assert result.health_status == expected_health
+        if uri is None:
+            verify_health.assert_not_called()
+        else:
+            verify_health.assert_called_once_with(uri)
 
     def test_status_uses_exact_not_found_error(
         self, driver: CloudRunDriver, run_client: Mock
