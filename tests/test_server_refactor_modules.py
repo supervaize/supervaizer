@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -291,3 +292,14 @@ def test_server_applies_workspace_agent_bindings(server_fixture: Server) -> None
     assert [agent.server_agent_id for agent in server_fixture.agents] == [
         item["id"] for item in bindings
     ]
+
+
+def test_live_server_info_uses_current_time_when_start_time_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server_info.time, "time", lambda: 123.0)
+    server = SimpleNamespace(host="localhost", port=8080, agents=[])
+
+    info = server_info.get_server_info_from_live(server)
+
+    assert info.start_time == 123.0

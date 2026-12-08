@@ -2824,6 +2824,41 @@ def test_a2a_invalid_request_keeps_id_and_returns_validation_details(
     assert payload["error"]["data"]["errors"]
 
 
+def test_a2a_invalid_request_does_not_echo_input(server_fixture: Server) -> None:
+    secret = "private-request-value"
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_write_headers(server_fixture),
+        json={"id": "invalid-input", "method": {"credential": secret}},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["error"]["code"] == JSON_RPC_INVALID_PARAMS
+    assert secret not in response.text
+
+
+@pytest.mark.parametrize("request_key", ["action_request", "surface_request"])
+def test_a2a_rejects_nested_job_parameters_for_unknown_methods(
+    server_fixture: Server, request_key: str
+) -> None:
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_write_headers(server_fixture),
+        json={
+            "id": "nested-parameters",
+            "method": "unknown.method",
+            "params": {request_key: {"encrypted_agent_parameters": "private-value"}},
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == "nested-parameters"
+    assert payload["error"]["code"] == JSON_RPC_INVALID_PARAMS
+    assert payload["error"]["data"]["code"] == "invalid_encrypted_agent_parameters"
+    assert "private-value" not in response.text
+
+
 @pytest.mark.parametrize("case", ["invalid-keys", "unknown-kid"])
 def test_a2a_workspace_authorization_rejects_unusable_jwks(
     server_fixture: Server, monkeypatch: pytest.MonkeyPatch, case: str

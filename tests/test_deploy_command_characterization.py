@@ -435,6 +435,37 @@ def test_down_preserves_local_state_when_the_service_is_not_destroyed(
         provider.destroy_service.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("region", "expected_region"),
+    [(None, "us-east-1"), ("eu-west-2", "eu-west-2")],
+)
+def test_down_selects_the_requested_provider_target(
+    tmp_path: Path,
+    provider: Mock,
+    mocker: MockerFixture,
+    region: str | None,
+    expected_region: str,
+) -> None:
+    create_driver = mocker.patch.object(down, "create_driver", return_value=provider)
+
+    down.deploy_down(
+        "aws-app-runner",
+        name="dummy",
+        env="staging",
+        region=region,
+        project_id="chosen-project",
+        yes=True,
+        source_dir=tmp_path,
+    )
+
+    create_driver.assert_called_once_with(
+        "aws-app-runner", expected_region, "chosen-project"
+    )
+    provider.destroy_service.assert_called_once_with(
+        "dummy", "staging", keep_secrets=False
+    )
+
+
 def test_down_reports_directory_cleanup_failure_after_removing_state(
     tmp_path: Path, provider: Mock, command_output: StringIO, mocker: MockerFixture
 ) -> None:
