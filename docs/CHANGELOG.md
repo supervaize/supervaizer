@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **SDK docs for the docs site** (PR #215). The reference docs use the 2.0 API names. The release bump now updates the version line in `docs/model_reference/*.md`.
+
+### Fixed
+
+- **Workspace authorization default for production Studio** (PR #214). A `Server` with A2A endpoints and a `supervisor_account` on production Studio (`https://app.supervaize.com`) now enables workspace authorization by default. It derives the issuer and the workspace JWKS URL from the account. Explicit `workspace_authorization` settings and the `SUPERVAIZER_WORKSPACE_AUTH_*` variables take precedence. Set `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` to turn it off. Other Studio deployments must still supply their own settings.
+
 ## [2.0.0] - 2026-12-08
 
 What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
