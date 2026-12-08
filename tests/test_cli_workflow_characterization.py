@@ -316,3 +316,26 @@ def test_start_uses_the_configured_control_script_when_path_is_omitted(
     monkeypatch.setenv("SUPERVAIZER_SCRIPT_PATH", str(script))
 
     assert cli._resolve_start_script(None, False) == (str(script), False)
+
+
+def test_local_start_configures_the_server_endpoints_and_address(
+    mocker: MockerFixture,
+) -> None:
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(
+        os.environ,
+        {
+            "SUPERVAIZER_LOCAL_MODE": "true",
+            "SUPERVAIZER_PUBLIC_URL": "https://controller.example.test",
+        },
+        clear=True,
+    ):
+        cli._launch_local_fallback("127.0.0.2", 9012, False, "dev", "INFO")
+
+    launch.assert_called_once()
+    server = cast(Server, launch.call_args.args[0])
+    assert server.a2a_endpoints is True
+    assert server.host == "127.0.0.2"
+    assert server.port == 9012
+    assert server.public_url == "https://controller.example.test"

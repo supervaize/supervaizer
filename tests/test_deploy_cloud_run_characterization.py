@@ -390,3 +390,24 @@ class TestCloudRunDriverCharacterization:
             "Failed to check API artifactregistry.googleapis.com",
         ]
         assert run.call_count == 6
+
+
+def test_destroy_requests_deletion_of_each_service_secret(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+
+    result = driver.destroy_service("agent", "dev")
+
+    assert result.success is True
+    delete_secret = cast(Mock, driver.secret_client).delete_secret
+    assert {call.kwargs["name"] for call in delete_secret.call_args_list} == {
+        "projects/project-1/secrets/agent-dev-api-key",
+        "projects/project-1/secrets/agent-dev-rsa-key",
+        "projects/project-1/secrets/agent-dev-studio-api-key",
+    }
+    assert delete_secret.call_count == 3
