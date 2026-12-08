@@ -12,7 +12,9 @@
 
 
 import json
+from datetime import UTC, datetime
 from io import StringIO
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,6 +27,7 @@ from supervaizer.common import (
     ApiError,
     ApiSuccess,
     SvBaseModel,
+    _write_structured_log,
     configure_controller_logging,
     decrypt_value,
     encrypt_value,
@@ -229,6 +232,45 @@ def test_configure_controller_logging_outputs_cloud_logging_json(
     assert payload["key_preview"] == "***"
     assert payload["path"] == "/a2a"
     assert payload["reason"] == "invalid key"
+
+
+def test_write_structured_log_preserves_standard_metadata_and_extra_values() -> None:
+    """Structured logs retain metadata when event extras use standard field names."""
+    occurred_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    output = StringIO()
+
+    _write_structured_log(
+        {
+            "level": SimpleNamespace(name="INFO"),
+            "message": "event published",
+            "time": occurred_at,
+            "name": "supervaizer.events",
+            "module": "event",
+            "function": "publish",
+            "line": 42,
+            "extra": {
+                "message": "extra must not replace message",
+                "line": 900,
+                "request_id": "request-1",
+                "occurred_at": occurred_at,
+            },
+        },
+        output,
+    )
+
+    assert json.loads(output.getvalue()) == {
+        "severity": "INFO",
+        "message": "event published",
+        "timestamp": "2026-01-02T03:04:05+00:00",
+        "logger": "supervaizer.events",
+        "module": "event",
+        "function": "publish",
+        "line": 42,
+        "extra_message": "extra must not replace message",
+        "extra_line": 900,
+        "request_id": "request-1",
+        "occurred_at": str(occurred_at),
+    }
 
 
 def test_singleton() -> None:
