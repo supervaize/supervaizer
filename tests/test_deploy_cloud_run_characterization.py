@@ -411,3 +411,26 @@ def test_destroy_requests_deletion_of_each_service_secret(
         "projects/project-1/secrets/agent-dev-studio-api-key",
     }
     assert delete_secret.call_count == 3
+
+
+def test_plan_reports_default_port_and_image_update(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    service = _service()
+    service.template.containers[0].image = "old-image:tag"
+    cast(Mock, driver.run_client).get_service.return_value = service
+
+    plan = driver.plan_deployment("agent", "dev", "new-image:tag")
+
+    assert plan.target_port == 8000
+    assert len(plan.actions) == 1
+    action = plan.actions[0]
+    assert action.resource_type == ResourceType.SERVICE
+    assert action.action_type == ActionType.UPDATE
+    assert action.resource_name == "agent-dev"
+    assert (
+        action.description == "Update service image from old-image:tag to new-image:tag"
+    )

@@ -668,3 +668,48 @@ def test_scheduled_action_uses_fallback_identifiers(
     assert len(seen) == 1
     assert seen[0].step_id == "scheduled"
     assert seen[0].actor.user_id == "scheduled-step"
+
+
+def test_execute_scheduled_step_runs_declared_plain_method(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    module = ModuleType("scheduled_plain_method")
+    module.__dict__["run"] = lambda value: f"received:{value}"
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    method = f"{module.__name__}.run"
+    agent = SimpleNamespace(
+        action_ids=[], _declared_action_method_paths=lambda: {method}
+    )
+    job = _new_job("plain-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=method, params={"value": "input"})
+
+    assert (
+        execute_scheduled_step(
+            agent=cast(Agent, agent), job=job, case=case, update=update
+        )
+        == "received:input"
+    )
+
+
+def test_execute_scheduled_step_rejects_plain_method_without_owner(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    called: list[bool] = []
+    module = ModuleType("scheduled_unowned_method")
+    module.__dict__["run"] = lambda: called.append(True)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    job = _new_job("unowned-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=f"{module.__name__}.run")
+
+    with pytest.raises(ValueError, match="not an allowed agent method"):
+        execute_scheduled_step(agent=None, job=job, case=case, update=update)
+
+    assert called == []
