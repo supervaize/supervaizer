@@ -303,7 +303,7 @@ class TestLocalTesting:
     def test_test_local_success(
         self,
         mocker: MockerFixture,
-    ):
+    ) -> None:
         """Test successful local testing."""
         # Setup mocks
         mock_check_docker = mocker.patch(
@@ -315,7 +315,9 @@ class TestLocalTesting:
         mock_generate_secrets = mocker.patch(
             "supervaizer.deploy.commands.local._generate_test_secrets"
         )
-        mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+        mock_start_docker_compose = mocker.patch(
+            "supervaizer.deploy.commands.local._start_docker_compose"
+        )
         mock_wait_service = mocker.patch(
             "supervaizer.deploy.commands.local._wait_for_service"
         )
@@ -338,35 +340,45 @@ class TestLocalTesting:
 
         # Run test
         local_docker(
-            "test-service",
-            "dev",
-            8000,
-            True,
-            False,
-            30,
-            False,
-            False,
-            "src",
-            "supervaizer_control.py",
+            name="test-service",
+            env="dev",
+            port=8123,
+            generate_api_key=True,
+            generate_rsa=False,
+            timeout=30,
+            verbose=True,
+            docker_files_only=False,
+            source_dir="src",
+            controller_file="supervaizer_control.py",
         )
 
         # Verify calls
         mock_check_docker.assert_called_once()
         mock_docker_instance.generate_dockerfile.assert_called_once_with(
             controller_file="supervaizer_control.py",
-            app_port=8000,
+            app_port=8123,
         )
         mock_docker_instance.generate_dockerignore.assert_called_once()
         compose_kwargs = mock_docker_instance.generate_docker_compose.call_args.kwargs
-        assert compose_kwargs["port"] == 8000
+        assert compose_kwargs["port"] == 8123
         assert compose_kwargs["service_name"] == "test-service-dev"
         assert compose_kwargs["env_vars"]["SUPERVAIZER_API_KEY"] == "test-key"
-        mock_docker_instance.build_image.assert_called_once()
+        mock_docker_instance.build_image.assert_called_once_with(
+            "test-service-dev:local-test", verbose=True
+        )
         mock_generate_secrets.assert_called_once_with(True, False)
-        mock_wait_service.assert_called_once()
-        mock_run_health.assert_called_once()
-        mock_display_health.assert_called_once()
-        mock_display_info.assert_called_once()
+        mock_start_docker_compose.assert_called_once_with(verbose=True)
+        mock_wait_service.assert_called_once_with("http://localhost:8123", 30)
+        mock_run_health.assert_called_once_with("http://localhost:8123")
+        mock_display_health.assert_called_once_with({
+            "health_endpoint": {"success": True}
+        })
+        mock_display_info.assert_called_once_with(
+            "test-service-dev",
+            "http://localhost:8123",
+            8123,
+            {"SUPERVAIZER_API_KEY": "test-key"},
+        )
 
     def test_test_local_docker_unavailable(self, mocker: MockerFixture):
         """Test local testing with Docker unavailable."""
