@@ -744,3 +744,30 @@ class TestLogQueue:
         add_log_to_queue("t", "INFO", "m")
 
         listener.assert_called_once_with("t", "INFO", "m")
+
+
+def test_server_status_uses_live_server_and_configured_storage_path(
+    mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = Mock()
+    info = Mock(host="live-host", port=8001, environment="test", agents=[])
+    info.start_time = time.time() - 10
+    app = FastAPI()
+    app.state.server = server
+    request = admin_routes.Request({"type": "http", "app": app})
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+    live_info = mocker.patch(
+        "supervaizer.server.get_server_info_from_live", return_value=info
+    )
+    mocker.patch("psutil.virtual_memory", return_value=Mock(percent=50.0))
+    process = mocker.patch("psutil.Process")
+    process.return_value.memory_info.return_value.rss = 1024 * 1024
+    mocker.patch("psutil.cpu_percent", return_value=10.0)
+    mocker.patch("psutil.net_connections", return_value=[])
+    monkeypatch.setenv("DATA_STORAGE_PATH", "/custom/storage")
+
+    status = get_server_status(request)
+
+    live_info.assert_called_once_with(server)
+    assert status.host == "live-host"
+    assert status.storage_path == "/custom/storage"

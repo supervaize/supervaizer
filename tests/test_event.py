@@ -108,6 +108,7 @@ def test_case_start_event(case_fixture: Case, account_fixture: Account) -> None:
         "case": case_fixture.id,
     }
     assert case_start_event.details == case_fixture.registration_info
+    assert case_start_event.payload["object_type"] == "case"
 
 
 def test_case_update_event(
@@ -140,6 +141,7 @@ def test_job_start_confirmation_event(
     assert job_start_confirmation_event.type == EventType.JOB_START_CONFIRMATION
     assert job_start_confirmation_event.source == {"job": job_fixture.id}
     assert job_start_confirmation_event.details == job_fixture.registration_info
+    assert job_start_confirmation_event.payload["object_type"] == "job"
 
 
 def test_job_finished_event(job_fixture: Job, account_fixture: Account) -> None:

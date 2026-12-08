@@ -621,3 +621,50 @@ def test_scheduled_method_enforces_owning_agent_allowlist(
         with pytest.raises(ValueError, match="not an allowed agent method"):
             _execute_scheduled_method(method, {"value": "unsafe"}, allowlist)
         assert called == []
+
+
+def test_scheduled_action_uses_fallback_identifiers(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unnamed steps and jobs without a starter still identify their action."""
+    del isolated_scheduled_state
+    seen: list[ActionRequest] = []
+    module = ModuleType("scheduled_fallback_identifiers")
+
+    def follow_up(*, request: ActionRequest) -> None:
+        seen.append(request)
+
+    module.__dict__["follow_up"] = follow_up
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    agent = Agent(
+        name="Scheduler Agent",
+        version="1.0.0",
+        description="scheduled dispatch",
+        registration=build_agent_registration(
+            agent_slug="scheduler-agent",
+            display_name="Scheduler Agent",
+            a2ui_catalog_version="scheduler.1",
+            actions=["agent.custom.follow_up"],
+            surfaces=["agent.custom.follow_up"],
+        ),
+        action_methods=ActionMethods(
+            custom={
+                "follow_up": ActionMethod(
+                    method=f"{module.__name__}.follow_up", params={}
+                )
+            }
+        ),
+    )
+    job = _new_job("fallback-job", agent.name)
+    job.job_context.started_by = ""
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=f"{module.__name__}.follow_up")
+    update.name = None
+
+    execute_scheduled_step(agent=agent, job=job, case=case, update=update)
+
+    assert len(seen) == 1
+    assert seen[0].step_id == "scheduled"
+    assert seen[0].actor.user_id == "scheduled-step"
