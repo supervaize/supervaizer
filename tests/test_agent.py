@@ -65,6 +65,29 @@ def test_agent_secrets_not_found(agent_fixture: Agent) -> None:
         parameters_setup.definitions["nonexistent"]
 
 
+def test_agent_updates_parameters_only_with_ciphertext_and_setup(
+    agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decrypted_inputs: list[str] = []
+
+    def decrypt(_server: Server, ciphertext: str) -> str:
+        decrypted_inputs.append(ciphertext)
+        return json.dumps([{"name": "parameter1", "value": "updated"}])
+
+    monkeypatch.setattr(server_fixture.__class__, "decrypt", decrypt)
+    agent_fixture.update_parameters_from_server(server_fixture, None)
+    assert decrypted_inputs == []
+
+    agent_fixture.update_parameters_from_server(server_fixture, "encrypted-value")
+    assert decrypted_inputs == ["encrypted-value"]
+    assert agent_fixture.parameters_setup is not None
+    assert agent_fixture.parameters_setup.definitions["parameter1"].value == "updated"
+
+    agent_fixture.parameters_setup = None
+    agent_fixture.update_parameters_from_server(server_fixture, "other-ciphertext")
+    assert decrypted_inputs == ["encrypted-value"]
+
+
 def test_agent_update_agent_from_server(
     agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:

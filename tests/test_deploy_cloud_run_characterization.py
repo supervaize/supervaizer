@@ -434,3 +434,51 @@ def test_plan_reports_default_port_and_image_update(mocker: MockerFixture) -> No
     assert (
         action.description == "Update service image from old-image:tag to new-image:tag"
     )
+
+
+def test_prerequisites_check_uses_gcloud_with_failure_detection(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    run = mocker.patch.object(
+        cloud_run.subprocess,
+        "run",
+        side_effect=[
+            _completed("gcloud version"),
+            _completed("account@example.com"),
+            _completed("project-1"),
+            _completed("run.googleapis.com"),
+            _completed("secretmanager.googleapis.com"),
+            _completed("artifactregistry.googleapis.com"),
+        ],
+    )
+
+    assert driver.check_prerequisites() == []
+    assert [call.args[0] for call in run.call_args_list] == [
+        ["gcloud", "version"],
+        ["gcloud", "auth", "list", "--filter=status:ACTIVE", "--format=value(account)"],
+        ["gcloud", "config", "get-value", "project"],
+        ["gcloud", "services", "list", "--enabled", "--filter=name:run.googleapis.com"],
+        [
+            "gcloud",
+            "services",
+            "list",
+            "--enabled",
+            "--filter=name:secretmanager.googleapis.com",
+        ],
+        [
+            "gcloud",
+            "services",
+            "list",
+            "--enabled",
+            "--filter=name:artifactregistry.googleapis.com",
+        ],
+    ]
+    assert all(
+        call.kwargs == {"capture_output": True, "text": True, "check": True}
+        for call in run.call_args_list
+    )
