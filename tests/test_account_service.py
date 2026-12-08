@@ -159,6 +159,7 @@ def test_send_event_sync_success(
     mocker: MockerFixture,
 ) -> None:
     mock_post = mocker.patch("supervaizer.account_service._sync_httpx_client.post")
+    mock_log = mocker.patch("supervaizer.account_service.log")
     mock_post.return_value.status_code = 200
     mock_post.return_value.text = str(WAKEUP_EVENT_RESPONSE)
     mock_post.return_value.raise_for_status = mocker.Mock()
@@ -174,6 +175,11 @@ def test_send_event_sync_success(
     )
     assert isinstance(result, ApiSuccess)
     assert result.message == f"POST Event {event_fixture.type.name} sent"
+    success_messages = [str(call.args[0]) for call in mock_log.success.call_args_list]
+    assert any(
+        f"Event {event_fixture.type.name} sent" in message
+        for message in success_messages
+    )
 
 
 def test_send_event_sync_auth_error(
@@ -280,6 +286,7 @@ async def test_send_event_local_mode_skips_http(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+    mock_log = mocker.patch("supervaizer.account_service.log")
     mock_post = mocker.patch(
         "supervaizer.account_service._httpx_client.post",
         new=mocker.AsyncMock(),
@@ -292,6 +299,11 @@ async def test_send_event_local_mode_skips_http(
     assert isinstance(result, ApiSuccess)
     assert result.message == f"Event {event_fixture.type.name} skipped (local mode)"
     mock_post.assert_not_called()
+    debug_messages = [str(call.args[0]) for call in mock_log.debug.call_args_list]
+    assert any(
+        f"Local mode — skipping {event_fixture.type.name}" in message
+        for message in debug_messages
+    )
 
 
 @pytest.mark.asyncio
