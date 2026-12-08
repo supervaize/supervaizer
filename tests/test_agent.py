@@ -12,6 +12,7 @@
 
 import json
 import os
+import sys
 
 import httpx
 import pytest
@@ -25,7 +26,7 @@ from supervaizer import (
     ApiSuccess,
     Server,
 )
-from supervaizer.contracts import build_agent_registration
+from supervaizer.contracts import ActionRequest, build_agent_registration
 from supervaizer.parameter import ParametersSetup
 from tests.mock_api_responses import GET_AGENT_BY_SUCCESS_RESPONSE_DETAIL
 
@@ -389,6 +390,50 @@ def test_agent_v2_methods_are_added_to_v2_capabilities() -> None:
         "job.sync",
         AGENT_REFRESH_ACTION,
     ]
+
+
+def test_agent_dispatches_declared_action_with_configured_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(*, request: ActionRequest, required_value: str) -> dict[str, str]:
+        return {"request_id": request.request_id, "value": required_value}
+
+    monkeypatch.setattr(
+        sys.modules[__name__], "dispatch_handler", handler, raising=False
+    )
+    agent = Agent(
+        name="Dispatch Agent",
+        version="1.0.0",
+        registration=build_agent_registration(
+            agent_slug="dispatch-agent",
+            display_name="Dispatch Agent",
+            a2ui_catalog_version="test.0",
+            actions=["agent.custom.dispatch"],
+            surfaces=["agent.custom.dispatch"],
+        ),
+        action_methods=ActionMethods(
+            custom={
+                "dispatch": ActionMethod(
+                    method="tests.test_agent.dispatch_handler",
+                    params={"required_value": "configured"},
+                )
+            }
+        ),
+    )
+    request = ActionRequest(
+        request_id="request-1",
+        actor={"user_id": "user-1"},
+        workspace={"id": "workspace-1"},
+        mission_id="mission-1",
+        agent_slug="dispatch-agent",
+        surface="agent.custom.dispatch",
+        action="agent.custom.dispatch",
+    )
+
+    assert agent.execute_action_method("agent.custom.dispatch", request) == {
+        "request_id": "request-1",
+        "value": "configured",
+    }
 
 
 def test_agent_rejects_v2_registration_with_mismatched_slug() -> None:
