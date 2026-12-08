@@ -12,7 +12,7 @@ An agent can now adapt how Studio shows its work. Each declaration is optional, 
 
 ## How to declare them
 
-Names, views, layouts and Basic screens go in the optional `presentation` block of `build_v2_agent_registration()`. A default must be in its list of available values. Each Basic surface id must also be in `surfaces=`.
+Names, views, layouts and Basic screens go in the optional `presentation` block of the registration builder. A default must be in its list of available values. Each Basic surface id must also be in `surfaces=`.
 
 ```python
 presentation = {

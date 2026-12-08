@@ -17,24 +17,20 @@ Supervaizer does not contain agent business logic. Agents declare their resource
 
 ## Breaking changes (2.0)
 
-**2.0 removes the V2-prefixed Python API and wire keys** in this SDK (`AgentMethod` / `POST .../jobs` included). Upgrade your agent source when you adopt 2.0. You do not control Studio deployment.
+**2.0 removes the V2-prefixed Python API, the old wire keys, and the method-based job API.** Upgrade your agent source when you adopt 2.0.
 
 | Supervaizer | Studio |
 | --- | --- |
 | **2.0.0** | Supported on **Studio 1.23.0+** |
-| **&lt; 2.0** (1.x) | Still supported; **not** deprecated in the next Studio release after 1.23.0 |
+| **&lt; 2.0** (1.x) | Still supported in Studio, including the next release after 1.23.0 |
 
-| Was (pre-2.0) | Now |
-| --- | --- |
-| `V2ActionRequest`, `build_v2_agent_registration`, `supervaizer_v2_registration`, `@server.v2_action` | `ActionRequest`, `build_agent_registration`, `registration`, `@server.action` |
-| Payload `supervaizer_v2`, card `supervaizer.v2`, events `supervaizer.v2.job.*` | `registration`, flat `supervaizer`, `supervaizer.job.*` |
-| `AgentMethod` / `POST .../jobs` | `registration` + `POST /a2a` |
+The 2.0.0 release notes list the current Python and wire names.
 
 **Required upgrade path** (when you choose 2.0)
 
-1. `supervaizer migrate PATH` (dry-run) then `supervaizer migrate --write PATH` — rewrite identifiers; delete any reported `AgentMethod` / `methods=` usage.
+1. Run `supervaizer migrate PATH` to preview the changes. Apply them with `supervaizer migrate --write PATH`. Replace any usage marked `REMOVED`.
 2. Coding-agent skills: [supervaizer-migrate](skills/supervaizer-migrate/) (existing agents) and [supervaizer-integration](skills/supervaizer-integration/) (new or incomplete integrations).
-3. Contract docs: [2.0.0 release notes](docs/release_notes_v2_0_0.md), [Supervaizer concepts](docs/2026_05_SUPERVAIZER.md), [Protocols](docs/2026_05_PROTOCOLS.md), [feature map](docs/product/feature-map.md), [CHANGELOG Unreleased](docs/CHANGELOG.md), public guides at [docs.runwaize.com](https://docs.runwaize.com/docs/supervaizer-controller/), example [supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world).
+3. Contract docs: [2.0.0 release notes](docs/release_notes_v2_0_0.md), [Supervaizer concepts](docs/2026_05_SUPERVAIZER.md), [Protocols](docs/2026_05_PROTOCOLS.md), [feature map](docs/product/feature-map.md), [CHANGELOG Unreleased](docs/CHANGELOG.md), public guides at [docs.runwaize.com](https://docs.runwaize.com/docs/category/supervaizer-controller), example [supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world).
 
 ## Start Here
 

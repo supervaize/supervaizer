@@ -21,7 +21,7 @@ Pick a mode at the start. It controls how much of the interview you run, not whe
 | Mode | When | Interview | Build |
 | --- | --- | --- | --- |
 | **greenfield** | New integration, no control script yet | Full rounds (below), one round at a time | After the developer confirms the summary |
-| **upgrade** | The project already has `supervaizer_control.py` or a partial registration | Skip empty rounds: run `analyze-agent`, propose mission / job / case / step mapping and open topics in **one** message with recommendations and evidence from the code. If the code still uses the pre-2.0 `V2*` / `AgentMethod` API, run `supervaizer migrate` first (see `skills/supervaizer-migrate/`) | After one confirm on that blob (corrections OK; do not restart round 1 from scratch) |
+| **upgrade** | The project already has `supervaizer_control.py` or a partial registration | Skip empty rounds: run `analyze-agent`, propose mission / job / case / step mapping and open topics in **one** message with recommendations and evidence from the code. If the code still uses the pre-2.0 controller API, run `supervaizer migrate` first (see `skills/supervaizer-migrate/`) | After one confirm on that blob (corrections OK; do not restart round 1 from scratch) |
 | **recs-accepted** | The developer says “go with your recommendations”, “use your judgment”, or equivalent | Same as **upgrade**: one consolidated design message with numbered recommendations, then **one** confirm | Build after that single confirm |
 
 In **upgrade** and **recs-accepted**, you still ask when the code contradicts a recommendation or when an outside effect, cost, or human step is unclear. You do not re-run round 1–4 serially when the developer has already delegated the mapping to you.

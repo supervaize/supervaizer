@@ -58,7 +58,6 @@ import re
 import shutil
 import sys
 from collections.abc import Iterator
-from datetime import datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Union
@@ -526,15 +525,6 @@ def add_header(page_name: str) -> list[str]:
     return out
 
 
-def add_footer() -> list[str]:
-    """Add footer content with timestamp to the documentation."""
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    out = []
-    out.append("")
-    out.append(f"*Uploaded on {timestamp}*")
-    return out
-
-
 def generate_model_docs() -> None:
     # Get the supervaizer version
     try:
@@ -807,10 +797,7 @@ def generate_model_docs() -> None:
 
         output_file = LOCAL_MODEL_DOCS / filename
 
-        # Add timestamp at the bottom
-        out.extend(add_footer())
-
-        output_file.write_text("\n".join(out))
+        output_file.write_text("\n".join(out).rstrip() + "\n")
         print(f"✅ Wrote model reference for group '{group_name}' to {output_file}")
 
     # Copy to external documentation directory
@@ -894,15 +881,10 @@ def copy_to_docs_dir() -> None:
             # Read the content of the markdown file
             content = rewrite_links(md_file.read_text(), md_file, copied)
 
-            # Add footer to the content
-            footer_lines = add_footer()
-            content_with_footer = content + "\n" + "\n".join(footer_lines)
-
-            # Write the content with footer to the output directory
             output_path = EXTERNAL_REF_PATH / md_file.name
-            output_path.write_text(content_with_footer)
+            output_path.write_text(content)
 
-            print(f"✅ Copied {md_file} to {output_path} (with footer)")
+            print(f"✅ Copied {md_file} to {output_path}")
         except Exception as e:
             print(f"⚠️  Failed to copy {md_file}: {e}")
 
