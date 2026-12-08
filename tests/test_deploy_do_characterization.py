@@ -45,7 +45,11 @@ class TestDOAppPlatformCharacterization:
         mocker.patch.object(driver, "_get_registry_name", return_value="acme")
 
         plan = driver.plan_deployment(
-            "agent", "prod", "registry.digitalocean.com/acme/agent:next", port=9000
+            "agent",
+            "prod",
+            "registry.digitalocean.com/acme/agent:next",
+            port=9000,
+            env_vars={"MODE": "production"},
         )
 
         assert (plan.current_url, plan.current_status, plan.target_port) == (
@@ -60,6 +64,8 @@ class TestDOAppPlatformCharacterization:
             (ResourceType.REGISTRY, ActionType.NOOP),
         ]
         assert plan.actions[-1].resource_name == "acme"
+        assert plan.project_id == "project"
+        assert plan.target_env_vars == {"MODE": "production"}
 
     def test_plan_creates_missing_app_and_registry(
         self, driver: DOAppPlatformDriver, mocker: MockerFixture
