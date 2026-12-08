@@ -482,6 +482,22 @@ def test_structured_logging_filters_below_configured_level(
     ]
 
 
+def test_text_logging_filters_below_configured_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(STRUCTURED_LOG_FORMAT_ENV, raising=False)
+    output = StringIO()
+    sink_id = configure_controller_logging("ERROR", sink=output)
+    try:
+        log.warning("skip this warning")
+        log.error("keep this error")
+    finally:
+        log.remove(sink_id)
+
+    assert "skip this warning" not in output.getvalue()
+    assert "keep this error" in output.getvalue()
+
+
 def test_api_error_default_code_is_empty() -> None:
     error = ApiError(message="failed")
 
