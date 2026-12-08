@@ -47,15 +47,7 @@ EXPECTED_ROUTES: list[tuple[str, str, str]] = [
     ("/debug-queue", "GET", "debug_queue"),
     ("/api/console/execute", "POST", "execute_console_command"),
     ("/agents/{slug}/workbench", "GET", "workbench_page"),
-    ("/agents/{slug}/workbench/start", "POST", "workbench_start_job"),
     ("/agents/{slug}/workbench/jobs/{job_id}", "GET", "workbench_job_monitor"),
-    ("/agents/{slug}/workbench/jobs/{job_id}/stop", "POST", "workbench_stop_job"),
-    ("/agents/{slug}/workbench/jobs/{job_id}/status", "GET", "workbench_job_status"),
-    (
-        "/agents/{slug}/workbench/jobs/{job_id}/cases/{case_id}/answer",
-        "POST",
-        "workbench_answer_hitl",
-    ),
     (
         "/agents/{slug}/workbench/jobs/{job_id}/steps/{case_id}/{step_index}/execute",
         "POST",

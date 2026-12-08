@@ -11,15 +11,15 @@ from pydantic import ValidationError
 
 from supervaizer.contracts import (
     RULE_CHECKPOINT_RESUME_ACTION,
-    V2AgentCapabilities,
-    V2SetupFieldDefinition,
-    build_v2_agent_registration,
+    AgentCapabilities,
+    SetupFieldDefinition,
+    build_agent_registration,
 )
 
 
 def test_unknown_field_types_use_string_rules() -> None:
     """Unknown field types retain string validation and reject number rules."""
-    field = V2SetupFieldDefinition.model_validate({
+    field = SetupFieldDefinition.model_validate({
         "id": "agent_format",
         "label": "Agent format",
         "type": "agent_specific",
@@ -31,7 +31,7 @@ def test_unknown_field_types_use_string_rules() -> None:
     with pytest.raises(
         ValidationError, match=r"does not accept validation rules \['min'\]"
     ):
-        V2SetupFieldDefinition.model_validate({
+        SetupFieldDefinition.model_validate({
             "id": "agent_format",
             "label": "Agent format",
             "type": "agent_specific",
@@ -42,7 +42,7 @@ def test_unknown_field_types_use_string_rules() -> None:
 def test_list_fields_reject_nested_list_item_definitions() -> None:
     """List fields allow one level of item definitions only."""
     with pytest.raises(ValidationError, match=r"item fields \['nested'\] cannot"):
-        V2SetupFieldDefinition.model_validate({
+        SetupFieldDefinition.model_validate({
             "id": "contacts",
             "label": "Contacts",
             "type": "list",
@@ -59,7 +59,7 @@ def test_list_fields_reject_nested_list_item_definitions() -> None:
 
 def test_derived_action_collision_keeps_the_first_derived_metadata() -> None:
     """A bare declared id adopts the first generated action's scope and order."""
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="contacts-agent",
         display_name="Contacts agent",
         a2ui_catalog_version="test.0",
@@ -88,7 +88,7 @@ def test_derived_action_collision_keeps_the_first_derived_metadata() -> None:
 
 def test_rule_checkpoints_add_the_resume_action() -> None:
     """Checkpoint support supplies its required resume action."""
-    capabilities = V2AgentCapabilities.model_validate({
+    capabilities = AgentCapabilities.model_validate({
         "rule_checkpoints": {"phases": ["before"]},
     })
 

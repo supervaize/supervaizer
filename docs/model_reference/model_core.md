@@ -1,6 +1,6 @@
 # Model Reference Core
 
-**Version:** 1.13.0
+**Version:** 1.14.0
 
 ### `account.Account`
 
@@ -62,48 +62,30 @@ _No additional fields beyond parent class._
 
 **Inherits from:** [`common.SvBaseModel`](model_extra.md#commonsvbasemodel)
 
-        Agent model for the Supervaize Control API.
+Agent model for the Supervaize Control API.
 
-        This represents an agent that can be registered with the Supervaize Control API.
-        It contains metadata about the agent like name, version, description etc. as well as
-        the methods it supports and any parameter configurations.
+Agents declare a Supervaizer v2 ``registration`` contract for A2A/A2UI
+Studio integrations. All job/case operations use POST /a2a with an action
+surface.
 
-        The agent ID is automatically generated from the name and must match.
+The agent ID is deterministically derived from ``name`` via
+``shortuuid.uuid(name=name)``. Renaming an agent changes its ID.
 
-        Example:
-        ```python
-        Agent(
-    name="Email AI Agent",
-    author="@parthshr370",  # Author of the agent
-    developer="@alain_sv",  # Developer of the controller
-    maintainer="@aintainer",
-    editor="AI Editor",
-    version="1.0.0",
-    description="AI-powered email processing agent that can fetch, analyze, generate responses, and send/draft emails",
-    tags=["email", "ai", "automation", "communication"],
-    methods=AgentMethods(
-        job_start=process_email_method, # Job start method
-        job_stop=job_stop, # Job stop method
-        job_status=job_status, # Job status method
-        chat=None,
-        custom=None,
-    ),
-    parameters_setup=ParametersSetup.from_list([
-        Parameter(
-            name="IMAP_USERNAME",
-            description="IMAP username for email access",
-            is_environment=True,
-            is_secret=False,
+Example:
+    ```python
+    Agent(
+        name="Email AI Agent",
+        version="1.0.0",
+        description="AI-powered email processing agent",
+        registration=build_agent_registration(
+            agent_slug="email-ai-agent",
+            display_name="Email AI Agent",
+            a2ui_catalog_version="v1.0",
+            surfaces=["job.start"],
+            actions=["job.start"],
         ),
-        Parameter(
-            name="IMAP_PASSWORD",
-            description="IMAP password for email access",
-            is_environment=True,
-            is_secret=True,
-        ),
-    ]),
-)
-        ```
+    )
+    ```
 
 #### Model Fields
 
@@ -118,11 +100,10 @@ _No additional fields beyond parent class._
 | `version` | `str` | '' | Version string |
 | `release_notes_url` | `str` | `None` | URL for release notes matching this agent version |
 | `description` | `str` | '' | Description of what the agent does |
-| `introduction` | `V2AgentIntroduction` | `None` | Optional roster block (tagline, summary, example goals, avatar) |
-| `full_description` | `V2AgentFullDescription` | `None` | Optional long-form markdown or HTML for the agent detail page. The SDK only types and bounds it; Studio sanitizes it. |
+| `introduction` | `AgentIntroduction` | `None` | Optional roster block (tagline, summary, example goals, avatar) |
+| `full_description` | `AgentFullDescription` | `None` | Optional long-form markdown or HTML for the agent detail page. The SDK only types and bounds it; Studio sanitizes it. |
 | `billing_catalog` | `list[supervaizer.contracts.BillingCatalogItem]` | `None` | Optional billable SKUs (sku, unit, description) the agent reports consumption for. No prices; Studio prices them per workspace. |
 | `tags` | `list[str]` | `None` | Tags for categorizing the agent |
-| `methods` | `AgentMethods` | `None` | Methods supported by this agent |
 | `parameters_setup` | `ParametersSetup` | `None` | Parameter configuration |
 | `server_agent_id` | `str` | `None` | ID assigned by server - Do not set this manually |
 | `server_agent_status` | `str` | `None` | Current status on server - Do not set this manually |
@@ -132,166 +113,8 @@ _No additional fields beyond parent class._
 | `instructions_path` | `str` | 'supervaize_instructions.html' | Path where the supervaize instructions page is served (relative to agent path) |
 | `custom_routes` | `Any` | `None` | Optional FastAPI APIRouter; mounted on the API app at /api/agents/\{slug\}/... |
 | `data_resources` | `list[data_resource.DataResource]` | — | Data resources this agent exposes for Studio CRUD access |
-| `supervaizer_v2_registration` | `SupervaizerV2AgentRegistrationContract` | `None` | Optional Supervaizer v2 registration contract for A2A/A2UI Studio integrations |
-| `v2_methods` | `V2AgentMethods` | `None` | Optional agent-level Supervaizer v2 method declarations |
-
-### `agent.AgentMethod`
-
-**Inherits from:** [`agent.AgentMethodAbstract`](#agentagentmethodabstract)
-
-_No additional fields beyond parent class._
-
-### `agent.AgentMethodAbstract`
-
-Represents a method that can be called on an agent.
-
-Attributes:
-    name: Display name of the method
-    method: Name of the actual method in the project's codebase that will be called with the provided parameters
-    params: see below
-    fields: see below
-    description: Optional description of what the method does
-
-
-1. params : Dictionary format
-   A simple key-value dictionary of parameters what will be passed to the
-   AgentMethod.method as kwargs.
-   Example:
-
-```json
-{
-  "verbose": true,
-  "timeout": 60,
-  "max_retries": 3
-}
-```
-
-
-2. fields : Form fields format
-   These are the values that will be requested from the user in the Supervaize UI
-   and also passed as kwargs to the AgentMethod.method.
-   A list of field specifications for generating forms/UI, following the
-   django.forms.fields definition
-   see : https://docs.djangoproject.com/en/5.1/ref/forms/fields/
-   Each field is a dictionary with properties like:
-   - name: Field identifier
-   - type: Python type of the field for pydantic validation - note , ChoiceField and MultipleChoiceField are a list[str]
-   - field_type: Field type (one of: CharField, IntegerField, BooleanField, ChoiceField, MultipleChoiceField)
-   - choices: For choice fields, list of [value, label] pairs
-   - default: (optional) Default value for the field
-   - widget: UI widget to use (e.g. RadioSelect, TextInput)
-   - required: Whether field is required
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `name` | `str` | **required** | The name of the method |
-| `method` | `str` | **required** | The name of the method in the project's codebase that will be called with the provided parameters |
-| `params` | `dict[str, typing.Any]` | `None` | A simple key-value dictionary of parameters what will be passed to the AgentMethod.method as kwargs |
-| `fields` | `list[supervaizer.agent.AgentMethodField]` | `None` | A list of field specifications for generating forms/UI, following the django.forms.fields definition |
-| `description` | `str` | `None` | Optional description of what the method does |
-| `is_async` | `bool` | False | Whether the method is asynchronous |
-| `timeout` | `int` | 600 | Maximum automatic job duration in seconds. Use None for jobs that must run until Studio stops them manually. |
-| `nodes` | `CaseNodes` | `None` | The definition of the Case Nodes (=steps) for this method |
-
-#### Example
-
-```json
-
-{
-  "name": "start",
-  "method": "example_agent.example_synchronous_job_start",
-  "params": {
-    "action": "start"
-  },
-  "fields": [
-    {
-      "name": "Company to research",
-      "type": "str",
-      "field_type": "CharField",
-      "max_length": 100,
-      "required": true
-    }
-  ],
-  "description": "Start the collection of new competitor summary"
-}
-
-```
-
-### `agent.AgentMethodField`
-
-Represents a field specification for generating forms/UI in the Supervaize platform.
-
-Fields are used to define user input parameters that will be collected through
-the UI and passed as kwargs to the AgentMethod.method. They follow Django forms
-field definitions for consistency.
-
-
-- [Django Widgets](https://docs.djangoproject.com/en/5.2/ref/forms/widgets/)
-
-
-** field_type  - available field types ** [Django Field classes](https://docs.djangoproject.com/en/5.2/ref/forms/fields/#built-in-field-classes)
-
-    - `CharField` - Text input
-    - `IntegerField` - Number input
-    - `BooleanField` - Checkbox
-    - `ChoiceField` - Dropdown with options
-    - `MultipleChoiceField` - Multi-select
-    - `JSONField` - JSON data input
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `name` | `str` | **required** | The name of the field - displayed in the UI |
-| `type` | `Any` | **required** | Python type of the field for pydantic validation - note , ChoiceField and MultipleChoiceField are a list[str] |
-| `field_type` | `FieldTypeEnum` \| `str` | `CharField` | Field type for persistence |
-| `description` | `str` | `None` | Description of the field - displayed in the UI |
-| `choices` | `list[tuple[str, str]]` \| `list[str]` | `None` | For choice fields, list of [value, label] pairs |
-| `default` | `Any` | `None` | Default value for the field - displayed in the UI |
-| `widget` | `str` | `None` | UI widget to use (e.g. RadioSelect, TextInput) - as a django widget name |
-| `required` | `bool` | False | Whether field is required for form submission |
-
-#### Examples
-
-**Example 1:**
-
-```json
-
-{
-  "name": "color",
-  "type": "list[str]",
-  "field_type": "MultipleChoiceField",
-  "choices": [
-    [
-      "B",
-      "Blue"
-    ],
-    [
-      "R",
-      "Red"
-    ],
-    [
-      "G",
-      "Green"
-    ]
-  ],
-  "widget": "RadioSelect",
-  "required": true
-}
-
-```
-
-**Example 2:**
-
-```json
-
-{
-  "name": "age",
-  "type": "int",
-  "field_type": "IntegerField",
-  "widget": "NumberInput",
-  "required": false
-}
-
-```
+| `registration` | `AgentRegistration` | **required** | Supervaizer v2 registration contract for A2A/A2UI Studio integrations |
+| `action_methods` | `ActionMethods` | `None` | Optional agent-level Supervaizer v2 method declarations |
 
 ### `parameter.ParametersSetup`
 
@@ -411,7 +234,7 @@ public_url: full url (including scheme and port) to use for outbound connections
 | `public_key` | `RSAPublicKey` | **required** | RSA public key for secret parameters encryption - Used in agent-to-server communication - Not needed by user |
 | `public_url` | `str` | `None` | Public including scheme and port to use for inbound connections |
 | `api_key` | `str` | `None` | Force the API key to access the supervaizer endpoints - if not provided, a random key will be generated |
-| `workspace_authorization` | `V2WorkspaceAuthorizationSettings` | — | Optional Studio-signed workspace authorization verifier settings |
+| `workspace_authorization` | `WorkspaceAuthorizationSettings` | — | Optional Studio-signed workspace authorization verifier settings |
 
 #### Examples
 
@@ -445,4 +268,4 @@ public_url: full url (including scheme and port) to use for outbound connections
 ```
 
 
-*Uploaded on 2026-12-02 19:08:03*
+*Uploaded on 2026-12-06 19:30:05*

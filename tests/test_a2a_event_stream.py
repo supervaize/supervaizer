@@ -18,13 +18,11 @@ async def test_event_stream_continues_after_heartbeat_and_unsubscribes(
     server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(events, "HEARTBEAT_SECONDS", 0.01)
-    stream = events.stream_v2_events(server_fixture)
+    stream = events.stream_events(server_fixture)
     try:
         connected = await asyncio.wait_for(anext(stream), timeout=1)
         heartbeat = await asyncio.wait_for(anext(stream), timeout=1)
-        events.publish_v2_event(
-            server_fixture, "supervaizer.effect", {"id": "effect-1"}
-        )
+        events.publish_event(server_fixture, "supervaizer.effect", {"id": "effect-1"})
         effect = await asyncio.wait_for(anext(stream), timeout=1)
 
         assert connected["event"] == "supervaizer.connected"
@@ -35,4 +33,4 @@ async def test_event_stream_continues_after_heartbeat_and_unsubscribes(
     finally:
         await stream.aclose()
 
-    assert not server_fixture.app.state.supervaizer_v2_event_subscribers
+    assert not server_fixture.app.state.event_subscribers

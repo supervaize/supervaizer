@@ -13,24 +13,24 @@ from collections.abc import Awaitable, Callable
 from inspect import isawaitable
 from typing import Any
 
-from supervaizer.contracts import V2ActionRequest, V2ActionResult
+from supervaizer.contracts import ActionRequest, ActionResult
 
 
 async def _await(value: Awaitable[Any]) -> Any:
     return await value
 
 
-def _call(handler: Callable[[V2ActionRequest], Any], request: V2ActionRequest) -> Any:
+def _call(handler: Callable[[ActionRequest], Any], request: ActionRequest) -> Any:
     # ponytail: sync entry point; call it from a sync test, not inside a loop.
     result = handler(request)
     if isawaitable(result):
         result = asyncio.run(_await(result))
-    return V2ActionResult.model_validate(result)
+    return ActionResult.model_validate(result)
 
 
 def assert_confirm_idempotent(
-    handler: Callable[[V2ActionRequest], Any], request: V2ActionRequest
-) -> V2ActionResult:
+    handler: Callable[[ActionRequest], Any], request: ActionRequest
+) -> ActionResult:
     """Call ``handler`` twice with the same request; the replay must change nothing.
 
     Raises ``AssertionError`` when the second call reports an effect the first

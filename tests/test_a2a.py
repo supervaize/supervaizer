@@ -31,19 +31,19 @@ from fastapi.testclient import TestClient
 from supervaizer import (
     AGENT_REFRESH_ACTION,
     AGENT_REFRESH_EFFECT,
+    ActionMethod,
+    ActionMethods,
     Agent,
     Server,
-    V2AgentMethod,
-    V2AgentMethods,
-    build_v2_agent_registration,
+    build_agent_registration,
 )
 from supervaizer.access import API_KEYS
 from supervaizer.contracts import (
-    V2ActionRequest,
-    V2ActionResult,
-    V2Effect,
-    V2SurfaceRequest,
-    V2WorkspaceAuthorizationSettings,
+    ActionRequest,
+    ActionResult,
+    Effect,
+    SurfaceRequest,
+    WorkspaceAuthorizationSettings,
 )
 from supervaizer.protocol.a2a import (
     create_agent_card,
@@ -60,19 +60,19 @@ from supervaizer.protocol.a2a.controller import (
     SUPERVAIZER_ACTION_INVOKE_METHOD,
     SUPERVAIZER_SURFACE_LOAD_METHOD,
     dispatch_json_rpc,
-    register_v2_action_handler,
-    register_v2_surface_handler,
+    register_action_handler,
+    register_surface_handler,
 )
 from supervaizer.protocol.a2a.events import (
     A2A_EFFECT_EVENT,
-    subscribe_v2_events,
-    unsubscribe_v2_events,
+    subscribe_events,
+    unsubscribe_events,
 )
 from supervaizer.protocol.a2a.model import _agent_health_status
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
 
-def _test_agent_refresh(request: V2ActionRequest) -> dict[str, object]:
+def _test_agent_refresh(request: ActionRequest) -> dict[str, object]:
     return {
         "status": "ok",
         "effects": [{"type": AGENT_REFRESH_EFFECT, "request_id": request.request_id}],
@@ -152,28 +152,9 @@ def test_create_agent_card(agent_fixture: Agent) -> None:
     assert "docs_url" in card["api_endpoints"][0]
     assert card["api_endpoints"][0]["docs_url"] == f"{base_url}/docs"
 
-    # Test that the tools are correctly structured
+    # Registration-only agents expose no legacy method tools on the card.
     assert isinstance(card["tools"], list)
-    assert len(card["tools"]) > 0
-
-    # Verify all tools have the required fields
-    for tool in card["tools"]:
-        assert "name" in tool
-        assert "description" in tool
-        assert "input_schema" in tool
-        assert "type" in tool["input_schema"]
-        assert tool["input_schema"]["type"] == "object"
-        assert "properties" in tool["input_schema"]
-
-    # Check that job_start and job_status tools are included
-    tool_names = [tool["name"] for tool in card["tools"]]
-    assert "job_start" in tool_names
-    assert "job_status" in tool_names
-
-    # Check that custom methods are included in tools
-    if agent_fixture.methods.custom:
-        for name in agent_fixture.methods.custom:
-            assert name in tool_names
+    assert len(card["tools"]) == 0
 
     # No release notes declared: the card claims no changelog.
     assert card["version_info"] == {"current": agent_fixture.version}
@@ -212,14 +193,14 @@ def test_agent_card_urls_resolve_to_routes(server_fixture: Server) -> None:
         assert response.status_code in expected, f"{method} {url}"
 
 
-def test_create_agent_card_includes_supervaizer_v2_extension() -> None:
+def test_create_agent_card_includes_registration_under_supervaizer() -> None:
     agent = Agent(
         name="Agent Name",
         author="authorName",
         developer="Dev",
         version="1.0.0",
         description="description",
-        supervaizer_v2_registration={
+        registration={
             "agent": {
                 "id": "agent_name",
                 "slug": "agent-name",
@@ -231,7 +212,7 @@ def test_create_agent_card_includes_supervaizer_v2_extension() -> None:
                 "a2a_version": "0.2.6",
             },
             "a2a": {
-                "agent_card_url": "/.well-known/agents/v1.0.0/agent-name_agent.json",
+                "agent_card_url": "/.well-known/agents/agent-name_agent.json",
                 "controller_url": "/a2a",
             },
         },
@@ -239,8 +220,10 @@ def test_create_agent_card_includes_supervaizer_v2_extension() -> None:
 
     card = create_agent_card(agent, "https://agent.example.com")
 
-    assert card["supervaizer"]["v2"]["supervaizer_contract_version"] == 2
-    assert card["supervaizer"]["v2"]["a2a"]["controller_url"] == "/a2a"
+    assert card["supervaizer"]["supervaizer_contract_version"] == 2
+    assert card["supervaizer"]["a2a"]["controller_url"] == "/a2a"
+    assert "v2" not in card["supervaizer"]
+    assert "supervaizer.v2" not in card["supervaizer"]
 
 
 def test_create_agents_list(agent_fixture: Agent) -> None:
@@ -265,7 +248,7 @@ def test_create_agents_list(agent_fixture: Agent) -> None:
     assert "agent_card_url" in agent_entry
     assert (
         agent_entry["agent_card_url"]
-        == f"{base_url}/.well-known/agents/v{agent_fixture.version}/{agent_fixture.slug}_agent.json"
+        == f"{base_url}/.well-known/agents/{agent_fixture.slug}_agent.json"
     )
 
 
@@ -342,11 +325,9 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
     assert isinstance(agents_list["agents"], list)
     assert len(agents_list["agents"]) == 1
 
-    # Test the v1 agent card endpoint
+    # Test the agent card endpoint
     agent = server_fixture.agents[0]
-    response = client.get(
-        f"/.well-known/agents/v{agent.version}/{agent.slug}_agent.json"
-    )
+    response = client.get(f"/.well-known/agents/{agent.slug}_agent.json")
     assert response.status_code == 200
     agent_card = response.json()
 
@@ -549,19 +530,19 @@ def test_a2a_controller_dispatches_registered_v2_action(
         scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
     )
 
-    def start_job(request: V2ActionRequest) -> V2ActionResult:
+    def start_job(request: ActionRequest) -> ActionResult:
         assert request.action == "job.start"
         assert request.mission_id == "mission-1"
         assert request.job_id == "job-123"
         assert request.case_id == "case-123"
         assert request.step_id == "step-123"
-        return V2ActionResult(
+        return ActionResult(
             status="ok",
-            effects=[V2Effect(type="job.created", job_id="job-123")],
+            effects=[Effect(type="job.created", job_id="job-123")],
             setup_plan={"agent_descriptor": {"campaign_template_id": "opaque-id"}},
         )
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -595,12 +576,12 @@ def test_a2a_workspace_authorization_missing_token_blocks_action_handler(
     _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -627,12 +608,12 @@ def test_a2a_workspace_authorization_not_configured_blocks_action_handler(
     agent_slug = server_fixture.agents[0].slug
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -660,21 +641,19 @@ def test_a2a_workspace_binding_options_action_bootstraps_without_token(
     _enable_workspace_authorization_eddsa(server_fixture)
     captured: dict[str, object] = {}
 
-    def list_options(request: V2ActionRequest) -> V2ActionResult:
+    def list_options(request: ActionRequest) -> ActionResult:
         captured["workspace_authorization"] = request.workspace_authorization
-        return V2ActionResult(
+        return ActionResult(
             status="ok",
             effects=[
-                V2Effect(
+                Effect(
                     type="workspace_binding.options",
                     items=[{"value": "agent-workspace-1", "label": "Workspace 1"}],
                 )
             ],
         )
 
-    register_v2_action_handler(
-        server_fixture, "workspace_binding.options", list_options
-    )
+    register_action_handler(server_fixture, "workspace_binding.options", list_options)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -706,14 +685,12 @@ def test_a2a_workspace_binding_unknown_action_requires_token(
     _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def delete_binding(_request: V2ActionRequest) -> V2ActionResult:
+    def delete_binding(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(
-        server_fixture, "workspace_binding.delete", delete_binding
-    )
+    register_action_handler(server_fixture, "workspace_binding.delete", delete_binding)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -743,7 +720,7 @@ def test_a2a_workspace_binding_create_surface_bootstraps_without_token(
     _enable_workspace_authorization_eddsa(server_fixture)
     captured: dict[str, object] = {}
 
-    def load_create_surface(request: V2SurfaceRequest) -> dict[str, object]:
+    def load_create_surface(request: SurfaceRequest) -> dict[str, object]:
         captured["workspace_authorization"] = request.workspace_authorization
         return {
             "surface": "workspace_binding.create",
@@ -753,7 +730,7 @@ def test_a2a_workspace_binding_create_surface_bootstraps_without_token(
             },
         }
 
-    register_v2_surface_handler(
+    register_surface_handler(
         server_fixture, "workspace_binding.create", load_create_surface
     )
     client = TestClient(server_fixture.app)
@@ -795,8 +772,8 @@ def test_a2a_bootstrap_ignores_client_supplied_workspace_authorization(
         name = "workspace_binding.options"
         method = SUPERVAIZER_ACTION_INVOKE_METHOD
         params = _v2_action_payload(action=name, agent_slug=agent.slug)
-        handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
-        register_v2_action_handler(server_fixture, name, handler)
+        handler = mocker.Mock(return_value=ActionResult(status="ok"))
+        register_action_handler(server_fixture, name, handler)
     else:
         name = "workspace_binding.create"
         method = SUPERVAIZER_SURFACE_LOAD_METHOD
@@ -804,7 +781,7 @@ def test_a2a_bootstrap_ignores_client_supplied_workspace_authorization(
         handler = mocker.Mock(
             return_value={"surface": name, "document": {"type": "Form"}}
         )
-        register_v2_surface_handler(server_fixture, name, handler)
+        register_surface_handler(server_fixture, name, handler)
     params["workspace_authorization"] = forged
 
     response = TestClient(server_fixture.app).post(
@@ -833,8 +810,8 @@ def test_a2a_rejects_malformed_token_parts_before_action(
 ) -> None:
     agent = server_fixture.agents[0]
     _enable_workspace_authorization_eddsa(server_fixture)
-    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
-    register_v2_action_handler(server_fixture, "job.start", handler)
+    handler = mocker.Mock(return_value=ActionResult(status="ok"))
+    register_action_handler(server_fixture, "job.start", handler)
 
     response = TestClient(server_fixture.app).post(
         "/a2a",
@@ -861,15 +838,15 @@ def test_a2a_workspace_authorization_valid_token_reaches_action_handler(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     captured: dict[str, str] = {}
 
-    def start_job(request: V2ActionRequest) -> V2ActionResult:
+    def start_job(request: ActionRequest) -> ActionResult:
         assert request.workspace_authorization is not None
         captured["grant_id"] = request.workspace_authorization.grant_id
         captured["workspace_ref"] = (
             request.workspace_authorization.agent_workspace_ref or ""
         )
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -921,7 +898,7 @@ def _encrypted_parameters(
 
 
 def _enable_encrypted_parameters(agent: Agent) -> None:
-    agent.supervaizer_v2_registration = build_v2_agent_registration(
+    agent.registration = build_agent_registration(
         agent_slug=agent.slug,
         display_name=agent.name,
         a2ui_catalog_version="job-ui.1",
@@ -941,7 +918,7 @@ async def test_a2a_job_parameters_are_isolated_across_workers(
     all_started = asyncio.Event()
     workers: dict[str, str | None] = {}
 
-    async def start(request: V2ActionRequest) -> V2ActionResult:
+    async def start(request: ActionRequest) -> ActionResult:
         assert request.job_id is not None
         job_id = request.job_id
         assert request.encrypted_agent_parameters is None
@@ -957,9 +934,9 @@ async def test_a2a_job_parameters_are_isolated_across_workers(
         if parameter is not None:
             assert "fake-key" not in str(parameter)
             workers[job_id] = await asyncio.to_thread(parameter.get_secret_value)
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start)
+    register_action_handler(server_fixture, "job.start", start)
 
     async def launch(workspace: str, job: str, value: str | None) -> dict[str, Any]:
         params = _v2_action_payload(action="job.start", agent_slug=agent.slug)
@@ -1036,8 +1013,8 @@ def test_a2a_rejects_invalid_job_parameter_envelopes(
         _enable_encrypted_parameters(agent)
     if scenario == "no_parameter_setup":
         agent.parameters_setup = None
-    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
-    register_v2_action_handler(server_fixture, action, handler)
+    handler = mocker.Mock(return_value=ActionResult(status="ok"))
+    register_action_handler(server_fixture, action, handler)
     parameters = [{"name": "parameter1", "value": "fake-key-value"}]
     payload = {
         "undeclared": [{"name": "other-parameter", "value": "fake-key-value"}],
@@ -1136,12 +1113,12 @@ def test_a2a_workspace_authorization_rejects_untrusted_signature(
     _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         ed25519.Ed25519PrivateKey.generate(),
@@ -1180,12 +1157,12 @@ def test_a2a_workspace_authorization_uses_studio_server_audience(
     )
     captured: dict[str, str] = {}
 
-    def start_job(request: V2ActionRequest) -> V2ActionResult:
+    def start_job(request: ActionRequest) -> ActionResult:
         assert request.workspace_authorization is not None
         captured["server_id"] = request.workspace_authorization.server_id
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1221,12 +1198,12 @@ def test_a2a_workspace_authorization_uses_studio_agent_id(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     captured: dict[str, str] = {}
 
-    def start_job(request: V2ActionRequest) -> V2ActionResult:
+    def start_job(request: ActionRequest) -> ActionResult:
         assert request.workspace_authorization is not None
         captured["agent_id"] = request.workspace_authorization.agent_id
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1258,10 +1235,10 @@ def test_a2a_workspace_authorization_requires_studio_agent_id(
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture, studio_agent_id=None)
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
-        return V2ActionResult(status="ok")
+    def start_job(_request: ActionRequest) -> ActionResult:
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1297,13 +1274,13 @@ def test_a2a_workspace_authorization_valid_eddsa_token_reaches_action_handler(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     captured: dict[str, str] = {}
 
-    def start_job(request: V2ActionRequest) -> V2ActionResult:
+    def start_job(request: ActionRequest) -> ActionResult:
         assert request.workspace_authorization is not None
         captured["field_name_stays_exact"] = "workspace_authorization"
         captured["grant_id"] = request.workspace_authorization.grant_id
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1337,7 +1314,7 @@ def test_a2a_workspace_authorization_eddsa_jwks_token_reaches_action_handler(
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
     key = ed25519.Ed25519PrivateKey.generate()
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url="https://studio.example.test/.well-known/jwks.json",
@@ -1371,12 +1348,12 @@ def test_a2a_workspace_authorization_eddsa_jwks_token_reaches_action_handler(
     )
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -1419,7 +1396,7 @@ async def test_a2a_workspace_authorization_jwks_load_runs_off_event_loop(
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
     key = ed25519.Ed25519PrivateKey.generate()
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url="https://studio.example.test/.well-known/offloaded-jwks.json",
@@ -1448,8 +1425,8 @@ async def test_a2a_workspace_authorization_jwks_load_runs_off_event_loop(
         })
 
     monkeypatch.setattr("supervaizer.workspace_authorization.httpx.get", get_jwks)
-    register_v2_action_handler(
-        server_fixture, "job.start", lambda _request: V2ActionResult(status="ok")
+    register_action_handler(
+        server_fixture, "job.start", lambda _request: ActionResult(status="ok")
     )
 
     response = await dispatch_json_rpc(
@@ -1477,12 +1454,12 @@ def test_a2a_workspace_authorization_wrong_alg_fails_before_handler(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1519,12 +1496,12 @@ def test_a2a_workspace_authorization_non_object_header_fails_before_handler(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _sign_eddsa_jwt_parts(
         key,
         header=header,
@@ -1568,7 +1545,7 @@ def test_a2a_workspace_authorization_malformed_pem_fails_before_handler(
 ) -> None:
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         public_key_pem="not a pem public key",
@@ -1577,12 +1554,12 @@ def test_a2a_workspace_authorization_malformed_pem_fails_before_handler(
     key = ed25519.Ed25519PrivateKey.generate()
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1617,12 +1594,12 @@ def test_a2a_workspace_authorization_rsa_public_key_fails_before_handler(
     ed25519_key = ed25519.Ed25519PrivateKey.generate()
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         ed25519_key,
@@ -1680,7 +1657,7 @@ def test_a2a_workspace_authorization_malformed_jwks_key_fails_before_handler(
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
     key = ed25519.Ed25519PrivateKey.generate()
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url="https://studio.example.test/.well-known/invalid-jwks.json",
@@ -1695,17 +1672,17 @@ def test_a2a_workspace_authorization_malformed_jwks_key_fails_before_handler(
     )
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
     def get_jwks(_url: str, timeout: int) -> _JwksResponse:
         assert timeout == 5
         return _JwksResponse({"keys": [jwk]})
 
     monkeypatch.setattr("supervaizer.workspace_authorization.httpx.get", get_jwks)
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -1735,7 +1712,7 @@ def test_a2a_workspace_authorization_non_object_jwks_key_fails_before_handler(
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
     key = ed25519.Ed25519PrivateKey.generate()
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url="https://studio.example.test/.well-known/non-object-jwks.json",
@@ -1750,17 +1727,17 @@ def test_a2a_workspace_authorization_non_object_jwks_key_fails_before_handler(
     )
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
     def get_jwks(_url: str, timeout: int) -> _JwksResponse:
         assert timeout == 5
         return _JwksResponse({"keys": [key_entry]})
 
     monkeypatch.setattr("supervaizer.workspace_authorization.httpx.get", get_jwks)
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -1788,12 +1765,12 @@ def test_a2a_workspace_authorization_missing_scope_blocks_surface_handler(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def load_surface(_request: V2SurfaceRequest) -> dict[str, object]:
+    def load_surface(_request: SurfaceRequest) -> dict[str, object]:
         nonlocal called
         called = True
         return {"surface": "job.start", "document": {"type": "Form"}}
 
-    register_v2_surface_handler(server_fixture, "job.start", load_surface)
+    register_surface_handler(server_fixture, "job.start", load_surface)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1857,12 +1834,12 @@ def test_a2a_workspace_authorization_failures_block_action_handler(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = token_value or _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -1900,7 +1877,7 @@ def test_a2a_controller_serializes_v2_action_replay_safety(
         scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.sync"],
     )
 
-    def sync_job(_request: V2ActionRequest) -> dict[str, object]:
+    def sync_job(_request: ActionRequest) -> dict[str, object]:
         return {
             "status": "ok",
             "replay_safety": {
@@ -1910,7 +1887,7 @@ def test_a2a_controller_serializes_v2_action_replay_safety(
             },
         }
 
-    register_v2_action_handler(server_fixture, "job.sync", sync_job)
+    register_action_handler(server_fixture, "job.sync", sync_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -1943,10 +1920,10 @@ def test_a2a_controller_action_errors_do_not_leak_exception_details(
         scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
     )
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         raise RuntimeError("database password secret-value leaked")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -1980,13 +1957,13 @@ def test_a2a_controller_publishes_v2_action_effects(
         agent_slug=agent_slug,
         scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
     )
-    queue = subscribe_v2_events(server_fixture)
+    queue = subscribe_events(server_fixture)
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
-        return V2ActionResult(
+    def start_job(_request: ActionRequest) -> ActionResult:
+        return ActionResult(
             status="ok",
             effects=[
-                V2Effect(
+                Effect(
                     type="job.started",
                     job_id="job-123",
                     data={"started_at": datetime(2026, 11, 25, 10, 30, tzinfo=UTC)},
@@ -1995,7 +1972,7 @@ def test_a2a_controller_publishes_v2_action_effects(
         )
 
     try:
-        register_v2_action_handler(server_fixture, "job.start", start_job)
+        register_action_handler(server_fixture, "job.start", start_job)
         client = TestClient(server_fixture.app)
 
         response = client.post(
@@ -2025,7 +2002,7 @@ def test_a2a_controller_publishes_v2_action_effects(
             ],
         }
     finally:
-        unsubscribe_v2_events(server_fixture, queue)
+        unsubscribe_events(server_fixture, queue)
 
 
 def test_a2a_controller_dispatches_registered_v2_surface(
@@ -2038,7 +2015,7 @@ def test_a2a_controller_dispatches_registered_v2_surface(
         scopes=[SUPERVAIZER_SURFACE_LOAD_METHOD, "job.start"],
     )
 
-    def load_job_start(request: V2SurfaceRequest) -> dict[str, object]:
+    def load_job_start(request: SurfaceRequest) -> dict[str, object]:
         assert request.surface == "job.start"
         return {
             "surface": "job.start",
@@ -2046,7 +2023,7 @@ def test_a2a_controller_dispatches_registered_v2_surface(
             "document": {"type": "Form", "fields": []},
         }
 
-    register_v2_surface_handler(server_fixture, "job.start", load_job_start)
+    register_surface_handler(server_fixture, "job.start", load_job_start)
     client = TestClient(server_fixture.app)
 
     response = client.post(
@@ -2079,8 +2056,8 @@ def test_server_v2_action_decorator_registers_handler(server_fixture: Server) ->
         scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start.preview"],
     )
 
-    @server_fixture.v2_action("job.start.preview")
-    def preview_job_start(request: V2ActionRequest) -> dict[str, object]:
+    @server_fixture.action("job.start.preview")
+    def preview_job_start(request: ActionRequest) -> dict[str, object]:
         assert request.action == "job.start.preview"
         return {"status": "ok", "effects": [{"type": "job.start.previewed"}]}
 
@@ -2113,16 +2090,16 @@ def test_server_registers_agent_v2_method_handlers() -> None:
     agent = Agent(
         name="Agent Name",
         version="1.0.0",
-        supervaizer_v2_registration=build_v2_agent_registration(
+        registration=build_agent_registration(
             agent_id="agent-name",
             agent_slug="agent-name",
             display_name="Agent Name",
-            agent_card_url="/.well-known/agents/v1.0.0/agent-name_agent.json",
+            agent_card_url="/.well-known/agents/agent-name_agent.json",
             controller_url="/a2a",
             a2ui_catalog_version="test.0",
         ),
-        v2_methods=V2AgentMethods(
-            refresh=V2AgentMethod(method="tests.test_a2a._test_agent_refresh")
+        action_methods=ActionMethods(
+            refresh=ActionMethod(method="tests.test_a2a._test_agent_refresh")
         ),
     )
     server = Server(
@@ -2167,8 +2144,8 @@ def test_server_v2_surface_decorator_registers_handler(server_fixture: Server) -
         scopes=[SUPERVAIZER_SURFACE_LOAD_METHOD, "job.start"],
     )
 
-    @server_fixture.v2_surface("job.start")
-    def load_job_start(request: V2SurfaceRequest) -> dict[str, object]:
+    @server_fixture.surface("job.start")
+    def load_job_start(request: SurfaceRequest) -> dict[str, object]:
         assert request.surface == "job.start"
         return {
             "surface": "job.start",
@@ -2197,12 +2174,18 @@ def test_server_v2_surface_decorator_registers_handler(server_fixture: Server) -
 
 def test_v2_action_handlers_are_scoped_by_agent_slug(server_fixture: Server) -> None:
     first_slug = server_fixture.agents[0].slug
+    registration = build_agent_registration(
+        agent_slug="second-agent",
+        display_name="Second Agent",
+        a2ui_catalog_version="test-1.0.0",
+    ).model_dump(mode="json")
     second_agent = Agent(
         name="Second Agent",
         author="authorName",
         developer="Dev",
         version="1.0.0",
         description="description",
+        registration=registration,
     )
     server_fixture.agents.append(second_agent)
     key = _enable_workspace_authorization_eddsa(
@@ -2224,13 +2207,13 @@ def test_v2_action_handlers_are_scoped_by_agent_slug(server_fixture: Server) -> 
         scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
     )
 
-    register_v2_action_handler(
+    register_action_handler(
         server_fixture,
         "job.start",
         lambda _request: {"status": "ok", "effects": [{"type": "first-agent"}]},
         agent_slug=first_slug,
     )
-    register_v2_action_handler(
+    register_action_handler(
         server_fixture,
         "job.start",
         lambda _request: {"status": "ok", "effects": [{"type": "second-agent"}]},
@@ -2268,6 +2251,11 @@ def test_v2_action_handlers_are_scoped_by_agent_slug(server_fixture: Server) -> 
 def test_v2_action_registration_requires_agent_slug_for_multi_agent_server(
     server_fixture: Server,
 ) -> None:
+    registration = build_agent_registration(
+        agent_slug="second-agent",
+        display_name="Second Agent",
+        a2ui_catalog_version="test-1.0.0",
+    ).model_dump(mode="json")
     server_fixture.agents.append(
         Agent(
             name="Second Agent",
@@ -2275,13 +2263,14 @@ def test_v2_action_registration_requires_agent_slug_for_multi_agent_server(
             developer="Dev",
             version="1.0.0",
             description="description",
+            registration=registration,
         )
     )
 
     with pytest.raises(ValueError, match="agent_slug is required"):
-        server_fixture.register_v2_action(
+        server_fixture.register_action(
             "job.start",
-            lambda _request: V2ActionResult(status="ok"),
+            lambda _request: ActionResult(status="ok"),
         )
 
 
@@ -2329,7 +2318,7 @@ def _enable_workspace_authorization_with_rsa_public_key(
         )
         .decode("utf-8")
     )
-    server.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         public_key_pem=public_key_pem,
@@ -2354,7 +2343,7 @@ def _enable_workspace_authorization_eddsa(
         )
         .decode("utf-8")
     )
-    server.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         public_key_pem=public_key_pem,
@@ -2582,12 +2571,12 @@ def test_a2a_workspace_authorization_checks_list_audience(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     audiences = ["supervaizer-server:other"]
     if includes_server:
         audiences.append(f"supervaizer-server:{server_fixture.server_id}")
@@ -2625,7 +2614,7 @@ def test_a2a_workspace_authorization_rejects_invalid_jwks_key_id(
 ) -> None:
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url="https://studio.example.test/.well-known/jwks.json",
@@ -2633,10 +2622,10 @@ def test_a2a_workspace_authorization_rejects_invalid_jwks_key_id(
     )
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
     def unexpected_fetch(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Invalid key identifiers must not trigger a JWKS fetch")
@@ -2644,7 +2633,7 @@ def test_a2a_workspace_authorization_rejects_invalid_jwks_key_id(
     monkeypatch.setattr(
         "supervaizer.workspace_authorization.httpx.get", unexpected_fetch
     )
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         ed25519.Ed25519PrivateKey.generate(),
@@ -2676,7 +2665,7 @@ def test_a2a_workspace_authorization_jwks_outage_fails_closed(
 ) -> None:
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url="https://studio.example.test/.well-known/unavailable-jwks.json",
@@ -2684,10 +2673,10 @@ def test_a2a_workspace_authorization_jwks_outage_fails_closed(
     )
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
     def unavailable(url: str, *, timeout: int) -> None:
         assert url == "https://studio.example.test/.well-known/unavailable-jwks.json"
@@ -2695,7 +2684,7 @@ def test_a2a_workspace_authorization_jwks_outage_fails_closed(
         raise httpx.ConnectError("private network detail")
 
     monkeypatch.setattr("supervaizer.workspace_authorization.httpx.get", unavailable)
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         ed25519.Ed25519PrivateKey.generate(),
@@ -2729,12 +2718,12 @@ def test_a2a_workspace_authorization_rejects_non_base64_signature(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -2783,7 +2772,7 @@ def test_a2a_workspace_authorization_rejects_unusable_jwks(
     agent.server_agent_id = "studio-agent-1"
     key = ed25519.Ed25519PrivateKey.generate()
     jwks_url = f"https://studio.example.test/.well-known/{case}.json"
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url=jwks_url,
@@ -2791,10 +2780,10 @@ def test_a2a_workspace_authorization_rejects_unusable_jwks(
     )
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
     def get_jwks(url: str, *, timeout: int) -> _JwksResponse:
         assert url == jwks_url
@@ -2807,7 +2796,7 @@ def test_a2a_workspace_authorization_rejects_unusable_jwks(
         return _JwksResponse({"keys": keys})
 
     monkeypatch.setattr("supervaizer.workspace_authorization.httpx.get", get_jwks)
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -2843,7 +2832,7 @@ def test_a2a_rejects_non_object_jwks_payload(
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
     key = ed25519.Ed25519PrivateKey.generate()
-    server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         jwks_url="https://studio.example.test/.well-known/non-object.json",
@@ -2854,8 +2843,8 @@ def test_a2a_rejects_non_object_jwks_payload(
     mocker.patch(
         "supervaizer.workspace_authorization.httpx.get", return_value=jwks_response
     )
-    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
-    register_v2_action_handler(server_fixture, "job.start", handler)
+    handler = mocker.Mock(return_value=ActionResult(status="ok"))
+    register_action_handler(server_fixture, "job.start", handler)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -2901,8 +2890,8 @@ def test_a2a_rejects_untrusted_issuer_and_invalid_claims(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    handler = mocker.Mock(return_value=V2ActionResult(status="ok"))
-    register_v2_action_handler(server_fixture, "job.start", handler)
+    handler = mocker.Mock(return_value=ActionResult(status="ok"))
+    register_action_handler(server_fixture, "job.start", handler)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -2955,8 +2944,8 @@ def test_a2a_jwks_cache_separates_urls_and_key_ids(
         return _JwksResponse({"keys": keys})
 
     monkeypatch.setattr("supervaizer.workspace_authorization.httpx.get", get_jwks)
-    register_v2_action_handler(
-        server_fixture, "job.start", lambda _request: V2ActionResult(status="ok")
+    register_action_handler(
+        server_fixture, "job.start", lambda _request: ActionResult(status="ok")
     )
     client = TestClient(server_fixture.app)
     for url, kid, key in [
@@ -2964,7 +2953,7 @@ def test_a2a_jwks_cache_separates_urls_and_key_ids(
         (second_url, second_kid, second_key),
         (first_url, first_kid, first_key),
     ]:
-        server_fixture.workspace_authorization = V2WorkspaceAuthorizationSettings(
+        server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
             enabled=True,
             issuer="https://studio.example.test",
             jwks_url=url,
@@ -3001,12 +2990,12 @@ def test_a2a_rejects_token_for_a_different_workspace(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     called = False
 
-    def start_job(_request: V2ActionRequest) -> V2ActionResult:
+    def start_job(_request: ActionRequest) -> ActionResult:
         nonlocal called
         called = True
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -3041,12 +3030,12 @@ def test_a2a_awaits_async_action_handler_with_verified_workspace(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     received: list[str] = []
 
-    async def start_job(request: V2ActionRequest) -> V2ActionResult:
+    async def start_job(request: ActionRequest) -> ActionResult:
         assert request.workspace_authorization is not None
         received.append(request.workspace_authorization.grant_id)
-        return V2ActionResult(status="ok")
+        return ActionResult(status="ok")
 
-    register_v2_action_handler(server_fixture, "job.start", start_job)
+    register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,
@@ -3102,12 +3091,12 @@ def test_a2a_awaits_async_surface_handler_with_verified_workspace(
     key = _enable_workspace_authorization_eddsa(server_fixture)
     received: list[str] = []
 
-    async def load_surface(request: V2SurfaceRequest) -> dict[str, object]:
+    async def load_surface(request: SurfaceRequest) -> dict[str, object]:
         assert request.workspace_authorization is not None
         received.append(request.workspace_authorization.grant_id)
         return {"surface": "job.start", "document": {"type": "Form"}}
 
-    register_v2_surface_handler(server_fixture, "job.start", load_surface)
+    register_surface_handler(server_fixture, "job.start", load_surface)
     token = _workspace_authorization_eddsa_token(
         server_fixture,
         key,

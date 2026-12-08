@@ -19,50 +19,49 @@ import pytest
 from pydantic import ValidationError
 
 from supervaizer.contracts import (
+    ACTION_CONTEXT_ASSIGN,
     AGENT_REFRESH_ACTION,
     API_VERSION,
     MISSION_METADATA_HEADER,
-    V2_ACTION_CONTEXT_ASSIGN,
-    AgentMethodsContract,
+    A2UIResourceImportDocument,
+    ActionDefinition,
+    ActionMethod,
+    ActionMethods,
+    ActionRequest,
+    ActionResult,
+    AgentCapabilities,
+    AgentRegistration,
+    AwaitingState,
+    CaseSnapshot,
+    ContextAssignment,
+    ContextAssignmentItem,
     ControllerContract,
     ControllerEndpoint,
+    DashboardDefinition,
+    DashboardWidgetDataRef,
+    DashboardWidgetDefinition,
+    DashboardWidgetVisualization,
     DataResourceContextContract,
+    Effect,
     EventType,
+    JobSetupPolicy,
+    JobStateSnapshot,
+    JobSyncPolicy,
+    JobSyncResult,
+    MissionContext,
+    ReplaySafetyMetadata,
+    ResourceDefinition,
+    ResourceFieldDefinition,
     ServerRegistrationContract,
-    SupervaizerV2AgentRegistrationContract,
-    V2A2UIResourceImportDocument,
-    V2ActionDefinition,
-    V2ActionRequest,
-    V2ActionResult,
-    V2AgentCapabilities,
-    V2AgentMethod,
-    V2AgentMethods,
-    V2AwaitingState,
-    V2CaseSnapshot,
-    V2ContextAssignment,
-    V2ContextAssignmentItem,
-    V2DashboardDefinition,
-    V2DashboardWidgetDataRef,
-    V2DashboardWidgetDefinition,
-    V2DashboardWidgetVisualization,
-    V2Effect,
-    V2JobSetupPolicy,
-    V2JobStateSnapshot,
-    V2JobSyncPolicy,
-    V2JobSyncResult,
-    V2MissionContext,
-    V2ReplaySafetyMetadata,
-    V2ResourceDefinition,
-    V2ResourceFieldDefinition,
-    V2StepSnapshot,
-    V2SurfaceDefinition,
-    V2SurfaceRequest,
-    V2SurfaceResult,
-    V2VerifiedWorkspaceContext,
-    V2WorkspaceAuthorizationSettings,
-    V2WorkspaceBindingDefinition,
+    StepSnapshot,
+    SurfaceDefinition,
+    SurfaceRequest,
+    SurfaceResult,
+    VerifiedWorkspaceContext,
+    WorkspaceAuthorizationSettings,
+    WorkspaceBindingDefinition,
+    build_agent_registration,
     build_data_resource_context_headers,
-    build_v2_agent_registration,
     controller_contract_info,
     decode_mission_metadata_header,
     encode_mission_metadata_header,
@@ -141,16 +140,10 @@ def test_controller_contract_endpoints_are_api_prefixed() -> None:
     info = controller_contract_info()
 
     assert API_VERSION == "v1"
-    assert info["controller_contract_version"] == "1.0"
+    assert info["controller_contract_version"] == "1.1"
     assert info["api_base_path"] == "/api"
-    assert (
-        info["endpoints"]["POST_AGENT_JOB_START"]
-        == "/api/supervaizer/agents/{agent_slug}/jobs"
-    )
-    assert (
-        info["endpoints"]["POST_AGENT_STATUS"]
-        == "/api/supervaizer/agents/{agent_slug}/status"
-    )
+    assert info["endpoints"]["GET_JOB_STATUS"] == "/api/supervaizer/jobs/{job_id}"
+    assert info["endpoints"]["GET_AGENT_BY_ID"] == "/api/supervaizer/agent/{agent_id}"
     assert (
         info["endpoints"]["DATA_RESOURCE"]
         == "/api/agents/{agent_slug}/data/{resource_name}/"
@@ -159,6 +152,8 @@ def test_controller_contract_endpoints_are_api_prefixed() -> None:
         info["endpoints"]["POST_CONTROLLER_REGISTRATION_REFRESH"]
         == "/api/supervaizer/registration/refresh"
     )
+    assert "POST_AGENT_JOB_START" not in info["endpoints"]
+    assert "POST_AGENT_METHOD_FIELD_VALIDATION" not in info["endpoints"]
     assert "POST_AGENT_JOB_START_DYNAMIC_CHOICES" not in info["endpoints"]
 
 
@@ -195,7 +190,7 @@ def test_event_type_agent_anomaly_members_are_not_aliases() -> None:
 
 
 def test_v2_effect_has_typed_common_fields() -> None:
-    effect = V2Effect(
+    effect = Effect(
         type="resource.imported",
         job_id="job-1",
         resource="campaign_contacts",
@@ -224,7 +219,7 @@ def test_v2_effect_has_typed_common_fields() -> None:
 
 
 def test_v2_case_snapshot_accepts_public_metadata() -> None:
-    case = V2CaseSnapshot(
+    case = CaseSnapshot(
         id="enrollment-1",
         metadata={"interview_url": "https://app.example.com/interview/tok-abc"},
     )
@@ -235,18 +230,18 @@ def test_v2_case_snapshot_accepts_public_metadata() -> None:
 
 
 def test_v2_snapshot_optional_fields_stay_off_the_wire_when_unset() -> None:
-    bare = V2CaseSnapshot(
-        id="c", steps=[V2StepSnapshot(id="s", activity="operation", status="completed")]
+    bare = CaseSnapshot(
+        id="c", steps=[StepSnapshot(id="s", activity="operation", status="completed")]
     ).model_dump(mode="json")
     assert not {"started_at", "finished_at"} & bare.keys()
     assert not {"cost", "is_final"} & bare["steps"][0].keys()
 
-    full = V2CaseSnapshot(
+    full = CaseSnapshot(
         id="c",
         started_at="2026-11-16T10:00:00Z",
         finished_at="2026-11-16T10:05:00Z",
         steps=[
-            V2StepSnapshot(
+            StepSnapshot(
                 id="s",
                 activity="operation",
                 status="completed",
@@ -262,17 +257,15 @@ def test_v2_snapshot_optional_fields_stay_off_the_wire_when_unset() -> None:
 
 
 def test_v2_snapshot_tags_omit_or_clear_explicitly() -> None:
-    unset = V2CaseSnapshot(
-        id="c", steps=[V2StepSnapshot(id="s", activity="operation", status="completed")]
+    unset = CaseSnapshot(
+        id="c", steps=[StepSnapshot(id="s", activity="operation", status="completed")]
     ).model_dump(mode="json")
-    cleared = V2CaseSnapshot(
+    cleared = CaseSnapshot(
         id="c",
         tags=[],
-        steps=[
-            V2StepSnapshot(id="s", activity="operation", status="completed", tags=[])
-        ],
+        steps=[StepSnapshot(id="s", activity="operation", status="completed", tags=[])],
     ).model_dump(mode="json")
-    tagged = V2CaseSnapshot(id="c", tags=[" review "]).model_dump(mode="json")
+    tagged = CaseSnapshot(id="c", tags=[" review "]).model_dump(mode="json")
 
     assert "tags" not in unset
     assert "tags" not in unset["steps"][0]
@@ -284,30 +277,14 @@ def test_v2_snapshot_tags_omit_or_clear_explicitly() -> None:
 @pytest.mark.parametrize("tags", [[""], ["review", "review"]])
 def test_v2_snapshot_tags_reject_blank_or_duplicate_values(tags: list[str]) -> None:
     with pytest.raises(ValidationError, match="tags must not"):
-        V2CaseSnapshot(id="c", tags=tags)
+        CaseSnapshot(id="c", tags=tags)
 
 
 def test_v2_action_result_validates_job_state() -> None:
     with pytest.raises(ValidationError):
-        V2ActionResult.model_validate({
+        ActionResult.model_validate({
             "status": "ok",
             "job_state": {"job": {"id": "missing-required-fields"}},
-        })
-
-
-def test_agent_method_contract_exports_timeout_metadata() -> None:
-    server_schema = ServerRegistrationContract.model_json_schema()
-    method_schema = server_schema["$defs"]["AgentMethodContract"]
-
-    assert method_schema["properties"]["is_async"]["default"] is False
-    assert method_schema["properties"]["timeout"]["default"] == 600
-
-
-def test_agent_methods_contract_rejects_job_poll() -> None:
-    with pytest.raises(ValidationError, match="job_poll was removed"):
-        AgentMethodsContract.model_validate({
-            "job_start": {"name": "start", "method": "agent.start"},
-            "job_poll": {"name": "poll", "method": "agent.poll"},
         })
 
 
@@ -317,18 +294,19 @@ def test_resolve_controller_endpoint() -> None:
     assert (
         resolve_controller_endpoint(
             contract,
-            ControllerEndpoint.POST_AGENT_JOB_START,
-            agent_slug="agent-interviewer",
+            ControllerEndpoint.GET_JOB_STATUS,
+            job_id="job-1",
         )
-        == "/api/supervaizer/agents/agent-interviewer/jobs"
+        == "/api/supervaizer/jobs/job-1"
     )
     assert (
         resolve_controller_endpoint(
             contract,
-            ControllerEndpoint.POST_AGENT_STATUS,
-            agent_slug="agent-interviewer",
+            ControllerEndpoint.POST_AGENT_CASE_UPDATE,
+            job_id="job-1",
+            case_id="case-1",
         )
-        == "/api/supervaizer/agents/agent-interviewer/status"
+        == "/api/supervaizer/jobs/job-1/cases/case-1/update"
     )
     assert (
         resolve_controller_endpoint(
@@ -374,9 +352,7 @@ def test_data_resource_context_headers() -> None:
 def test_v2_agent_interviewer_registration_fixture() -> None:
     fixture = load_v2_fixture("agent_interviewer_mvp.json")
 
-    registration = SupervaizerV2AgentRegistrationContract.model_validate(
-        fixture["registration"]
-    )
+    registration = AgentRegistration.model_validate(fixture["registration"])
 
     assert registration.supervaizer_contract_version == 2
     assert registration.versions.a2ui_version == "v0.8"
@@ -441,7 +417,7 @@ def test_v2_agent_interviewer_registration_fixture() -> None:
 
 
 def test_v2_resource_field_options_source_is_typed() -> None:
-    field = V2ResourceFieldDefinition.model_validate({
+    field = ResourceFieldDefinition.model_validate({
         "id": "contact_id",
         "label": "Contact",
         "type": "resource_ref",
@@ -461,7 +437,7 @@ def test_v2_resource_field_options_source_is_typed() -> None:
 
 
 def test_build_v2_agent_registration_defaults_identity_and_urls() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="hello-world",
         display_name="Hello World",
         a2ui_catalog_version="hello-ui.1",
@@ -473,7 +449,7 @@ def test_build_v2_agent_registration_defaults_identity_and_urls() -> None:
         registration.a2a.agent_card_url == "/.well-known/agents/hello-world_agent.json"
     )
 
-    explicit = build_v2_agent_registration(
+    explicit = build_agent_registration(
         agent_id="agent-123",
         agent_slug="hello-world",
         display_name="Hello World",
@@ -492,7 +468,7 @@ def test_build_v2_agent_registration_defaults_identity_and_urls() -> None:
 @pytest.mark.parametrize("scope", ["job", "workspace"])
 def test_basic_row_actions_require_registered_job_scope(scope: str) -> None:
     def register():
-        return build_v2_agent_registration(
+        return build_agent_registration(
             agent_slug="aidan",
             display_name="Aidan",
             a2ui_catalog_version="1",
@@ -516,7 +492,7 @@ def test_basic_row_actions_require_registered_job_scope(scope: str) -> None:
 
 
 def test_v2_registration_agent_presentation_round_trips() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="aidan",
         display_name="Aidan",
         a2ui_catalog_version="aidan.1",
@@ -547,17 +523,76 @@ def test_v2_registration_agent_presentation_round_trips() -> None:
         "plural": "Contacts",
     }
     assert payload["presentation"]["collection"]["default_view"] == "list"
-    assert (
-        SupervaizerV2AgentRegistrationContract.model_validate(payload).model_dump(
-            mode="json"
-        )
-        == payload
+    assert AgentRegistration.model_validate(payload).model_dump(mode="json") == payload
+
+
+@pytest.mark.parametrize(
+    "case_presentation",
+    [
+        {},
+        {"layouts": ["horizontal"]},
+        {"layouts": ["vertical"], "default_layout": "vertical"},
+        {"layouts": ["horizontal", "vertical"], "default_layout": "horizontal"},
+    ],
+)
+def test_v2_case_presentation_round_trips(case_presentation: dict[str, Any]) -> None:
+    registration = build_agent_registration(
+        agent_slug="agent",
+        display_name="Agent",
+        a2ui_catalog_version="1",
+        presentation={"case": case_presentation},
     )
+    expected = {"layouts": [], **case_presentation}
+    payload = registration.model_dump(mode="json")
+    assert payload["presentation"]["case"] == expected
+    assert AgentRegistration.model_validate(payload).model_dump(mode="json") == payload
+    assert (
+        importlib
+        .import_module("supervaizer")
+        .CasePresentation.model_validate(case_presentation)
+        .model_dump(mode="json")
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    "case_presentation",
+    [
+        {"default_layout": "vertical"},
+        {"layouts": ["horizontal"], "default_layout": "vertical"},
+    ],
+)
+def test_v2_case_presentation_rejects_unavailable_default(
+    case_presentation: dict[str, Any],
+) -> None:
+    with pytest.raises(
+        ValidationError,
+        match=r"presentation\.case\.default_layout must be listed in layouts",
+    ):
+        build_agent_registration(
+            agent_slug="agent",
+            display_name="Agent",
+            a2ui_catalog_version="1",
+            presentation={"case": case_presentation},
+        )
+
+
+@pytest.mark.parametrize("field", ["layouts", "default_layout"])
+def test_v2_case_presentation_rejects_collection_only_layout(field: str) -> None:
+    with pytest.raises(ValidationError, match=field):
+        build_agent_registration(
+            agent_slug="agent",
+            display_name="Agent",
+            a2ui_catalog_version="1",
+            presentation={
+                "case": {field: ["dialog"] if field == "layouts" else "dialog"}
+            },
+        )
 
 
 def test_v2_registration_presentation_rejects_unavailable_values_and_surfaces() -> None:
     with pytest.raises(ValidationError, match="default_view must be listed"):
-        build_v2_agent_registration(
+        build_agent_registration(
             agent_slug="aidan",
             display_name="Aidan",
             a2ui_catalog_version="aidan.1",
@@ -565,7 +600,7 @@ def test_v2_registration_presentation_rejects_unavailable_values_and_surfaces() 
         )
 
     with pytest.raises(ValidationError, match="references undeclared surface"):
-        build_v2_agent_registration(
+        build_agent_registration(
             agent_slug="aidan",
             display_name="Aidan",
             a2ui_catalog_version="aidan.1",
@@ -573,7 +608,7 @@ def test_v2_registration_presentation_rejects_unavailable_values_and_surfaces() 
         )
 
     with pytest.raises(ValidationError, match="presentation labels must not be blank"):
-        build_v2_agent_registration(
+        build_agent_registration(
             agent_slug="aidan",
             display_name="Aidan",
             a2ui_catalog_version="aidan.1",
@@ -584,7 +619,7 @@ def test_v2_registration_presentation_rejects_unavailable_values_and_surfaces() 
 @pytest.mark.parametrize("enabled", [None, False, True])
 def test_v2_encrypted_job_parameters_are_opt_in(enabled: bool | None) -> None:
     options = {} if enabled is None else {"encrypted_job_parameters": enabled}
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="hello-world",
         display_name="Hello World",
         a2ui_catalog_version="hello-ui.1",
@@ -597,13 +632,13 @@ def test_v2_encrypted_job_parameters_are_opt_in(enabled: bool | None) -> None:
     assert ("encrypted_job_parameters" in capabilities) is (enabled is True)
     if enabled:
         assert capabilities["encrypted_job_parameters"] is True
-    restored = SupervaizerV2AgentRegistrationContract.model_validate(payload)
+    restored = AgentRegistration.model_validate(payload)
     assert restored.capabilities.encrypted_job_parameters is (enabled is True)
 
 
 def test_v2_encrypted_job_parameters_requires_job_start() -> None:
     with pytest.raises(ValidationError, match="requires a declared job.start action"):
-        build_v2_agent_registration(
+        build_agent_registration(
             agent_slug="hello-world",
             display_name="Hello World",
             a2ui_catalog_version="hello-ui.1",
@@ -617,7 +652,7 @@ def test_v2_scheduled_start_registration_round_trip(
     scheduled_start: bool | None,
 ) -> None:
     options = {} if scheduled_start is None else {"scheduled_start": scheduled_start}
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="hello-world",
         display_name="Hello World",
         a2ui_catalog_version="hello-ui.1",
@@ -630,7 +665,7 @@ def test_v2_scheduled_start_registration_round_trip(
     assert capabilities.get("scheduled_start", False) is (scheduled_start is True)
     assert ("scheduled_start" in capabilities) is (scheduled_start is True)
     assert "job.schedule" not in [action["id"] for action in capabilities["actions"]]
-    restored = SupervaizerV2AgentRegistrationContract.model_validate(payload)
+    restored = AgentRegistration.model_validate(payload)
     assert restored.capabilities.scheduled_start is (scheduled_start is True)
     assert restored.model_dump(mode="json") == payload
 
@@ -647,9 +682,9 @@ def test_v2_scheduled_start_requires_job_start_after_derived_actions() -> None:
         ValidationError,
         match="capabilities.scheduled_start requires a declared job.start action",
     ):
-        build_v2_agent_registration(**details)
+        build_agent_registration(**details)
 
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         **details,
         job_policy={"setup": {}},
     )
@@ -658,7 +693,7 @@ def test_v2_scheduled_start_requires_job_start_after_derived_actions() -> None:
 
 
 def test_build_v2_agent_registration_derives_capabilities() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_id="hello",
         agent_slug="hello-world",
         display_name="Hello World",
@@ -790,18 +825,18 @@ def test_build_v2_agent_registration_derives_capabilities() -> None:
 
 
 def test_build_v2_agent_registration_derives_agent_method_actions() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_id="hello",
         agent_slug="hello-world",
         display_name="Hello World",
         agent_card_url="/.well-known/agents/v1/hello-world_agent.json",
         controller_url="/a2a",
         a2ui_catalog_version="supervaizer-v2-local.0",
-        agent_methods=V2AgentMethods(
-            refresh=V2AgentMethod(method="hello_agent.refresh"),
+        agent_methods=ActionMethods(
+            refresh=ActionMethod(method="hello_agent.refresh"),
             custom={
-                "reindex": V2AgentMethod(method="hello_agent.reindex"),
-                "dry-run": V2AgentMethod(method="hello_agent.dry_run"),
+                "reindex": ActionMethod(method="hello_agent.reindex"),
+                "dry-run": ActionMethod(method="hello_agent.dry_run"),
             },
         ),
     )
@@ -815,10 +850,10 @@ def test_build_v2_agent_registration_derives_agent_method_actions() -> None:
 
 def test_v2_capabilities_coerce_bare_action_strings() -> None:
     """A legacy `list[str]` keeps today's meaning: mutating and job-scoped."""
-    capabilities = V2AgentCapabilities.model_validate({"actions": ["job.start"]})
+    capabilities = AgentCapabilities.model_validate({"actions": ["job.start"]})
 
     assert capabilities.actions == [
-        V2ActionDefinition(id="job.start", mutating=True, scope="job")
+        ActionDefinition(id="job.start", mutating=True, scope="job")
     ]
     assert capabilities.model_dump()["actions"] == [
         {"id": "job.start", "mutating": True, "scope": "job"}
@@ -827,12 +862,12 @@ def test_v2_capabilities_coerce_bare_action_strings() -> None:
 
 def test_v2_capabilities_reject_blank_action_id() -> None:
     with pytest.raises(ValidationError, match="non-empty id"):
-        V2AgentCapabilities.model_validate({"actions": [" "]})
+        AgentCapabilities.model_validate({"actions": [" "]})
 
 
 def test_v2_declared_action_overrides_derived_metadata() -> None:
     """An explicit definition wins over the metadata derived from its parent."""
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_id="agent-1",
         agent_slug="agent",
         display_name="Agent",
@@ -840,12 +875,12 @@ def test_v2_declared_action_overrides_derived_metadata() -> None:
         controller_url="/a2a",
         a2ui_catalog_version="supervaizer-v2-local.0",
         actions=[
-            V2ActionDefinition(
+            ActionDefinition(
                 id="resource.invoices.reconcile", mutating=True, scope="job"
             )
         ],
         resources=[
-            V2ResourceDefinition(
+            ResourceDefinition(
                 id="invoices",
                 label="Invoices",
                 scope="workspace",
@@ -866,15 +901,15 @@ def test_v2_declared_action_overrides_derived_metadata() -> None:
 @pytest.mark.parametrize("bare_first", [False, True])
 def test_v2_mixed_action_forms_keep_explicit_metadata(bare_first: bool) -> None:
     """An id declared both ways keeps the explicit metadata, in either order."""
-    explicit = V2ActionDefinition(
+    explicit = ActionDefinition(
         id="resource.invoices.reconcile", mutating=False, scope="job"
     )
-    declared: list[str | V2ActionDefinition] = (
+    declared: list[str | ActionDefinition] = (
         ["resource.invoices.reconcile", explicit]
         if bare_first
         else [explicit, "resource.invoices.reconcile"]
     )
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_id="agent-1",
         agent_slug="agent",
         display_name="Agent",
@@ -883,7 +918,7 @@ def test_v2_mixed_action_forms_keep_explicit_metadata(bare_first: bool) -> None:
         a2ui_catalog_version="supervaizer-v2-local.0",
         actions=declared,
         resources=[
-            V2ResourceDefinition(
+            ResourceDefinition(
                 id="invoices",
                 label="Invoices",
                 scope="workspace",
@@ -897,7 +932,7 @@ def test_v2_mixed_action_forms_keep_explicit_metadata(bare_first: bool) -> None:
 
 def test_v2_bare_action_string_defers_to_derived_metadata() -> None:
     """A bare id declares no metadata, so the setup policy's derivation wins."""
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_id="agent-1",
         agent_slug="agent",
         display_name="Agent",
@@ -917,8 +952,8 @@ def test_v2_bare_action_string_defers_to_derived_metadata() -> None:
     ]
 
 
-def _minimal_registration(**kwargs: Any) -> SupervaizerV2AgentRegistrationContract:
-    return build_v2_agent_registration(
+def _minimal_registration(**kwargs: Any) -> AgentRegistration:
+    return build_agent_registration(
         agent_id="agent-1",
         agent_slug="agent",
         display_name="Agent",
@@ -934,7 +969,7 @@ def test_v2_surface_definitions_ride_alongside_string_surface_ids() -> None:
     registration = _minimal_registration(
         surfaces=[
             "job.start",
-            V2SurfaceDefinition(
+            SurfaceDefinition(
                 id="mission.agent.overview",
                 label="Overview",
                 description="Start here to see what the agent manages.",
@@ -948,7 +983,7 @@ def test_v2_surface_definitions_ride_alongside_string_surface_ids() -> None:
             },
         ],
         resources=[
-            V2ResourceDefinition(
+            ResourceDefinition(
                 id="contacts", label="Contacts", auto_surface=True, operations=["list"]
             )
         ],
@@ -1014,7 +1049,7 @@ def test_v2_action_definition_serializes_display_text_when_set() -> None:
     ]
 
 
-@pytest.mark.parametrize("model", [V2SurfaceDefinition, V2ActionDefinition])
+@pytest.mark.parametrize("model", [SurfaceDefinition, ActionDefinition])
 @pytest.mark.parametrize("field", ["label", "description"])
 def test_v2_display_text_is_capped(model: type, field: str) -> None:
     assert getattr(model(id="x", **{field: "a" * 300}), field) == "a" * 300
@@ -1024,12 +1059,12 @@ def test_v2_display_text_is_capped(model: type, field: str) -> None:
 
 def test_v2_surface_definitions_must_describe_declared_surfaces() -> None:
     with pytest.raises(ValidationError, match="undeclared surface 'job.details'"):
-        V2AgentCapabilities.model_validate({
+        AgentCapabilities.model_validate({
             "surfaces": ["job.start"],
             "surface_definitions": [{"id": "job.details", "label": "Details"}],
         })
     with pytest.raises(ValidationError, match="describes surface 'job.start' twice"):
-        V2AgentCapabilities.model_validate({
+        AgentCapabilities.model_validate({
             "surfaces": ["job.start"],
             "surface_definitions": [
                 {"id": "job.start", "label": "Start"},
@@ -1045,7 +1080,7 @@ def test_v2_surface_definition_rejects_blank_id() -> None:
 
 def test_v2_surface_definitions_without_text_are_dropped() -> None:
     """Constructing the model directly with text-less definitions still omits the field."""
-    capabilities = V2AgentCapabilities.model_validate({
+    capabilities = AgentCapabilities.model_validate({
         "surfaces": ["job.start", "case.step.detail"],
         "surface_definitions": [
             {"id": "job.start"},
@@ -1057,7 +1092,7 @@ def test_v2_surface_definitions_without_text_are_dropped() -> None:
 
 
 def test_v2_awaiting_state_is_not_reopenable_by_default() -> None:
-    awaiting = V2AwaitingState.model_validate({
+    awaiting = AwaitingState.model_validate({
         "reason": "Review campaign setup",
         "surface": "case.step.awaiting",
         "action": "step.awaiting.submit",
@@ -1065,7 +1100,7 @@ def test_v2_awaiting_state_is_not_reopenable_by_default() -> None:
 
     assert awaiting.reopenable is False
     assert (
-        V2AwaitingState.model_validate({
+        AwaitingState.model_validate({
             "reason": "Review campaign setup",
             "surface": "case.step.awaiting",
             "action": "step.awaiting.submit",
@@ -1077,17 +1112,17 @@ def test_v2_awaiting_state_is_not_reopenable_by_default() -> None:
 
 def test_v2_workspace_binding_required_requires_mode() -> None:
     with pytest.raises(ValidationError, match="at least one mode"):
-        V2WorkspaceBindingDefinition(required=True)
+        WorkspaceBindingDefinition(required=True)
 
 
 def test_v2_dashboard_widget_validates_data_ref_target() -> None:
     with pytest.raises(ValidationError, match="datasetId"):
-        V2DashboardWidgetDataRef(mode="ref")
+        DashboardWidgetDataRef(mode="ref")
 
 
 def test_v2_dashboard_widget_requires_vega_lite_spec() -> None:
     with pytest.raises(ValidationError, match="visualization.spec"):
-        V2DashboardWidgetDefinition(
+        DashboardWidgetDefinition(
             id="missing-spec",
             title="Missing Spec",
             visualization={"type": "vega-lite"},
@@ -1097,11 +1132,11 @@ def test_v2_dashboard_widget_requires_vega_lite_spec() -> None:
 
 def test_v2_dashboard_widget_rejects_unknown_visualization() -> None:
     with pytest.raises(ValidationError):
-        V2DashboardWidgetVisualization(type="agent-specific-chart")
+        DashboardWidgetVisualization(type="agent-specific-chart")
 
 
 def test_v2_dashboard_widget_omits_unset_catalog_fields() -> None:
-    widget = V2DashboardWidgetDefinition(id="rows", title="Rows")
+    widget = DashboardWidgetDefinition(id="rows", title="Rows")
 
     assert widget.model_dump(mode="json") == {
         "id": "rows",
@@ -1113,7 +1148,7 @@ def test_v2_dashboard_widget_omits_unset_catalog_fields() -> None:
 
 
 def test_v2_dashboard_widget_serializes_catalog_fields() -> None:
-    widget = V2DashboardWidgetDefinition(
+    widget = DashboardWidgetDefinition(
         id="summary",
         title="Summary",
         description="Main findings of the job.",
@@ -1132,19 +1167,19 @@ def test_v2_dashboard_widget_serializes_catalog_fields() -> None:
 
 @pytest.mark.parametrize("kind", ["chart", "table", "metric"])
 def test_v2_dashboard_widget_accepts_catalog_kind(kind: str) -> None:
-    assert V2DashboardWidgetDefinition(id="w", title="W", kind=kind).kind == kind
+    assert DashboardWidgetDefinition(id="w", title="W", kind=kind).kind == kind
 
 
 def test_v2_dashboard_widget_rejects_unknown_kind() -> None:
     with pytest.raises(ValidationError):
-        V2DashboardWidgetDefinition(id="w", title="W", kind="insight")
+        DashboardWidgetDefinition(id="w", title="W", kind="insight")
 
 
 def test_v2_dashboard_rejects_duplicate_widget_ids() -> None:
     with pytest.raises(
         ValidationError, match="Duplicate dashboard 'overview' widget id 'chart:rows'"
     ):
-        V2DashboardDefinition(
+        DashboardDefinition(
             id="overview",
             label="Overview",
             widgets=[
@@ -1155,7 +1190,7 @@ def test_v2_dashboard_rejects_duplicate_widget_ids() -> None:
 
 
 def test_v2_dashboard_accepts_same_widget_id_for_two_kinds() -> None:
-    dashboard = V2DashboardDefinition(
+    dashboard = DashboardDefinition(
         id="overview",
         label="Overview",
         widgets=[
@@ -1168,7 +1203,7 @@ def test_v2_dashboard_accepts_same_widget_id_for_two_kinds() -> None:
 
 
 def test_v2_registration_accepts_two_charts_with_different_ids() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="catalog-agent",
         display_name="Catalog Agent",
         a2ui_catalog_version="catalog-agent.1",
@@ -1195,7 +1230,7 @@ def test_v2_registration_rejects_duplicate_catalog_key_on_one_surface() -> None:
         ValidationError,
         match="Duplicate catalog id 'mission.analytics:chart:rows'",
     ):
-        build_v2_agent_registration(
+        build_agent_registration(
             agent_slug="catalog-agent",
             display_name="Catalog Agent",
             a2ui_catalog_version="catalog-agent.1",
@@ -1215,7 +1250,7 @@ def test_v2_registration_rejects_duplicate_catalog_key_on_one_surface() -> None:
 
 
 def test_v2_registration_accepts_same_id_for_two_kinds_on_one_surface() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="catalog-agent",
         display_name="Catalog Agent",
         a2ui_catalog_version="catalog-agent.1",
@@ -1246,7 +1281,7 @@ def test_v2_registration_accepts_same_id_for_two_kinds_on_one_surface() -> None:
 
 
 def test_v2_dashboards_accept_same_widget_id_in_two_dashboards() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_slug="catalog-agent",
         display_name="Catalog Agent",
         a2ui_catalog_version="catalog-agent.1",
@@ -1270,7 +1305,7 @@ def test_v2_dashboards_accept_same_widget_id_in_two_dashboards() -> None:
 
 def test_v2_registration_rejects_duplicate_dashboard_ids() -> None:
     with pytest.raises(ValidationError, match="Duplicate dashboard id 'overview'"):
-        build_v2_agent_registration(
+        build_agent_registration(
             agent_slug="catalog-agent",
             display_name="Catalog Agent",
             a2ui_catalog_version="catalog-agent.1",
@@ -1282,7 +1317,7 @@ def test_v2_registration_rejects_duplicate_dashboard_ids() -> None:
 
 
 def test_v2_awaiting_state_declares_typed_form_fields() -> None:
-    awaiting = V2AwaitingState.model_validate({
+    awaiting = AwaitingState.model_validate({
         "reason": "Review campaign setup",
         "surface": "case.step.awaiting",
         "action": "step.awaiting.submit",
@@ -1304,8 +1339,8 @@ def test_v2_awaiting_state_declares_typed_form_fields() -> None:
 def test_v2_action_request_and_result_fixture() -> None:
     fixture = load_v2_fixture("agent_interviewer_mvp.json")
 
-    request = V2ActionRequest.model_validate(fixture["action_request"])
-    result = V2ActionResult.model_validate(fixture["action_result"])
+    request = ActionRequest.model_validate(fixture["action_request"])
+    result = ActionResult.model_validate(fixture["action_result"])
 
     assert request.action == "job.start"
     assert request.idempotency_key == "idem_start_campaign_123"
@@ -1318,7 +1353,7 @@ def test_v2_action_request_and_result_fixture() -> None:
 
 
 def test_v2_job_setup_policy_round_trips_through_registration_builder() -> None:
-    registration = build_v2_agent_registration(
+    registration = build_agent_registration(
         agent_id="agent-1",
         agent_slug="agent-1",
         display_name="Agent 1",
@@ -1335,7 +1370,7 @@ def test_v2_job_setup_policy_round_trips_through_registration_builder() -> None:
         },
     )
     payload = registration.model_dump(mode="json")
-    round_trip = SupervaizerV2AgentRegistrationContract.model_validate(payload)
+    round_trip = AgentRegistration.model_validate(payload)
 
     assert "setup" not in payload["capabilities"]
     assert round_trip.job_policy.setup is not None
@@ -1359,7 +1394,7 @@ def test_v2_job_setup_policy_round_trips_through_registration_builder() -> None:
 
 
 def test_v2_job_setup_policy_declares_no_scopes_by_default() -> None:
-    policy = V2JobSetupPolicy()
+    policy = JobSetupPolicy()
 
     assert policy.action_scopes == []
 
@@ -1367,26 +1402,26 @@ def test_v2_job_setup_policy_declares_no_scopes_by_default() -> None:
 def test_v2_job_setup_policy_rejects_blank_action_ids() -> None:
     for field in ("preview_action", "start_action", "submit_action"):
         with pytest.raises(ValidationError):
-            V2JobSetupPolicy.model_validate({field: ""})
+            JobSetupPolicy.model_validate({field: ""})
         with pytest.raises(ValidationError):
-            V2JobSetupPolicy.model_validate({field: "   "})
+            JobSetupPolicy.model_validate({field: "   "})
 
 
 def test_v2_job_sync_policy_rejects_blank_action_id() -> None:
     with pytest.raises(ValidationError):
-        V2JobSyncPolicy.model_validate({"action": ""})
+        JobSyncPolicy.model_validate({"action": ""})
 
 
 def test_v2_action_result_validates_replay_safety() -> None:
     with pytest.raises(ValidationError):
-        V2ActionResult.model_validate({
+        ActionResult.model_validate({
             "status": "ok",
             "replay_safety": {"dedupe_keys": ["job-1"], "convergent": "sometimes"},
         })
 
 
 def test_v2_action_result_requires_setup_plan_mapping() -> None:
-    result = V2ActionResult.model_validate({
+    result = ActionResult.model_validate({
         "status": "ok",
         "setup_plan": {"agent_descriptor": {"campaign_template_id": "opaque-id"}},
     })
@@ -1395,7 +1430,7 @@ def test_v2_action_result_requires_setup_plan_mapping() -> None:
         "agent_descriptor": {"campaign_template_id": "opaque-id"}
     }
     with pytest.raises(ValidationError):
-        V2ActionResult.model_validate({"status": "ok", "setup_plan": ["invalid"]})
+        ActionResult.model_validate({"status": "ok", "setup_plan": ["invalid"]})
 
 
 _MISSION_METADATA = {"filter": {"contact": {"client_name": "ACME CORP"}}}
@@ -1415,7 +1450,7 @@ def _v2_request_payload(**overrides: Any) -> dict[str, Any]:
 
 
 def test_v2_mission_context_keeps_metadata_uninterpreted() -> None:
-    mission = V2MissionContext.model_validate({
+    mission = MissionContext.model_validate({
         "id": "mission-1",
         "name": "ACME onboarding",
         "metadata": _MISSION_METADATA,
@@ -1431,33 +1466,33 @@ def test_v2_mission_context_keeps_metadata_uninterpreted() -> None:
 @pytest.mark.parametrize("metadata", [json.dumps(_MISSION_METADATA), None, ["a"]])
 def test_v2_mission_context_rejects_non_object_metadata(metadata: Any) -> None:
     with pytest.raises(ValidationError):
-        V2MissionContext.model_validate({"id": "mission-1", "metadata": metadata})
+        MissionContext.model_validate({"id": "mission-1", "metadata": metadata})
 
 
 def test_v2_mission_context_rejects_json_string_metadata_in_json_mode() -> None:
     payload = json.dumps({"id": "mission-1", "metadata": json.dumps(_MISSION_METADATA)})
 
     with pytest.raises(ValidationError):
-        V2MissionContext.model_validate_json(payload)
+        MissionContext.model_validate_json(payload)
 
 
 @pytest.mark.parametrize("mission_id", ["", "   "])
 def test_v2_mission_context_rejects_blank_id(mission_id: str) -> None:
     with pytest.raises(ValidationError, match="mission.id must not be blank"):
-        V2MissionContext.model_validate({"id": mission_id})
+        MissionContext.model_validate({"id": mission_id})
 
 
-@pytest.mark.parametrize("model", [V2SurfaceRequest, V2ActionRequest])
+@pytest.mark.parametrize("model", [SurfaceRequest, ActionRequest])
 def test_v2_request_rejects_blank_mission_id(
-    model: type[V2SurfaceRequest | V2ActionRequest],
+    model: type[SurfaceRequest | ActionRequest],
 ) -> None:
     with pytest.raises(ValidationError, match="mission.id must not be blank"):
         model.model_validate(_v2_request_payload(mission_id=" ", mission={"id": " "}))
 
 
-@pytest.mark.parametrize("model", [V2SurfaceRequest, V2ActionRequest])
+@pytest.mark.parametrize("model", [SurfaceRequest, ActionRequest])
 def test_v2_request_carries_mission(
-    model: type[V2SurfaceRequest | V2ActionRequest],
+    model: type[SurfaceRequest | ActionRequest],
 ) -> None:
     request = model.model_validate(
         _v2_request_payload(mission={"id": "mission-1", "metadata": _MISSION_METADATA})
@@ -1470,16 +1505,16 @@ def test_v2_request_carries_mission(
     }
 
 
-@pytest.mark.parametrize("model", [V2SurfaceRequest, V2ActionRequest])
+@pytest.mark.parametrize("model", [SurfaceRequest, ActionRequest])
 def test_v2_request_without_mission_still_validates(
-    model: type[V2SurfaceRequest | V2ActionRequest],
+    model: type[SurfaceRequest | ActionRequest],
 ) -> None:
     assert model.model_validate(_v2_request_payload()).mission is None
 
 
-@pytest.mark.parametrize("model", [V2SurfaceRequest, V2ActionRequest])
+@pytest.mark.parametrize("model", [SurfaceRequest, ActionRequest])
 def test_v2_request_rejects_mission_id_mismatch(
-    model: type[V2SurfaceRequest | V2ActionRequest],
+    model: type[SurfaceRequest | ActionRequest],
 ) -> None:
     with pytest.raises(ValidationError, match="does not match mission_id"):
         model.model_validate(_v2_request_payload(mission={"id": "mission-2"}))
@@ -1547,7 +1582,7 @@ def test_mission_metadata_header_rejects_oversized_metadata() -> None:
 
 
 def test_v2_surface_request_and_result_models() -> None:
-    request = V2SurfaceRequest.model_validate({
+    request = SurfaceRequest.model_validate({
         "request_id": "surface-request-1",
         "actor": {"user_id": "user-1"},
         "workspace": {"id": "workspace-1", "slug": "workspace"},
@@ -1557,7 +1592,7 @@ def test_v2_surface_request_and_result_models() -> None:
         "draft_session_id": "draft-1",
         "input": {"campaign_id": "campaign-1"},
     })
-    result = V2SurfaceResult.model_validate({
+    result = SurfaceResult.model_validate({
         "surface": "job.start",
         "a2ui_version": "v0.8",
         "document": {"type": "Form", "submit": {"action": "job.start"}},
@@ -1570,7 +1605,7 @@ def test_v2_surface_request_and_result_models() -> None:
 
 
 def test_v2_surface_result_accepts_document_review_a2ui_document() -> None:
-    result = V2SurfaceResult.model_validate({
+    result = SurfaceResult.model_validate({
         "surface": "case.step.awaiting",
         "a2ui_version": "v0.8",
         "document": {
@@ -1608,7 +1643,7 @@ def test_v2_surface_result_accepts_document_review_a2ui_document() -> None:
 
 
 def test_v2_resource_import_document_declares_columns_and_submit_action() -> None:
-    document = V2A2UIResourceImportDocument.model_validate({
+    document = A2UIResourceImportDocument.model_validate({
         "id": "agent.contacts.import",
         "title": "Enroll users",
         "resource": "campaign_contacts",
@@ -1636,7 +1671,7 @@ def test_v2_resource_import_document_declares_columns_and_submit_action() -> Non
 
 def test_v2_resource_import_document_requires_csv_columns() -> None:
     with pytest.raises(ValidationError, match="columns"):
-        V2A2UIResourceImportDocument.model_validate({
+        A2UIResourceImportDocument.model_validate({
             "id": "agent.contacts.import",
             "title": "Enroll users",
             "resource": "campaign_contacts",
@@ -1648,7 +1683,7 @@ def test_v2_resource_import_document_requires_csv_columns() -> None:
 def test_v2_job_state_snapshot_fixture() -> None:
     fixture = load_v2_fixture("agent_interviewer_mvp.json")
 
-    snapshot = V2JobStateSnapshot.model_validate(fixture["job_state"])
+    snapshot = JobStateSnapshot.model_validate(fixture["job_state"])
     step = snapshot.cases[0].steps[0]
 
     assert snapshot.job.source.type == "fresh_start"
@@ -1666,7 +1701,7 @@ def test_v2_job_state_snapshot_fixture() -> None:
 def test_v2_job_sync_result_is_convergent_not_strictly_idempotent() -> None:
     fixture = load_v2_fixture("agent_interviewer_mvp.json")
 
-    sync_result = V2JobSyncResult.model_validate(fixture["sync_result"])
+    sync_result = JobSyncResult.model_validate(fixture["sync_result"])
 
     assert sync_result.status == "ok"
     assert sync_result.external_version == "campaign_123:rev_42"
@@ -1684,55 +1719,46 @@ def test_v2_job_sync_result_is_convergent_not_strictly_idempotent() -> None:
 def test_v2_contract_models_are_public_sdk_exports() -> None:
     import supervaizer
 
-    assert supervaizer.SUPERVAIZER_V2_CONTRACT_VERSION == 2
-    assert (
-        supervaizer.SupervaizerV2AgentRegistrationContract
-        is SupervaizerV2AgentRegistrationContract
+    assert supervaizer.SUPERVAIZER_CONTRACT_VERSION == 2
+    assert supervaizer.AgentRegistration is AgentRegistration
+    assert supervaizer.A2AController.__name__ == "A2AController"
+    assert supervaizer.A2AExternalInterop.__name__ == "A2AExternalInterop"
+    assert supervaizer.A2ATransport.__name__ == "A2ATransport"
+    assert supervaizer.A2UIResourceImportDocument is A2UIResourceImportDocument
+    assert supervaizer.ActionRequest is ActionRequest
+    assert supervaizer.ActionMethod is ActionMethod
+    assert supervaizer.ActionMethods is ActionMethods
+    assert supervaizer.DashboardDefinition.__name__ == "DashboardDefinition"
+    assert supervaizer.DashboardWidgetDataRef is DashboardWidgetDataRef
+    assert supervaizer.DashboardWidgetDefinition is DashboardWidgetDefinition
+    assert supervaizer.DashboardWidgetVisualization is DashboardWidgetVisualization
+    assert supervaizer.JobStateSnapshot is JobStateSnapshot
+    assert supervaizer.JobSyncPolicy.__name__ == "JobSyncPolicy"
+    assert supervaizer.MountedResourceViewDefinition.__name__ == (
+        "MountedResourceViewDefinition"
     )
-    assert supervaizer.V2A2AController.__name__ == "V2A2AController"
-    assert supervaizer.V2A2AExternalInterop.__name__ == "V2A2AExternalInterop"
-    assert supervaizer.V2A2ATransport.__name__ == "V2A2ATransport"
-    assert supervaizer.V2A2UIResourceImportDocument is V2A2UIResourceImportDocument
-    assert supervaizer.V2ActionRequest is V2ActionRequest
-    assert supervaizer.V2AgentMethod is V2AgentMethod
-    assert supervaizer.V2AgentMethods is V2AgentMethods
-    assert supervaizer.V2DashboardDefinition.__name__ == "V2DashboardDefinition"
-    assert supervaizer.V2DashboardWidgetDataRef is V2DashboardWidgetDataRef
-    assert supervaizer.V2DashboardWidgetDefinition is V2DashboardWidgetDefinition
-    assert supervaizer.V2DashboardWidgetVisualization is V2DashboardWidgetVisualization
-    assert supervaizer.V2JobStateSnapshot is V2JobStateSnapshot
-    assert supervaizer.V2JobSyncPolicy.__name__ == "V2JobSyncPolicy"
-    assert supervaizer.V2MountedResourceViewDefinition.__name__ == (
-        "V2MountedResourceViewDefinition"
+    assert supervaizer.ReplaySafetyMetadata is ReplaySafetyMetadata
+    assert supervaizer.AwaitingFieldDefinition.__name__ == ("AwaitingFieldDefinition")
+    assert supervaizer.ResourceDisplayDefinition.__name__ == (
+        "ResourceDisplayDefinition"
     )
-    assert supervaizer.V2ReplaySafetyMetadata is V2ReplaySafetyMetadata
-    assert supervaizer.V2AwaitingFieldDefinition.__name__ == (
-        "V2AwaitingFieldDefinition"
+    assert supervaizer.ResourceFieldDefinition.__name__ == ("ResourceFieldDefinition")
+    assert supervaizer.ResourceFieldOptionsSource.__name__ == (
+        "ResourceFieldOptionsSource"
     )
-    assert supervaizer.V2ResourceDisplayDefinition.__name__ == (
-        "V2ResourceDisplayDefinition"
-    )
-    assert supervaizer.V2ResourceFieldDefinition.__name__ == (
-        "V2ResourceFieldDefinition"
-    )
-    assert supervaizer.V2ResourceFieldOptionsSource.__name__ == (
-        "V2ResourceFieldOptionsSource"
-    )
-    assert supervaizer.V2SurfaceDefinition is V2SurfaceDefinition
-    assert supervaizer.V2SurfaceRequest is V2SurfaceRequest
-    assert supervaizer.V2SurfaceResult is V2SurfaceResult
-    assert supervaizer.V2VerifiedWorkspaceContext is V2VerifiedWorkspaceContext
-    assert (
-        supervaizer.V2WorkspaceAuthorizationSettings is V2WorkspaceAuthorizationSettings
-    )
-    assert supervaizer.V2WorkspaceBindingDefinition is V2WorkspaceBindingDefinition
-    assert supervaizer.build_v2_agent_registration is build_v2_agent_registration
+    assert supervaizer.SurfaceDefinition is SurfaceDefinition
+    assert supervaizer.SurfaceRequest is SurfaceRequest
+    assert supervaizer.SurfaceResult is SurfaceResult
+    assert supervaizer.VerifiedWorkspaceContext is VerifiedWorkspaceContext
+    assert supervaizer.WorkspaceAuthorizationSettings is WorkspaceAuthorizationSettings
+    assert supervaizer.WorkspaceBindingDefinition is WorkspaceBindingDefinition
+    assert supervaizer.build_agent_registration is build_agent_registration
 
 
 def test_v2_context_assignment_parses_items() -> None:
-    assignment = V2ContextAssignment(
+    assignment = ContextAssignment(
         items=[
-            V2ContextAssignmentItem(
+            ContextAssignmentItem(
                 ref="supervaize.context.mission.january-brief",
                 version=3,
                 scope="mission",
@@ -1744,11 +1770,11 @@ def test_v2_context_assignment_parses_items() -> None:
         assigned_at="2026-07-02T09:00:00+00:00",
     )
     assert assignment.items[0].version == 3
-    assert V2_ACTION_CONTEXT_ASSIGN == "context.assign"
+    assert ACTION_CONTEXT_ASSIGN == "context.assign"
 
 
 def test_v2_context_assignment_allows_empty_items() -> None:
-    assignment = V2ContextAssignment(
+    assignment = ContextAssignment(
         items=[], job_id="job_1", assigned_at="2026-07-02T09:00:00+00:00"
     )
     assert assignment.items == []
@@ -1757,9 +1783,9 @@ def test_v2_context_assignment_allows_empty_items() -> None:
 
 def test_v2_context_assignment_requires_mission_id_for_mission_items() -> None:
     with pytest.raises(ValidationError, match="mission_id is required"):
-        V2ContextAssignment(
+        ContextAssignment(
             items=[
-                V2ContextAssignmentItem(
+                ContextAssignmentItem(
                     ref="supervaize.context.mission.january-brief",
                     version=3,
                     scope="mission",
@@ -1773,9 +1799,9 @@ def test_v2_context_assignment_requires_mission_id_for_mission_items() -> None:
 
 def test_v2_context_assignment_rejects_blank_mission_id_for_mission_items() -> None:
     with pytest.raises(ValidationError, match="mission_id is required"):
-        V2ContextAssignment(
+        ContextAssignment(
             items=[
-                V2ContextAssignmentItem(
+                ContextAssignmentItem(
                     ref="supervaize.context.mission.january-brief",
                     version=3,
                     scope="mission",
@@ -1789,9 +1815,9 @@ def test_v2_context_assignment_rejects_blank_mission_id_for_mission_items() -> N
 
 
 def test_v2_context_assignment_workspace_items_do_not_require_mission_id() -> None:
-    assignment = V2ContextAssignment(
+    assignment = ContextAssignment(
         items=[
-            V2ContextAssignmentItem(
+            ContextAssignmentItem(
                 ref="supervaize.context.workspace.brand-voice",
                 version=1,
                 scope="workspace",
@@ -1806,7 +1832,7 @@ def test_v2_context_assignment_workspace_items_do_not_require_mission_id() -> No
 
 def test_v2_context_assignment_item_rejects_unknown_scope() -> None:
     with pytest.raises(ValidationError):
-        V2ContextAssignmentItem(
+        ContextAssignmentItem(
             ref="supervaize.context.mission.january-brief",
             version=3,
             scope="missions",
@@ -1815,7 +1841,7 @@ def test_v2_context_assignment_item_rejects_unknown_scope() -> None:
 
 
 def test_resource_import_defaults_to_csv_with_required_columns() -> None:
-    document = V2A2UIResourceImportDocument.model_validate({
+    document = A2UIResourceImportDocument.model_validate({
         "id": "items-import",
         "title": "Import items",
         "resource": "items",
@@ -1825,7 +1851,7 @@ def test_resource_import_defaults_to_csv_with_required_columns() -> None:
 
     assert document.model_dump(mode="json")["accepted_formats"] == ["csv"]
     with pytest.raises(ValidationError, match="csv must declare columns"):
-        V2A2UIResourceImportDocument.model_validate({
+        A2UIResourceImportDocument.model_validate({
             "id": "items-import",
             "title": "Import items",
             "resource": "items",

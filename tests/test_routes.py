@@ -26,25 +26,21 @@ from fastapi.testclient import TestClient
 from supervaizer import (
     Account,
     Agent,
-    AgentMethod,
-    AgentMethods,
     Job,
-    JobResponse,
     Server,
 )
 from supervaizer.common import log
 from supervaizer.contracts import (
     MISSION_METADATA_HEADER,
-    V2WorkspaceAuthorizationSettings,
+    WorkspaceAuthorizationSettings,
+    build_agent_registration,
     encode_mission_metadata_header,
 )
 from supervaizer.data_resource import DataResource, DataResourceContext
-from supervaizer.lifecycle import EntityStatus
 from supervaizer.parameter import ParametersSetup
 from supervaizer.routes import (
     RegistrationRefreshRequest,
     _send_registration_refresh,
-    create_agents_routes,
     create_default_routes,
     create_utils_routes,
     get_server,
@@ -243,127 +239,9 @@ def test_registration_refresh_endpoint_requires_supervisor_account(
     assert resp.json()["detail"] == "No supervisor account configured"
 
 
-def test_dynamic_choices_endpoint_is_removed(server_fixture: Server) -> None:
-    """V1 dynamic choices were removed in favor of v2 resource/action option sources."""
-    agent = server_fixture.agents[0]
-    app = server_fixture.app
-    app.include_router(create_agents_routes(server_fixture))
-    client = TestClient(app)
-    headers = {"X-API-Key": server_fixture.api_key or ""}
-
-    resp = client.post(
-        f"/supervaizer/agents/{agent.slug}/start/dynamic_choices",
-        headers=headers,
-        json={
-            "workspace_id": "ws-1",
-            "workspace_slug": "adl",
-            "mission_id": "m-1",
-        },
-    )
-
-    assert resp.status_code == 404
-
-
-def test_agent_status_endpoint_returns_job_status_response(
-    server_fixture: Server, mocker: Any
-) -> None:
-    """POST /status returns the agent job_status method response."""
-    agent = server_fixture.agents[0]
-    mocker.patch(
-        "supervaizer.agent.Agent.job_status",
-        return_value=JobResponse(
-            job_id="job-123",
-            status=EntityStatus.IN_PROGRESS,
-            message="Campaign: in_progress",
-            payload={"campaign": {"status": "in_progress"}},
-        ),
-    )
-
-    app = server_fixture.app
-    app.include_router(create_agents_routes(server_fixture))
-    client = TestClient(app)
-    headers = {"X-API-Key": server_fixture.api_key or ""}
-
-    resp = client.post(
-        f"/supervaizer/agents/{agent.slug}/status",
-        headers=headers,
-        json={"params": {"job_id": "job-123"}},
-    )
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["job_id"] == "job-123"
-    assert data["status"] == "in_progress"
-    assert data["payload"]["campaign"]["status"] == "in_progress"
-
-
-def test_data_resource_openapi_operation_ids_unique_per_agent(
-    account_fixture: Account,
-    agent_method_fixture: AgentMethod,
-    parameters_setup_fixture: ParametersSetup,
-) -> None:
-    """Same resource name on different agents must not share operationId (OpenAPI)."""
-    methods = AgentMethods(
-        job_start=agent_method_fixture,
-        job_stop=agent_method_fixture,
-        job_status=agent_method_fixture,
-        chat=None,
-        custom={"method1": agent_method_fixture},
-    )
-    dr_a = DataResource(name="items", fields=[], on_list=list, read_only=True)
-    dr_b = DataResource(name="items", fields=[], on_list=list, read_only=True)
-    agent_a = Agent(
-        name="First Agent",
-        author="a",
-        developer="d",
-        version="1.0.0",
-        description="d",
-        methods=methods,
-        parameters_setup=parameters_setup_fixture,
-        data_resources=[dr_a],
-    )
-    agent_b = Agent(
-        name="Second Agent",
-        author="a",
-        developer="d",
-        version="1.0.0",
-        description="d",
-        methods=methods,
-        parameters_setup=parameters_setup_fixture,
-        data_resources=[dr_b],
-    )
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    server = Server(
-        scheme="http",
-        host="localhost",
-        port=8001,
-        environment="test",
-        mac_addr="E2-AC-ED-22-BF-B2",
-        debug=True,
-        agent_timeout=10,
-        private_key=private_key,
-        a2a_endpoints=False,
-        supervisor_account=account_fixture,
-        agents=[agent_a, agent_b],
-        api_key="test-api-key",
-    )
-    client = TestClient(server.app)
-    schema = client.get("/openapi.json").json()
-    op_ids: list[str] = []
-    for path_item in schema.get("paths", {}).values():
-        for op in path_item.values():
-            if isinstance(op, dict) and "operationId" in op:
-                op_ids.append(op["operationId"])
-    list_ids = [oid for oid in op_ids if oid.endswith("_items_list")]
-    assert len(list_ids) == 2
-    assert len(set(list_ids)) == 2
-    assert f"{agent_a.slug}_items_list" in list_ids
-    assert f"{agent_b.slug}_items_list" in list_ids
-
-
 def test_data_resource_workspace_authorization_not_configured_blocks_callback(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     called = False
@@ -373,15 +251,20 @@ def test_data_resource_workspace_authorization_not_configured_blocks_callback(
         called = True
         return [{"id": "1"}]
 
+    # Build registration that matches the agent name
+    registration = build_agent_registration(
+        agent_slug="context-agent",
+        display_name="Context Agent",
+        a2ui_catalog_version="test-1.0.0",
+    ).model_dump(mode="json")
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
-    methods = AgentMethods(job_start=agent_method_fixture)
     agent = Agent(
         name="Context Agent",
         author="a",
         developer="d",
         version="1.0.0",
         description="d",
-        methods=methods,
+        registration=registration,
         parameters_setup=parameters_setup_fixture,
         data_resources=[resource],
     )
@@ -422,7 +305,7 @@ def test_data_resource_workspace_authorization_not_configured_blocks_callback(
 
 def test_data_resource_workspace_authorization_missing_token_blocks_callback(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     called = False
@@ -434,7 +317,7 @@ def test_data_resource_workspace_authorization_missing_token_blocks_callback(
 
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     _enable_workspace_authorization(server)
     client = TestClient(server.app)
@@ -454,7 +337,7 @@ def test_data_resource_workspace_authorization_missing_token_blocks_callback(
 
 def test_data_resource_workspace_authorization_valid_token_sets_context(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     captured: dict[str, DataResourceContext] = {}
@@ -465,7 +348,7 @@ def test_data_resource_workspace_authorization_valid_token_sets_context(
 
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     key = _enable_workspace_authorization(server)
     token = _workspace_authorization_token(
@@ -503,7 +386,7 @@ def test_data_resource_workspace_authorization_valid_token_sets_context(
 
 def _list_items_with_headers(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     extra_headers: dict[str, str],
 ) -> tuple[httpx.Response, dict[str, DataResourceContext]]:
@@ -515,7 +398,7 @@ def _list_items_with_headers(
 
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     key = _enable_workspace_authorization(server)
     token = _workspace_authorization_token(
@@ -549,13 +432,13 @@ def _list_items_with_headers(
 )
 def test_data_resource_rejects_workspace_header_mismatch(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     headers: dict[str, str],
     claim: str,
 ) -> None:
     response, captured = _list_items_with_headers(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, headers
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, headers
     )
 
     assert response.status_code == 403
@@ -567,13 +450,13 @@ def test_data_resource_rejects_workspace_header_mismatch(
 
 def test_data_resource_mission_metadata_header_sets_context_mission(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     metadata = {"filter": {"contact": {"client_name": "ACME CORP"}}}
     response, captured = _list_items_with_headers(
         account_fixture,
-        agent_method_fixture,
+        agent_registration_fixture,
         parameters_setup_fixture,
         {
             "X-Supervaize-Mission-Id": "mission-1",
@@ -590,12 +473,12 @@ def test_data_resource_mission_metadata_header_sets_context_mission(
 
 def test_data_resource_mission_id_without_metadata_header_has_no_mission(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     response, captured = _list_items_with_headers(
         account_fixture,
-        agent_method_fixture,
+        agent_registration_fixture,
         parameters_setup_fixture,
         {"X-Supervaize-Mission-Id": "mission-1"},
     )
@@ -641,13 +524,16 @@ def test_data_resource_mission_id_without_metadata_header_has_no_mission(
 )
 def test_data_resource_bad_mission_metadata_header_returns_400(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     extra_headers: dict[str, str],
     detail: str,
 ) -> None:
     response, captured = _list_items_with_headers(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, extra_headers
+        account_fixture,
+        agent_registration_fixture,
+        parameters_setup_fixture,
+        extra_headers,
     )
 
     assert response.status_code == 400
@@ -657,18 +543,23 @@ def test_data_resource_bad_mission_metadata_header_returns_400(
 
 def _make_data_resource_server(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     resource: DataResource,
 ) -> tuple[Server, Agent]:
-    methods = AgentMethods(job_start=agent_method_fixture)
+    # Build registration that matches the agent name
+    registration = build_agent_registration(
+        agent_slug="data-routes-agent",
+        display_name="Data Routes Agent",
+        a2ui_catalog_version="test-1.0.0",
+    ).model_dump(mode="json")
     agent = Agent(
         name="Data Routes Agent",
         author="a",
         developer="d",
         version="1.0.0",
         description="d",
-        methods=methods,
+        registration=registration,
         parameters_setup=parameters_setup_fixture,
         data_resources=[resource],
     )
@@ -701,7 +592,7 @@ def _enable_workspace_authorization(server: Server) -> ed25519.Ed25519PrivateKey
         )
         .decode("utf-8")
     )
-    server.workspace_authorization = V2WorkspaceAuthorizationSettings(
+    server.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
         public_key_pem=public_key_pem,
@@ -788,7 +679,7 @@ def _data_resource_headers(
 
 def test_data_resource_create_requires_id_in_callback_result(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     resource = DataResource(
@@ -798,7 +689,7 @@ def test_data_resource_create_requires_id_in_callback_result(
         on_create=lambda data: {"name": data["name"]},
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     client = TestClient(server.app)
 
@@ -814,7 +705,7 @@ def test_data_resource_create_requires_id_in_callback_result(
 
 def test_data_resource_update_returns_404_when_callback_returns_none(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     resource = DataResource(
@@ -825,7 +716,7 @@ def test_data_resource_update_returns_404_when_callback_returns_none(
         on_update=lambda item_id, data: None,
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     client = TestClient(server.app)
 
@@ -841,7 +732,7 @@ def test_data_resource_update_returns_404_when_callback_returns_none(
 
 def test_data_resource_delete_returns_404_when_callback_is_false(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     resource = DataResource(
@@ -852,7 +743,7 @@ def test_data_resource_delete_returns_404_when_callback_is_false(
         on_delete=lambda item_id: False,
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     client = TestClient(server.app)
 
@@ -867,7 +758,7 @@ def test_data_resource_delete_returns_404_when_callback_is_false(
 
 def test_data_resource_permission_error_becomes_403(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     def on_list() -> list[dict[str, Any]]:
@@ -875,7 +766,7 @@ def test_data_resource_permission_error_becomes_403(
 
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     client = TestClient(server.app)
 
@@ -898,7 +789,7 @@ def test_data_resource_permission_error_becomes_403(
 )
 def test_data_resource_get_checks_scope_and_passes_workspace_context(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     item_id: str,
     scope: str,
@@ -918,7 +809,7 @@ def test_data_resource_get_checks_scope_and_passes_workspace_context(
         name="items", fields=[], on_list=list, on_get=on_get, read_only=True
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     response = TestClient(server.app).get(
         f"/api/agents/{agent.slug}/data/items/{item_id}",
@@ -941,7 +832,7 @@ def test_data_resource_get_checks_scope_and_passes_workspace_context(
 @pytest.mark.parametrize("scope", ["resource.items.import", "resource.items.create"])
 def test_data_resource_import_requires_its_scope_and_passes_records(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     scope: str,
 ) -> None:
@@ -962,7 +853,7 @@ def test_data_resource_import_requires_its_scope_and_passes_records(
         on_import=on_import,
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     records = [{"id": "item-1"}, {"id": "item-2"}]
     response = TestClient(server.app).post(
@@ -984,7 +875,7 @@ def test_data_resource_import_requires_its_scope_and_passes_records(
 @pytest.mark.parametrize("key_scope", ["read", "write"])
 def test_data_resource_writes_require_write_api_key_scope(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     mocker: Any,
     operation: str,
@@ -1007,7 +898,7 @@ def test_data_resource_writes_require_write_api_key_scope(
         on_import=callbacks["import"],
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     headers = _data_resource_headers(server, agent, scope=f"resource.items.{operation}")
     headers["X-API-Key"] = "scope-test-key"
@@ -1039,7 +930,7 @@ def test_data_resource_writes_require_write_api_key_scope(
 @pytest.mark.parametrize("authorized", [True, False])
 def test_data_resource_writes_check_scope_and_pass_context(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     operation: str,
     authorized: bool,
@@ -1071,7 +962,7 @@ def test_data_resource_writes_check_scope_and_pass_context(
         on_delete=on_delete,
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     scope = f"resource.items.{operation}" if authorized else "resource.items.list"
     path = f"/api/agents/{agent.slug}/data/items/"
@@ -1107,7 +998,7 @@ def test_data_resource_writes_check_scope_and_pass_context(
 )
 def test_data_resource_rejects_workspace_that_differs_from_token(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     header: str,
     value: str,
@@ -1121,7 +1012,7 @@ def test_data_resource_rejects_workspace_that_differs_from_token(
 
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     headers = _data_resource_headers(server, agent, scope="resource.items.list")
     headers[header] = value
@@ -1145,7 +1036,7 @@ def test_data_resource_rejects_workspace_that_differs_from_token(
 )
 def test_data_resource_list_pagination_and_bounds(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     query: str,
     expected_status: int,
@@ -1159,7 +1050,7 @@ def test_data_resource_list_pagination_and_bounds(
 
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     response = TestClient(server.app).get(
         f"/api/agents/{agent.slug}/data/items/?{query}",
@@ -1177,7 +1068,7 @@ def test_data_resource_list_pagination_and_bounds(
 @pytest.mark.parametrize("read_only", [True, False])
 def test_data_resource_omits_unavailable_write_routes(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
     read_only: bool,
 ) -> None:
@@ -1193,7 +1084,7 @@ def test_data_resource_omits_unavailable_write_routes(
         read_only=read_only,
     )
     server, agent = _make_data_resource_server(
-        account_fixture, agent_method_fixture, parameters_setup_fixture, resource
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
 
     paths = server.app.openapi()["paths"]
@@ -1206,12 +1097,12 @@ def test_data_resource_omits_unavailable_write_routes(
 
 def test_data_resource_passes_request_id_to_callback(
     account_fixture: Account,
-    agent_method_fixture: AgentMethod,
+    agent_registration_fixture: dict[str, Any],
     parameters_setup_fixture: ParametersSetup,
 ) -> None:
     response, captured = _list_items_with_headers(
         account_fixture,
-        agent_method_fixture,
+        agent_registration_fixture,
         parameters_setup_fixture,
         {"X-Supervaize-Request-Id": "request-123"},
     )

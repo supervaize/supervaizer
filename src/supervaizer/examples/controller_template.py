@@ -14,11 +14,11 @@ from typing import Any
 
 from supervaizer import (
     Account,
+    ActionRequest,
     Agent,
     Server,
-    V2ActionRequest,
-    V2SurfaceRequest,
-    build_v2_agent_registration,
+    SurfaceRequest,
+    build_agent_registration,
 )
 
 AGENT_NAME = "My Agent"
@@ -28,7 +28,7 @@ agent: Agent = Agent(
     name=AGENT_NAME,
     version="0.1.0",
     description="Describe what your agent does.",
-    supervaizer_v2_registration=build_v2_agent_registration(
+    registration=build_agent_registration(
         agent_slug="my-agent",  # must equal Agent.slug, the slugified name
         display_name=AGENT_NAME,
         a2ui_catalog_version="my-agent-ui.1",  # bump when your surfaces change
@@ -49,8 +49,8 @@ sv_server: Server = Server(agents=[agent], supervisor_account=account)
 
 
 # A surface handler returns the A2UI document Studio renders.
-@sv_server.v2_surface("job.start", agent_slug=agent.slug)
-def job_start_form(request: V2SurfaceRequest) -> dict[str, Any]:
+@sv_server.surface("job.start", agent_slug=agent.slug)
+def job_start_form(request: SurfaceRequest) -> dict[str, Any]:
     return {
         "surface": request.surface,
         "document": {
@@ -65,8 +65,8 @@ def job_start_form(request: V2SurfaceRequest) -> dict[str, Any]:
 
 
 # An action handler runs your agent and returns effects plus the job state.
-@sv_server.v2_action("job.start", agent_slug=agent.slug)
-def start_job(request: V2ActionRequest) -> dict[str, Any]:
+@sv_server.action("job.start", agent_slug=agent.slug)
+def start_job(request: ActionRequest) -> dict[str, Any]:
     job_id = request.job_id or "local-job"
     return {
         "status": "ok",

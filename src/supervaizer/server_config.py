@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from supervaizer.common import log
-from supervaizer.contracts import V2WorkspaceAuthorizationSettings
+from supervaizer.contracts import WorkspaceAuthorizationSettings
 
 
 def _get_or_create_server_id() -> str:
@@ -37,11 +37,11 @@ def _controller_key_fingerprint(api_key: str | None) -> str | None:
 
 
 def _resolve_workspace_authorization_settings(
-    explicit_settings: V2WorkspaceAuthorizationSettings | dict[str, Any] | None,
-) -> V2WorkspaceAuthorizationSettings:
+    explicit_settings: WorkspaceAuthorizationSettings | dict[str, Any] | None,
+) -> WorkspaceAuthorizationSettings:
     if explicit_settings is not None:
-        return V2WorkspaceAuthorizationSettings.model_validate(explicit_settings)
-    return V2WorkspaceAuthorizationSettings(
+        return WorkspaceAuthorizationSettings.model_validate(explicit_settings)
+    return WorkspaceAuthorizationSettings(
         enabled=_env_bool("SUPERVAIZER_WORKSPACE_AUTH_REQUIRED", default=False),
         issuer=os.getenv("SUPERVAIZER_WORKSPACE_AUTH_ISSUER") or None,
         audience=os.getenv("SUPERVAIZER_WORKSPACE_AUTH_AUDIENCE") or None,

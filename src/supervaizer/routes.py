@@ -10,7 +10,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-import asyncio
 import json
 import traceback
 from collections.abc import Awaitable, Callable
@@ -38,18 +37,12 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from supervaizer import common, storage
-from supervaizer.access import require_scope  # <-- ADDED
-from supervaizer.agent import (
-    Agent,
-    AgentMethodParams,
-    AgentMethods,
-    AgentResponse,
-)
+from supervaizer.access import require_scope
+from supervaizer.agent import Agent, AgentResponse
 from supervaizer.case import CaseNodeUpdate, Cases
 from supervaizer.common import SvBaseModel, log
 from supervaizer.contracts import controller_contract_info
-from supervaizer.job import Job, JobContext, JobResponse, Jobs
-from supervaizer.job_service import service_job_custom, service_job_start
+from supervaizer.job import Job, JobResponse, Jobs
 from supervaizer.lifecycle import EntityEvents, EntityStatus
 from supervaizer.server_utils import ErrorResponse, ErrorType, create_error_response
 
@@ -314,28 +307,13 @@ async def _apply_case_answer(
 async def _notify_human_answer(
     server: "Server", job: Job, case_id: str, request: CaseUpdateRequest
 ) -> None:
-    """Notify an agent human-answer hook without changing update success."""
-    owning_agent = server.get_agent_by_name(job.agent_name)
-    if not owning_agent or not owning_agent.methods:
-        return
-    human_answer_def = getattr(owning_agent.methods, "human_answer", None)
-    if human_answer_def is None:
-        return
-    answer_payload = request.answer
-    fields = {k: v for k, v in answer_payload.items() if k != "casestep_index"}
-    params: dict[str, Any] = {
-        "fields": fields,
-        "context": {"job_id": job.id, "case_id": case_id},
-        "payload": answer_payload,
-        "case_id": case_id,
-        "job_id": job.id,
-    }
-    if request.message is not None:
-        params["message"] = request.message
-    try:
-        await asyncio.to_thread(owning_agent._execute, human_answer_def.method, params)
-    except Exception as hook_exc:
-        log.error(f"[human_answer hook] {owning_agent.name}: {hook_exc}")
+    """Case updates no longer dispatch a v1 AgentMethod human_answer hook.
+
+    Agent.methods / Agent._execute were removed with the v2-prefix drop. HITL
+    answers still update the case; agents that need a callback should register
+    an action handler instead.
+    """
+    del server, job, case_id, request
 
 
 async def _update_case_answer(
@@ -647,90 +625,6 @@ def _add_validate_agent_parameters_route(
         return _validate_agent_parameter_request(server, agent, body_params)
 
 
-def _add_validate_method_fields_route(
-    router: APIRouter,
-    agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
-    tags: list[str | Enum],
-) -> None:
-    @router.post(
-        "/validate-method-fields",
-        summary=f"Validate method fields for agent: {agent.name}",
-        description="Validate job input fields against the method's field definitions before starting a job",
-        response_model=dict[str, Any],
-        responses={
-            http_status.HTTP_200_OK: {"model": dict[str, Any]},
-            http_status.HTTP_400_BAD_REQUEST: {"model": dict[str, Any]},
-            http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
-        },
-        dependencies=[
-            Depends(require_scope("write"))
-        ],  # <-- MODIFIED: scope-enforced write
-    )
-    @handle_route_errors()
-    async def validate_method_fields(
-        body_params: Any = Body(...),
-        agent: Agent = Depends(get_agent),
-    ) -> dict[str, Any]:
-        """Validate method fields for this agent"""
-        log.info(
-            f"📥 POST /validate-method-fields [Validate method fields] {agent.name}"
-        )
-
-        if body_params is None:
-            body_params = {}
-
-        method_name = body_params.get("method_name", "job_start")
-        job_fields = body_params.get("job_fields", {})
-
-        # Log the incoming request details
-        log.info(
-            f"🔍 Agent {agent.name}: Incoming request - method: {method_name}, fields: {job_fields}"
-        )
-
-        # Get the method to validate against
-        if not agent.methods:
-            result = {
-                "valid": False,
-                "message": "Agent has no methods defined",
-                "errors": ["Agent has no methods defined"],
-                "invalid_fields": {},
-            }
-            log.info(f"📤 Agent {agent.name}: No methods defined → {result}")
-            return result
-
-        if method_name == "job_start":
-            method = agent.methods.job_start
-        elif agent.methods.custom and method_name in agent.methods.custom:
-            method = agent.methods.custom[method_name]
-        else:
-            result = {
-                "valid": False,
-                "message": f"Method '{method_name}' not found",
-                "errors": [f"Method '{method_name}' not found"],
-                "invalid_fields": {},
-            }
-            log.info(
-                f"📤 Agent {agent.name}: Method '{method_name}' not found → {result}"
-            )
-            return result
-
-        # Validate method fields
-        validation_result = method.validate_method_fields(job_fields)
-
-        result = {
-            "valid": validation_result["valid"],
-            "message": validation_result["message"],
-            "errors": validation_result["errors"],
-            "invalid_fields": validation_result["invalid_fields"],
-        }
-
-        log.info(
-            f"📤 Agent {agent.name}: Method '{method_name}' validation result → {result}"
-        )
-        return result
-
-
 def _add_server_update_agent_route(
     router: APIRouter,
     server: "Server",
@@ -767,229 +661,6 @@ def _add_server_update_agent_route(
 
         # importlib.reload(Agent)
         return AgentResponse(**agent.registration_info)
-
-
-def _add_start_job_route(
-    router: APIRouter,
-    server: "Server",
-    agent: Agent,
-    methods: AgentMethods,
-    get_agent: Callable[[], Awaitable[Agent]],
-    tags: list[str | Enum],
-) -> None:
-    @router.post(
-        "/jobs",
-        summary=f"Start a job with agent: {agent.name}",
-        description=f"{methods.job_start.description}",
-        responses={
-            http_status.HTTP_202_ACCEPTED: {"model": Job},
-            http_status.HTTP_400_BAD_REQUEST: {"model": dict[str, Any]},
-            http_status.HTTP_409_CONFLICT: {"model": ErrorResponse},
-            http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
-        },
-        response_model=Job,
-        status_code=http_status.HTTP_202_ACCEPTED,
-        dependencies=[
-            Depends(require_scope("write"))
-        ],  # <-- MODIFIED: scope-enforced write
-    )
-    @handle_route_errors(job_conflict_check=True)
-    async def start_job(
-        background_tasks: BackgroundTasks,
-        body_params: Any = Body(...),
-        agent: Agent = Depends(get_agent),
-    ) -> Job | JSONResponse:
-        """Start a new job for this agent"""
-        log.info(f"📥 POST /jobs [Start job] {agent.name} with params {body_params}")
-
-        if body_params is None:
-            body_params = {}
-
-        job_context_data = body_params.get("job_context")
-        if job_context_data is None:
-            raise ValueError("job_context is required")
-
-        sv_context: JobContext = JobContext(**job_context_data)
-        job_fields = body_params.get("job_fields", {})
-
-        # Get job encrypted parameters if available
-        encrypted_agent_parameters = body_params.get("encrypted_agent_parameters")
-
-        # Delegate job creation and scheduling to the service
-        new_job = await service_job_start(
-            server,
-            background_tasks,
-            agent,
-            sv_context,
-            job_fields,
-            encrypted_agent_parameters,
-        )
-
-        return new_job
-
-
-def _add_get_agent_jobs_route(
-    router: APIRouter,
-    agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
-    tags: list[str | Enum],
-) -> None:
-    @router.get(
-        "/jobs",
-        summary=f"Get all jobs for agent: {agent.name}",
-        description="Get all jobs for this agent with pagination and optional status filtering",
-        response_model=list[JobResponse],
-        responses={
-            http_status.HTTP_200_OK: {"model": list[JobResponse]},
-            http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
-        },
-        # <-- REMOVED: Security(server.verify_api_key); api_router handles auth
-    )
-    @handle_route_errors()
-    async def get_agent_jobs(
-        agent: Agent = Depends(get_agent),
-        skip: int = Query(default=0, ge=0, description="Number of jobs to skip"),
-        limit: int = Query(
-            default=100, ge=1, le=1000, description="Number of jobs to return"
-        ),
-        status: EntityStatus | None = Query(
-            default=None, description="Filter jobs by status"
-        ),
-    ) -> list[JobResponse] | JSONResponse:
-        """Get all jobs for this agent"""
-        log.info(f"📥  GET /jobs [Get agent jobs] {agent.name}")
-        jobs = list(Jobs().get_agent_jobs(agent.name).values())
-
-        # Apply status filter if specified
-        if status:
-            jobs = [job for job in jobs if job.status == status]
-
-        # Apply pagination
-        jobs = jobs[skip : skip + limit]
-
-        # Convert Job objects to JobResponse objects
-        return [
-            JobResponse(
-                job_id=job.id,
-                status=job.status,
-                message=f"Job {job.id} status: {job.status.value}",
-                payload=job.payload,
-            )
-            for job in jobs
-        ]
-
-
-def _add_agent_get_job_status_route(
-    router: APIRouter,
-    agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
-    tags: list[str | Enum],
-) -> None:
-    @router.get(
-        "/jobs/{job_id}",
-        summary=f"Get job status for agent: {agent.name}",
-        description="Get the status and details of a specific job",
-        response_model=JobResponse,
-        responses={
-            http_status.HTTP_200_OK: {"model": Job},
-            http_status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
-            http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
-        },
-        # <-- REMOVED: Security(server.verify_api_key); api_router handles auth
-    )
-    @handle_route_errors()
-    async def get_job_status(
-        job_id: str, agent: Agent = Depends(get_agent)
-    ) -> JobResponse:
-        """Get the status of a job by its ID for this specific agent"""
-        log.info(f"📥  GET /jobs/{job_id} [Get job status] {agent.name}")
-        job = Jobs().get_job(job_id, agent_name=agent.name, include_persisted=True)
-        if not job:
-            raise HTTPException(
-                status_code=http_status.HTTP_404_NOT_FOUND,
-                detail=f"Job with ID {job_id} not found for agent {agent.name}",
-            )
-        return JobResponse(
-            job_id=job.id,
-            status=job.status,
-            message=f"Job {job.id} status: {job.status.value}",
-            payload=job.payload,
-        )
-
-
-def _add_stop_agent_route(
-    router: APIRouter,
-    server: "Server",
-    agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
-    tags: list[str | Enum],
-) -> None:
-    @router.post(
-        "/stop",
-        summary=f"Stop the agent: {agent.name}",
-        description="Stop the agent",
-        responses={
-            http_status.HTTP_202_ACCEPTED: {"model": AgentResponse},
-        },
-        dependencies=[
-            Depends(require_scope("write"))
-        ],  # <-- MODIFIED: scope-enforced write
-    )
-    @handle_route_errors()
-    async def stop_agent(
-        background_tasks: BackgroundTasks,
-        params: dict[str, Any] = Body(...),
-        agent: Agent = Depends(get_agent),
-    ) -> AgentResponse:
-        log.info(f"📥  POST /stop [Stop agent] {agent.name} with params {params}")
-        # Pass job_context as 'context' parameter to match agent method expectations
-        job_context = params.get("job_context", {})
-        result = await asyncio.to_thread(agent.job_stop, {"context": job_context})
-        res_info = result.registration_info if result else {}
-        return AgentResponse(
-            name=agent.name,
-            id=agent.id,
-            version=agent.version,
-            api_path=agent.path,
-            description=agent.description,
-            **res_info,
-        )
-
-
-def _add_status_agent_route(
-    router: APIRouter,
-    agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
-    tags: list[str | Enum],
-) -> None:
-    @router.post(
-        "/status",
-        summary=f"Get the status of the agent: {agent.name}",
-        description="Get the status of the agent",
-        response_model=JobResponse,
-        status_code=http_status.HTTP_200_OK,
-        responses={
-            http_status.HTTP_200_OK: {"model": JobResponse},
-            http_status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
-            http_status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
-            http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
-        },
-        dependencies=[
-            Depends(require_scope("write"))
-        ],  # <-- MODIFIED: scope-enforced write
-    )
-    @handle_route_errors()
-    async def status_agent(
-        params: AgentMethodParams, agent: Agent = Depends(get_agent)
-    ) -> JobResponse:
-        log.info(f"📥  POST /status [Status agent] {agent.name} with params {params}")
-        result = await asyncio.to_thread(agent.job_status, params.params)
-        if result is None:
-            raise HTTPException(
-                status_code=http_status.HTTP_404_NOT_FOUND,
-                detail=f"Agent {agent.name} did not return a job status",
-            )
-        return result
 
 
 def create_default_routes(server: "Server") -> APIRouter:
@@ -1042,9 +713,6 @@ def create_agents_routes(server: "Server") -> APIRouter:
     routers = APIRouter(prefix="/supervaizer", tags=["Supervision"])
     for agent in server.agents:
         routers.include_router(create_agent_route(server, agent))
-        # Add custom method routes for each agent
-        if agent.methods and agent.methods.custom:
-            routers.include_router(create_agent_custom_routes(server, agent))
     return routers
 
 
@@ -1056,130 +724,16 @@ def _create_agent_dependency(agent: Agent) -> Callable[[], Awaitable[Agent]]:
 
 
 def create_agent_route(server: "Server", agent: Agent) -> APIRouter:
-    """Create agent-specific routes."""
-    if not agent.methods and agent.supervaizer_v2_registration is None:
-        raise ValueError(
-            f"Agent {agent.name} has no methods defined and no "
-            "supervaizer_v2_registration"
-        )
+    """Create agent-specific routes.
+
+    All agents require a v2 registration. Job operations use POST /a2a with
+    action surfaces instead of the removed /jobs API.
+    """
     tags: list[str | Enum] = ["Supervision"]
     router = APIRouter(prefix=agent.path, tags=tags)
     get_agent = _create_agent_dependency(agent)
     _add_agent_info_route(router, agent, get_agent, tags)
     _add_supervaize_instructions_route(router, agent, get_agent, tags)
     _add_validate_agent_parameters_route(router, server, agent, get_agent, tags)
-    _add_validate_method_fields_route(router, agent, get_agent, tags)
     _add_server_update_agent_route(router, server, agent, get_agent, tags)
-    if not agent.methods:
-        return router
-    agent_job_model_name = f"{agent.slug}_Start_Job_Model"
-    _AgentStartAbstractJob = type(
-        agent_job_model_name, (agent.methods.job_start.job_model,), {}
-    )
-    _add_start_job_route(router, server, agent, agent.methods, get_agent, tags)
-    _add_get_agent_jobs_route(router, agent, get_agent, tags)
-    _add_agent_get_job_status_route(router, agent, get_agent, tags)
-    _add_stop_agent_route(router, server, agent, get_agent, tags)
-    _add_status_agent_route(router, agent, get_agent, tags)
-    return router
-
-
-def create_agent_custom_routes(server: "Server", agent: Agent) -> APIRouter:
-    """Create individual routes for each custom method of an agent."""
-    if not agent.methods or not agent.methods.custom:
-        raise ValueError(f"Agent {agent.name} has no custom methods defined")
-
-    tags: list[str | Enum] = ["Supervision"]
-    router = APIRouter(
-        prefix=agent.path,
-        tags=tags,
-    )
-
-    async def get_agent() -> Agent:
-        return agent
-
-    def custom_job_body_params(body_params: Any) -> dict[str, Any]:
-        if body_params is None:
-            raise ValueError("body_params cannot be None")
-        if isinstance(body_params, dict):
-            return body_params
-        if isinstance(body_params, SvBaseModel):
-            return body_params.model_dump()
-        raise ValueError("body_params must be an object")
-
-    # A factory binds method_name per route. A closure defined in the loop
-    # would read the last registered method_name at request time.
-    def make_custom_method_endpoint(
-        method_name: str,
-    ) -> Callable[..., Awaitable[JobResponse | JSONResponse]]:
-        @handle_route_errors()
-        async def custom_method_endpoint(
-            background_tasks: BackgroundTasks,
-            body_params: Any = Body(...),
-            agent: Agent = Depends(get_agent),
-        ) -> JobResponse | JSONResponse:
-            log.info(
-                f"📥 POST /custom/{method_name} [custom job] {agent.name} with params {body_params}"
-            )
-            log.info(f"body_params: {body_params}")
-
-            body_data = custom_job_body_params(body_params)
-
-            job_context_data = body_data.get("job_context")
-            if job_context_data is None:
-                raise ValueError("job_context is required")
-
-            sv_context = JobContext(**job_context_data)
-            job_fields = body_data.get("job_fields", {})
-
-            # Get job encrypted parameters if available
-            encrypted_agent_parameters = body_data.get("encrypted_agent_parameters")
-
-            # Delegate job creation and scheduling to the service
-            new_job = await service_job_custom(
-                method_name,
-                server,
-                background_tasks,
-                agent,
-                sv_context,
-                job_fields,
-                encrypted_agent_parameters,
-            )
-
-            # Convert Job to JobResponse to match the endpoint's response model
-            return JobResponse(
-                job_id=new_job.id,
-                status=new_job.status,
-                message=f"Custom method '{method_name}' job started for agent {agent.name}",
-                payload=new_job.payload,
-            )
-
-        return custom_method_endpoint
-
-    # Create a route for each custom method
-    for method_name, method_config in agent.methods.custom.items():
-        # Create the dynamic model with the custom name for FastAPI documentation
-        custom_job_model_name = f"{agent.slug}_Custom_{method_name}_Job_Model"
-        _AgentCustomAbstractJob = type(
-            custom_job_model_name,
-            (method_config.job_model,),
-            {},
-        )
-
-        router.post(
-            f"/custom/{method_name}",
-            summary=f"Trigger custom method '{method_name}' for agent: {agent.name}",
-            description=f"{method_config.description if hasattr(method_config, 'description') else f'Trigger custom method {method_name}'}",
-            response_model=JobResponse,
-            responses={
-                http_status.HTTP_202_ACCEPTED: {"model": JobResponse},
-                http_status.HTTP_400_BAD_REQUEST: {"model": dict[str, Any]},
-                http_status.HTTP_405_METHOD_NOT_ALLOWED: {"model": ErrorResponse},
-            },
-            dependencies=[
-                Depends(require_scope("write"))
-            ],  # <-- MODIFIED: scope-enforced write
-            name=f"{agent.slug}_custom_{method_name}",  # Unique operation ID
-        )(make_custom_method_endpoint(method_name))
-
     return router

@@ -22,10 +22,10 @@ from supervaizer.common import ApiError, ApiResult, ApiSuccess, SvBaseModel
 from supervaizer.context import ContextClient
 from supervaizer.contracts import (
     BillableConsumption,
+    CaseSnapshot,
     ConsumptionReceipt,
-    V2CaseSnapshot,
 )
-from supervaizer.event import V2JobRefreshRequestedEvent, V2JobUpdatedEvent
+from supervaizer.event import JobRefreshRequestedEvent, JobUpdatedEvent
 from supervaizer.telemetry import Telemetry
 
 if TYPE_CHECKING:
@@ -220,21 +220,21 @@ class Account(AccountAbstract):
         job_id: str,
         *,
         job: dict[str, Any] | None = None,
-        cases: Sequence[V2CaseSnapshot | dict[str, Any]] | None = None,
+        cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
     ) -> ApiResult:
         """Push a Supervaizer v2 job progress patch to Studio.
 
-        Sends a ``supervaizer.v2.job.updated`` event. Studio applies it and
+        Sends a ``supervaizer.job.updated`` event. Studio applies it and
         updates the open job page. Call it at each phase of a job.
 
         Args:
-            job_id: Studio job id (``V2ActionRequest.job_id``).
+            job_id: Studio job id (``ActionRequest.job_id``).
             job: Job patch: ``status``, ``information`` (``started_at``,
                 ``finished_at``, ``cost``, ``status_check``), ``metadata``,
                 ``details``.
-            cases: Case snapshots to create or update. A ``V2CaseSnapshot`` is
+            cases: Case snapshots to create or update. A ``CaseSnapshot`` is
                 sent with the fields you set; omit ``steps`` to keep the steps.
             removed_cases: ``{"id": ..., "reason": ...}`` for each removed case.
             reason: Short text for the Studio event log.
@@ -243,9 +243,9 @@ class Account(AccountAbstract):
             ValueError: when ``job_id`` is blank.
             httpx.HTTPError: when the request fails, like ``send_event``.
 
-        Tested in tests/test_v2_job_events.py
+        Tested in tests/test_job_events.py
         """
-        event = V2JobUpdatedEvent(
+        event = JobUpdatedEvent(
             job_id=job_id,
             account=self,
             job=job,
@@ -260,7 +260,7 @@ class Account(AccountAbstract):
         job_id: str,
         *,
         job: dict[str, Any] | None = None,
-        cases: Sequence[V2CaseSnapshot | dict[str, Any]] | None = None,
+        cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
     ) -> ApiResult:
@@ -268,7 +268,7 @@ class Account(AccountAbstract):
 
         Same arguments, return value and errors as ``push_job_update``.
         """
-        event = V2JobUpdatedEvent(
+        event = JobUpdatedEvent(
             job_id=job_id,
             account=self,
             job=job,
@@ -287,10 +287,10 @@ class Account(AccountAbstract):
     ) -> ApiResult:
         """Ask Studio to call ``job.sync`` on this agent for one v2 job.
 
-        Sends a ``supervaizer.v2.job.refresh_requested`` event.
+        Sends a ``supervaizer.job.refresh_requested`` event.
 
         Args:
-            job_id: Studio job id (``V2ActionRequest.job_id``).
+            job_id: Studio job id (``ActionRequest.job_id``).
             input: Passed to the ``job.sync`` action as its input.
             reason: Short text for the Studio event log.
 
@@ -298,9 +298,9 @@ class Account(AccountAbstract):
             ValueError: when ``job_id`` is blank.
             httpx.HTTPError: when the request fails, like ``send_event``.
 
-        Tested in tests/test_v2_job_events.py
+        Tested in tests/test_job_events.py
         """
-        event = V2JobRefreshRequestedEvent(
+        event = JobRefreshRequestedEvent(
             job_id=job_id, account=self, input=input, reason=reason
         )
         return await self.send_event(sender=None, event=event)
@@ -316,7 +316,7 @@ class Account(AccountAbstract):
 
         Same arguments, return value and errors as ``request_job_refresh``.
         """
-        event = V2JobRefreshRequestedEvent(
+        event = JobRefreshRequestedEvent(
             job_id=job_id, account=self, input=input, reason=reason
         )
         return self.send_event_sync(sender=None, event=event)

@@ -10,17 +10,19 @@ Calls go over HTTP on the real Cases and Jobs registries; template input is
 read from the recorded TemplateResponse call.
 """
 
+import sys
 from datetime import UTC, datetime
-from types import SimpleNamespace
+from types import ModuleType
 from typing import Any
 
 import pytest
 from jinja2 import Environment
 from pytest_mock import MockerFixture
 
-from supervaizer import Agent, CaseNodeUpdate, EntityStatus
+from supervaizer import ActionMethod, ActionMethods, CaseNodeUpdate, EntityStatus
 from supervaizer.admin import workbench_routes
 from supervaizer.admin.workbench_routes import _normalize_hitl_form
+from supervaizer.contracts import ActionRequest, ActionResult
 from tests.workbench_rig import AGENT_NAME, JOB_ID, WorkbenchRig
 
 
@@ -185,90 +187,8 @@ class TestJobMonitor:
         [entry] = self.monitor(workbench)["cases_data"]
         assert (entry["hitl_form"], entry["hitl_dialog"]) == (None, None)
 
-    def test_human_answer_method_is_reported(self, workbench: WorkbenchRig) -> None:
-        workbench.agent.methods.human_answer = SimpleNamespace(method="x.y")
-        assert self.monitor(workbench)["has_human_answer"] is True
-
-
-class TestStopJob:
-    def test_stops_the_job_and_runs_the_stop_method(
-        self, workbench: WorkbenchRig, mocker: MockerFixture
-    ) -> None:
-        run = mocker.patch.object(
-            Agent, "_execute", return_value=SimpleNamespace(message="halted")
-        )
-        response = workbench.request("POST", workbench.job_url("/stop")).response
-        assert response.status_code == 200
-        assert response.json() == {"status": "stopped", "message": "halted"}
-        assert workbench.job.status == EntityStatus.STOPPED
-        run.assert_called_once()
-        assert run.call_args.args[1] == {"job_id": JOB_ID}
-
-    def test_unknown_job_still_runs_the_stop_method(
-        self, workbench: WorkbenchRig, mocker: MockerFixture
-    ) -> None:
-        run = mocker.patch.object(
-            Agent, "_execute", return_value=SimpleNamespace(message="m")
-        )
-        response = workbench.request("POST", workbench.url("/jobs/other/stop")).response
-        assert response.status_code == 200
-        assert run.call_args.args[1] == {"job_id": "other"}
-
-    def test_failing_stop_method_is_500(
-        self, workbench: WorkbenchRig, mocker: MockerFixture
-    ) -> None:
-        mocker.patch.object(Agent, "_execute", side_effect=RuntimeError("kaput"))
-        response = workbench.request("POST", workbench.job_url("/stop")).response
-        assert response.status_code == 500
-        assert response.json()["detail"] == "Failed to stop job: kaput"
-
-    def test_agent_without_stop_method_is_400(
-        self, account_fixture: Any, mocker: MockerFixture
-    ) -> None:
-        rig = WorkbenchRig(account_fixture, mocker, stoppable=False)
-        try:
-            response = rig.request("POST", rig.job_url("/stop")).response
-        finally:
-            rig.close()
-        assert response.status_code == 400
-        assert response.json()["detail"] == "Agent has no job_stop method"
-
-
-class TestJobStatus:
-    def test_asks_the_agent_status_method(
-        self, workbench: WorkbenchRig, mocker: MockerFixture
-    ) -> None:
-        run = mocker.patch.object(
-            Agent,
-            "_execute",
-            return_value=SimpleNamespace(status=EntityStatus.COMPLETED, message="done"),
-        )
-        response = workbench.get(workbench.job_url("/status")).response
-        assert response.status_code == 200
-        assert response.json() == {"status": "completed", "message": "done"}
-        assert run.call_args.args[1] == {"job_id": JOB_ID}
-
-    def test_failing_status_method_is_500(
-        self, workbench: WorkbenchRig, mocker: MockerFixture
-    ) -> None:
-        mocker.patch.object(Agent, "_execute", side_effect=RuntimeError("kaput"))
-        response = workbench.get(workbench.job_url("/status")).response
-        assert response.status_code == 500
-        assert response.json()["detail"] == "Failed to get status: kaput"
-
-    def test_without_status_method_reads_the_job_directly(
-        self, account_fixture: Any, mocker: MockerFixture
-    ) -> None:
-        rig = WorkbenchRig(account_fixture, mocker, reports_status=False)
-        try:
-            found = rig.get(rig.job_url("/status")).response
-            missing = rig.get(rig.url("/jobs/nope/status")).response
-        finally:
-            rig.close()
-        assert found.status_code == 200
-        assert found.json() == {"job_id": JOB_ID, "status": rig.job.status.value}
-        assert missing.status_code == 404
-        assert missing.json()["detail"] == "Job not found"
+    def test_human_answer_flag_stays_false(self, workbench: WorkbenchRig) -> None:
+        assert self.monitor(workbench)["has_human_answer"] is False
 
 
 class TestConsole:
@@ -339,3 +259,65 @@ def test_monitor_renders_scheduled_step_controls(workbench: WorkbenchRig) -> Non
     response = workbench.get(workbench.job_url()).response
     assert response.status_code == 200
     assert "later" in response.text
+
+
+@pytest.mark.parametrize(
+    ("scenario", "status_code", "expected_error"),
+    [
+        ("success", 200, ""),
+        ("exception", 500, "Scheduled action failed"),
+        ("error result", 500, "Scheduled action returned an error result"),
+        ("ambiguous", 500, "matches multiple actions"),
+    ],
+)
+def test_execute_now_awaits_scheduled_handler(
+    workbench: WorkbenchRig,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: str,
+    status_code: int,
+    expected_error: str,
+) -> None:
+    module = ModuleType("workbench_scheduled_action")
+    method_path = f"{module.__name__}.execute"
+    custom = ActionMethod(method=method_path, params={"label": "custom"})
+    workbench.agent.action_methods = ActionMethods(
+        custom={
+            "follow_up": custom,
+            "other": ActionMethod(method=f"{module.__name__}.other"),
+        },
+        refresh=ActionMethod(method=method_path, params={"label": "refresh"})
+        if scenario == "ambiguous"
+        else None,
+    )
+    step = CaseNodeUpdate(
+        name="follow up",
+        scheduled_at=datetime(2030, 1, 1, tzinfo=UTC),
+        scheduled_status="pending",
+        scheduled_method=method_path,
+    )
+    workbench.case.updates = [step]
+    calls: list[tuple[str | None, str, str | None]] = []
+
+    async def execute(*, request: ActionRequest, label: str) -> ActionResult:
+        calls.append((step.scheduled_status, label, request.case_id))
+        if scenario == "exception":
+            raise RuntimeError("Scheduled action failed")
+        return ActionResult(status="error" if scenario == "error result" else "ok")
+
+    module.__dict__["execute"] = execute
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    response = workbench.request(
+        "POST", workbench.job_url(f"/steps/{workbench.case.id}/0/execute")
+    ).response
+
+    expected_calls = (
+        [] if scenario == "ambiguous" else [("executing", "custom", workbench.case.id)]
+    )
+    expected_status = "completed" if status_code == 200 else "failed"
+    assert calls == expected_calls
+    assert response.status_code == status_code
+    assert response.json()["status"] == step.scheduled_status == expected_status
+    if scenario == "ambiguous":
+        assert expected_error in response.json()["message"]
+    elif expected_error:
+        assert response.json()["message"] == f"Execution failed: {expected_error}"
