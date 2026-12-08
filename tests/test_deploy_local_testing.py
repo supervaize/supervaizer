@@ -230,28 +230,53 @@ class TestLocalTesting:
         # Verify console.print was called (table creation)
         assert mock_console.print.called
 
-    def test_show_service_logs(self, mocker: MockerFixture):
+    def test_show_service_logs(self, mocker: MockerFixture) -> None:
         """Test service logs display."""
         mock_run = mocker.patch("subprocess.run")
-        mock_run.return_value.stdout = "Service logs here"
-        mock_run.return_value.stderr = ""
+        output = StringIO()
+        mocker.patch(
+            "supervaizer.deploy.commands.local.console",
+            Console(file=output, color_system=None, width=120),
+        )
+        mock_run.side_effect = [
+            mocker.Mock(stdout="Compose logs", stderr="Compose warning"),
+            mocker.Mock(stdout="Compose status", stderr=""),
+            mocker.Mock(stdout="", stderr=""),
+            mocker.Mock(stdout="Direct Docker logs", stderr="Docker warning"),
+            mocker.Mock(stdout="Fallback status", stderr=""),
+        ]
 
         _show_service_logs("test-service")
+        _show_service_logs("test-service")
 
-        # The function calls subprocess.run multiple times (logs, docker logs, ps)
-        # Check that at least the first call (docker compose logs) was made
-        assert mock_run.call_count >= 1
-        # Verify the first call is for docker compose logs
-        first_call = mock_run.call_args_list[0]
-        assert first_call[0][0] == [
-            "docker",
-            "compose",
-            "-f",
-            ".deployment/docker-compose.yml",
-            "logs",
-            "--tail=100",
-            "test-service",
+        compose = ["docker", "compose", "-f", ".deployment/docker-compose.yml"]
+        run_options = {"capture_output": True, "text": True, "check": False}
+        compose_logs = call(
+            [*compose, "logs", "--tail=100", "test-service"], **run_options
+        )
+        status = call([*compose, "ps", "-a"], **run_options)
+        assert mock_run.call_args_list == [
+            compose_logs,
+            status,
+            compose_logs,
+            call(
+                ["docker", "logs", "deployment-test-service-1", "--tail=100"],
+                **run_options,
+            ),
+            status,
         ]
+
+        rendered = output.getvalue()
+        for text in (
+            "Compose logs",
+            "Compose warning",
+            "Compose status",
+            "Trying direct docker logs:",
+            "Direct Docker logs",
+            "Docker warning",
+            "Fallback status",
+        ):
+            assert text in rendered
 
     def test_cleanup_test_resources(self, mocker: MockerFixture):
         """Test test resources cleanup."""
