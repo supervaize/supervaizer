@@ -67,3 +67,28 @@ async def test_check_is_latest_version_compares_semantic_versions(
     monkeypatch.setattr(version_check, "get_latest_version", fetched_latest_version)
 
     assert await version_check.check_is_latest_version() == (expected_is_latest, latest)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("current", "latest", "expected_is_latest"),
+    [
+        ("2.10.0", "2.10.0", True),
+        ("2.11.0", "2.10.0", True),
+        ("2.09.0", "2.10.0", False),
+    ],
+)
+async def test_check_is_latest_version_without_packaging(
+    monkeypatch: pytest.MonkeyPatch,
+    current: str,
+    latest: str,
+    expected_is_latest: bool,
+) -> None:
+    async def fetched_latest_version() -> str:
+        return latest
+
+    monkeypatch.setattr(version_check, "_version_module", None)
+    monkeypatch.setattr(version_check.__version__, "VERSION", current)
+    monkeypatch.setattr(version_check, "get_latest_version", fetched_latest_version)
+
+    assert await version_check.check_is_latest_version() == (expected_is_latest, latest)

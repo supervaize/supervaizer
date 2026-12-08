@@ -402,6 +402,18 @@ async def test_async_health_check_does_not_sleep_after_last_attempt(
     sleep.assert_awaited_once_with(2)
 
 
+@pytest.mark.asyncio
+async def test_async_zero_retries_returns_no_error(mocker: MockerFixture) -> None:
+    _, client = mock_async_health_client(mocker)
+    config = HealthCheckConfig(max_retries=0, endpoints=["/health"])
+
+    result = await HealthVerifier(config)._verify_health_async("https://service.test")
+
+    assert result.status is HealthStatus.UNHEALTHY
+    assert result.error_message is None
+    client.get.assert_not_awaited()
+
+
 @pytest.mark.parametrize(
     ("status", "expected"),
     [(HealthStatus.HEALTHY, True), (HealthStatus.UNHEALTHY, False)],

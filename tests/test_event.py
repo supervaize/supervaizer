@@ -88,6 +88,14 @@ def test_server_register_event(
     assert server_register_event.details == server_fixture.registration_info
 
 
+def test_server_register_payload_object_type(
+    server_fixture: Server, account_fixture: Account
+) -> None:
+    event = ServerRegisterEvent(server=server_fixture, account=account_fixture)
+
+    assert event.payload["object_type"] == "server"
+
+
 def test_case_start_event(case_fixture: Case, account_fixture: Account) -> None:
     case_start_event = CaseStartEvent(
         case=case_fixture,

@@ -447,3 +447,35 @@ def test_denied_api_request_logs_absent_key_without_key_material(
         log.remove(sink_id)
 
     assert json.loads(output.getvalue())["key_preview"] == "<none>"
+
+
+def test_singleton_forwards_constructor_arguments() -> None:
+    @singleton
+    class ConfiguredService:
+        def __init__(self, name: str, *, port: int) -> None:
+            self.name = name
+            self.port = port
+
+    service = ConfiguredService("worker", port=8080)
+
+    assert service.name == "worker"
+    assert service.port == 8080
+    assert ConfiguredService("other", port=9000) is service
+
+
+def test_structured_logging_filters_below_configured_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(STRUCTURED_LOG_FORMAT_ENV, "json")
+    output = StringIO()
+    sink_id = configure_controller_logging("ERROR", sink=output)
+    try:
+        log.warning("skip this warning")
+        log.error("keep this error")
+    finally:
+        log.remove(sink_id)
+
+    records = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert [(record["severity"], record["message"]) for record in records] == [
+        ("ERROR", "keep this error")
+    ]
