@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from supervaizer.migrate import main, rewrite_source
+from supervaizer.migrate import RewriteHit, main, migrate_paths, rewrite_source
 
 
 def test_rewrite_renames_v2_identifiers() -> None:
@@ -33,23 +33,54 @@ def test_rewrite_updates_event_string_literals() -> None:
 
 
 def test_rewrite_reports_removed_agent_method() -> None:
-    source = "from supervaizer import AgentMethod\nmethods = AgentMethod\n"
-    result = rewrite_source(Path("sample.py"), source)
-    assert result.removed
-    assert any(hit.old == "AgentMethod" for hit in result.removed)
+    path = Path("sample.py")
+    source = "import supervaizer\nmethod = supervaizer.AgentMethod\n"
+
+    result = rewrite_source(path, source)
+
+    assert result.removed == (
+        RewriteHit(
+            path=path,
+            line=2,
+            kind="removed",
+            old="AgentMethod",
+            new=None,
+            text="method = supervaizer.AgentMethod",
+        ),
+    )
+
+
+def test_rewrite_reports_removed_symbols_in_malformed_source() -> None:
+    path = Path("broken.py")
+    source = "AgentMethod\nbroken = (\n"
+
+    result = rewrite_source(path, source)
+
+    assert [
+        (hit.path, hit.line, hit.kind, hit.old, hit.new, hit.text)
+        for hit in result.removed
+    ] == [(path, 1, "removed", "AgentMethod", None, "AgentMethod")]
 
 
 def test_rewrite_flags_agent_methods_kwarg_only() -> None:
     source = (
         "from fastapi import APIRouter\n"
-        "from supervaizer import Agent\n"
+        "import supervaizer\n"
         "router = APIRouter()\n"
         'router.add_api_route("/x", lambda: None, methods=["GET"])\n'
-        'agent = Agent(name="A", version="1", description="d", methods={})\n'
+        'agent = supervaizer.Agent(name="A", version="1", description="d", methods={})\n'
+        "other = other_sdk.Client(methods={})\n"
+        'subscript = registry["Agent"](methods={})\n'
+        "factory = make_constructor()(methods={})\n"
     )
     result = rewrite_source(Path("sample.py"), source)
-    assert any(hit.old == "methods=" for hit in result.removed)
-    assert not any("add_api_route" in hit.text for hit in result.removed)
+    assert [(hit.line, hit.old, hit.text) for hit in result.removed] == [
+        (
+            5,
+            "methods=",
+            'agent = supervaizer.Agent(name="A", version="1", description="d", methods={})',
+        )
+    ]
 
 
 def test_migrate_main_dry_run_exit_code(tmp_path: Path) -> None:
@@ -86,4 +117,69 @@ def test_migrate_main_write_applies(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert main(["--write", str(target)]) == 0
-    assert "ActionRequest" in target.read_text(encoding="utf-8")
+    assert target.read_text(encoding="utf-8") == (
+        "from supervaizer import ActionRequest\n"
+    )
+
+
+def test_migrate_paths_writes_python_sources_only(tmp_path: Path) -> None:
+    root = tmp_path / "agent"
+    nested = root / "package" / "nested.py"
+    changed = root / "z_agent.py"
+    unchanged = root / "0_unchanged.py"
+    request_source = "from supervaizer import V2ActionRequest\n"
+    sources = {
+        changed: request_source,
+        nested: "from supervaizer import V2ActionResult\n",
+        unchanged: "VALUE = 'unchanged'\n",
+        root / ".venv" / "ignored.py": request_source,
+        root / "venv" / "ignored.py": request_source,
+        root / ".git" / "ignored.py": request_source,
+        root / "__pycache__" / "ignored.py": request_source,
+        root / "node_modules" / "ignored.py": request_source,
+        root / "notes.txt": request_source,
+    }
+    for path, source in sources.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+
+    results, exit_code = migrate_paths([root], write=True)
+
+    assert exit_code == 0
+    assert [result.path.relative_to(root) for result in results] == [
+        Path("package/nested.py"),
+        Path("z_agent.py"),
+    ]
+    expected_sources = {
+        **sources,
+        changed: "from supervaizer import ActionRequest\n",
+        nested: "from supervaizer import ActionResult\n",
+    }
+    for path, expected_source in expected_sources.items():
+        assert path.read_text(encoding="utf-8") == expected_source
+
+
+def test_migrate_paths_reports_removed_api_after_writing_renames(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "agent.py"
+    removed_only = tmp_path / "removed_only.py"
+    target.write_text(
+        "from supervaizer import AgentMethod, V2ActionRequest\nmethod = AgentMethod\n",
+        encoding="utf-8",
+    )
+    removed_only.write_text("method = AgentMethod\n", encoding="utf-8")
+
+    results, exit_code = migrate_paths([removed_only, target], write=True)
+
+    assert exit_code == 1
+    assert [result.path for result in results] == [removed_only, target]
+    assert [(hit.line, hit.old) for hit in results[0].removed] == [(1, "AgentMethod")]
+    assert [(hit.line, hit.old) for hit in results[1].removed] == [
+        (1, "AgentMethod"),
+        (2, "AgentMethod"),
+    ]
+    assert removed_only.read_text(encoding="utf-8") == "method = AgentMethod\n"
+    assert target.read_text(encoding="utf-8") == (
+        "from supervaizer import AgentMethod, ActionRequest\nmethod = AgentMethod\n"
+    )
