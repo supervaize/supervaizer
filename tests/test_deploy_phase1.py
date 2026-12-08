@@ -417,14 +417,16 @@ class TestDeploymentDirectory:
 
             # Create existing .gitignore
             gitignore_path = project_root / ".gitignore"
-            gitignore_path.write_text("*.pyc\n__pycache__/\n")
+            original_content = "*.pyc\n__pycache__/\n"
+            gitignore_path.write_text(original_content)
 
+            deployment_dir = create_deployment_directory(project_root)
             create_deployment_directory(project_root)
 
-            # Check that .deployment/ was added
             gitignore_content = gitignore_path.read_text()
-            assert ".deployment/" in gitignore_content
-            assert "*.pyc" in gitignore_content  # Original content preserved
+            assert {child.name for child in deployment_dir.iterdir()} == {"logs"}
+            assert gitignore_content.startswith(original_content)
+            assert gitignore_content.splitlines().count(".deployment/") == 1
 
 
 class TestDockerManagerAdvanced:
