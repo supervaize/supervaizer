@@ -126,6 +126,7 @@ def test_registration_only_agent_card_advertises_no_methods_job_routes() -> None
     assert card["tools"] == []
     examples = card["api_endpoints"][0]["examples"]
     assert [example["name"] for example in examples] == ["Get agent info"]
+    assert card["contact_information"]["general"]["email"] == "support@supervaize.com"
     assert card["supervaizer"]["agent"]["slug"] == AGENT_SLUG
 
 

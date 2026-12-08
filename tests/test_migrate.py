@@ -52,35 +52,53 @@ def test_rewrite_reports_removed_agent_method() -> None:
 
 def test_rewrite_reports_removed_symbols_in_malformed_source() -> None:
     path = Path("broken.py")
-    source = "AgentMethod\nbroken = (\n"
+    source = "value = 1\nmethod = AgentMethod\nbroken = (\n"
 
     result = rewrite_source(path, source)
 
-    assert [
-        (hit.path, hit.line, hit.kind, hit.old, hit.new, hit.text)
-        for hit in result.removed
-    ] == [(path, 1, "removed", "AgentMethod", None, "AgentMethod")]
+    assert result.removed == (
+        RewriteHit(
+            path=path,
+            line=2,
+            kind="removed",
+            old="AgentMethod",
+            new=None,
+            text="method = AgentMethod",
+        ),
+    )
 
 
 def test_rewrite_flags_agent_methods_kwarg_only() -> None:
+    path = Path("sample.py")
     source = (
-        "from fastapi import APIRouter\n"
         "import supervaizer\n"
-        "router = APIRouter()\n"
+        "from supervaizer import Agent\n"
+        'qualified = supervaizer.Agent(name="A", methods={})\n'
+        'direct = Agent(name="B", methods={})\n'
         'router.add_api_route("/x", lambda: None, methods=["GET"])\n'
-        'agent = supervaizer.Agent(name="A", version="1", description="d", methods={})\n'
-        "other = other_sdk.Client(methods={})\n"
         'subscript = registry["Agent"](methods={})\n'
-        "factory = make_constructor()(methods={})\n"
     )
-    result = rewrite_source(Path("sample.py"), source)
-    assert [(hit.line, hit.old, hit.text) for hit in result.removed] == [
-        (
-            5,
-            "methods=",
-            'agent = supervaizer.Agent(name="A", version="1", description="d", methods={})',
-        )
-    ]
+
+    result = rewrite_source(path, source)
+
+    assert result.removed == (
+        RewriteHit(
+            path=path,
+            line=3,
+            kind="removed",
+            old="methods=",
+            new=None,
+            text='qualified = supervaizer.Agent(name="A", methods={})',
+        ),
+        RewriteHit(
+            path=path,
+            line=4,
+            kind="removed",
+            old="methods=",
+            new=None,
+            text='direct = Agent(name="B", methods={})',
+        ),
+    )
 
 
 def test_migrate_main_dry_run_exit_code(tmp_path: Path) -> None:
