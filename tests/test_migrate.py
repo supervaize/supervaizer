@@ -181,6 +181,24 @@ def test_rewrite_flags_agent_methods_kwarg_only() -> None:
     )
 
 
+def test_rewrite_reports_methods_without_other_agent_keywords() -> None:
+    path = Path("sample.py")
+    source = "agent = Agent(methods={})\n"
+
+    result = rewrite_source(path, source)
+
+    assert result.removed == (
+        RewriteHit(
+            path=path,
+            line=1,
+            kind="removed",
+            old="methods=",
+            new=None,
+            text="agent = Agent(methods={})",
+        ),
+    )
+
+
 def test_migrate_main_dry_run_exit_code(tmp_path: Path) -> None:
     target = tmp_path / "agent.py"
     target.write_text(

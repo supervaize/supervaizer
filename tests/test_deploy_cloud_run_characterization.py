@@ -482,3 +482,32 @@ def test_prerequisites_check_uses_gcloud_with_failure_detection(
         call.kwargs == {"capture_output": True, "text": True, "check": True}
         for call in run.call_args_list
     )
+
+
+def test_deploy_sends_resource_scaling_and_traffic_settings(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    run_client = cast(Mock, driver.run_client)
+    run_client.update_service.return_value.result.return_value = _service()
+    mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
+
+    result = driver.deploy_service("agent", "dev", "image:tag")
+
+    assert result.success is True
+    request = run_client.update_service.call_args.kwargs["request"]
+    service = request["service"]
+    assert service["template"]["containers"][0]["resources"] == {
+        "limits": {"cpu": "1", "memory": "512Mi"}
+    }
+    assert service["template"]["scaling"] == {
+        "min_instance_count": 1,
+        "max_instance_count": 10,
+    }
+    assert service["traffic"] == [
+        {"percent": 100, "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"}
+    ]

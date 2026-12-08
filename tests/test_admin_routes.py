@@ -92,6 +92,23 @@ def test_manage_dashboard_does_not_expose_api_key(
     assert "data-admin-key" not in response.text
 
 
+def test_manage_dashboard_displays_storage_details(mocker: "MockerFixture") -> None:
+    storage = Mock()
+    storage.get_objects.return_value = []
+    storage._db.tables.return_value = ["Job", "Case"]
+    storage.db_path.absolute.return_value = "/var/lib/supervaizer/data.json"
+    mocker.patch("supervaizer.admin.routes.StorageManager", return_value=storage)
+    app = FastAPI()
+    app.state.server = Mock(supervisor_account=None)
+    app.include_router(create_admin_routes(), prefix="/manage")
+
+    response = TestClient(app).get("/manage/")
+
+    assert response.status_code == 200
+    assert "Persistent Storage: /var/lib/supervaizer/data.json" in response.text
+    assert "Database: TinyDB | Collections: 2" in response.text
+
+
 class TestAdminModels:
     """Tests for admin data models."""
 
