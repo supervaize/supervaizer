@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **SDK docs for the docs site** (PR #215). The reference docs use the 2.0 API names. The release bump now updates the version line in `docs/model_reference/*.md`.
+
+### Fixed
+
+- **Workspace authorization default for production Studio** (PR #214). A `Server` with A2A endpoints and a `supervisor_account` on production Studio (`https://app.supervaize.com`) now enables workspace authorization by default. It derives the issuer and the workspace JWKS URL from the account. Before this fix, such a server did not start until you set the `SUPERVAIZER_WORKSPACE_AUTH_*` variables. Explicit `workspace_authorization` settings and those variables take precedence. Other Studio deployments must still supply their own settings.
+
 ## [2.0.0] - 2026-12-08
 
 What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
@@ -19,8 +27,8 @@ What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0
   - **Wire keys:** registration payload field `registration` (not `supervaizer_v2`); agent card puts the registration under flat `supervaizer` (no nested `v2`); job events `supervaizer.job.updated` / `supervaizer.job.refresh_requested`; agent card URL `/.well-known/agents/{slug}_agent.json` only.
   - **Required upgrade path:**
     1. Run `supervaizer migrate PATH` (or `python -m supervaizer.migrate PATH`); apply with `--write`, then delete any reported `AgentMethod` / `methods=` usage.
-    2. Follow the coding-agent skill [`skills/supervaizer-migrate/`](../skills/supervaizer-migrate/) (upgrade existing agents) and [`skills/supervaizer-integration/`](../skills/supervaizer-integration/) (new or incomplete integrations).
-    3. Contract and examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md), [`docs/2026_05_SUPERVAIZER.md`](2026_05_SUPERVAIZER.md), [`docs/2026_05_PROTOCOLS.md`](2026_05_PROTOCOLS.md), [`docs/product/feature-map.md`](product/feature-map.md), public guides at [docs.runwaize.com/docs/supervaizer-controller](https://docs.runwaize.com/docs/supervaizer-controller/), Hello World at [supervaize/supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world).
+    2. Follow the coding-agent skill [`skills/supervaizer-migrate/`](https://github.com/supervaize/supervaizer/tree/main/skills/supervaizer-migrate/) (upgrade existing agents) and [`skills/supervaizer-integration/`](https://github.com/supervaize/supervaizer/tree/main/skills/supervaizer-integration/) (new or incomplete integrations).
+    3. Contract and examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md), [`docs/2026_05_SUPERVAIZER.md`](2026_05_SUPERVAIZER.md), [`docs/2026_05_PROTOCOLS.md`](2026_05_PROTOCOLS.md), [`docs/product/feature-map.md`](product/feature-map.md), public guides at [Supervaizer Controller](https://docs.runwaize.com/docs/category/supervaizer-controller), Hello World at [supervaize/supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world).
 - **Controller contract 1.1** — Registration `endpoints` no longer advertise removed job start/stop/custom/status/validate-method-fields URLs. Kept keys match mounted routes only. Job start/stop use `POST /a2a`.
 
 ### Changed

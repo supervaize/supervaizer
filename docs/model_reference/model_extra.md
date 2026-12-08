@@ -1,6 +1,6 @@
 # Model Reference extra
 
-**Version:** 1.14.0
+**Version:** 2.0.0
 
 ### `contracts.BillableConsumption`
 
@@ -2123,6 +2123,3 @@ A base class for creating Pydantic models.
 | `iat` | `int` | `None` |  |
 | `exp` | `int` | **required** |  |
 | `jti` | `str` | `None` |  |
-
-
-*Uploaded on 2026-12-06 19:30:05*

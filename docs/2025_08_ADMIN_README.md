@@ -3,7 +3,11 @@
 > **Created:** 2025-08-05
 > **Updated:** 2026-10-11
 
+> This page covers the 1.x API.
+
 A web UI mounted at `/manage` for inspecting Jobs and Cases, watching server and agent status, and exercising agents through a per-agent workbench. Built with FastAPI, Jinja templates, TinyDB, and HTMX/Alpine/Tailwind loaded from CDNs.
+
+Supervaizer 2.0.0 removes the workbench **Start/Stop** controls. Start jobs with `POST /a2a`.
 
 ## Enabling
 
@@ -41,7 +45,7 @@ The whole `/manage` router (HTTP and WebSocket) is gated by `require_tailscale`.
 
 Job and case lists auto-refresh every 30 seconds. Jobs are created through the workbench or the API, not from the job list.
 
-The workbench runs v1 `job_start` only. `POST /manage/agents/{slug}/workbench/start` returns HTTP 400 (`Agent has no methods defined: the workbench runs v1 jobs only`) for an agent that has a v2 registration and no `methods`, and it does not create a job. Operate that agent through `POST /a2a`. Workflow index: [product/feature-map.md](product/feature-map.md).
+In 1.x, the workbench runs only the `job_start` method. `POST /manage/agents/{slug}/workbench/start` returns HTTP 400 (`Agent has no methods defined: the workbench runs v1 jobs only`) for an agent that has a v2 registration and no `methods`, and it does not create a job. Operate that agent through `POST /a2a`. Workflow index: [product/feature-map.md](product/feature-map.md).
 
 ## Endpoints Under `/manage/api`
 
@@ -60,7 +64,7 @@ JSON:
 
 HTML fragments for HTMX (not JSON): `GET /manage/api/jobs`, `/manage/api/jobs/{job_id}`, `/manage/api/cases`, `/manage/api/cases/{case_id}`, `/manage/api/recent-activity`.
 
-Workbench routes live under `/manage/agents/{slug}/workbench/...` (start, stop, status, answer, execute, cancel, schedule, jobs, console). `/manage/test-log`, `/manage/test-loguru`, and `/manage/debug-queue` are development helpers.
+In 1.x, workbench routes live under `/manage/agents/{slug}/workbench/...` (start, stop, status, answer, execute, cancel, schedule, jobs, console). `/manage/test-log`, `/manage/test-loguru`, and `/manage/debug-queue` are development helpers.
 
 ## Storage
 

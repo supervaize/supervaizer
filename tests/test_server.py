@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from rich import inspect
 
 import supervaizer.server as server_module
-from supervaizer import Server
+from supervaizer import Account, Server
 from supervaizer.__version__ import VERSION
 from supervaizer.agent import Agent
 from supervaizer.common import ApiSuccess
@@ -226,6 +226,103 @@ def test_studio_a2a_requires_workspace_authorization(server_fixture: Server) -> 
         match="Studio-registered Supervaizer v2 A2A requires workspace authorization",
     ):
         server_fixture._validate_studio_a2a_workspace_authorization()
+
+
+@pytest.fixture
+def production_studio_account(monkeypatch: pytest.MonkeyPatch) -> Account:
+    monkeypatch.delenv("SUPERVAIZER_LOCAL_MODE", raising=False)
+    for suffix in ("REQUIRED", "ISSUER", "AUDIENCE", "PUBLIC_KEY", "JWKS_URL"):
+        monkeypatch.delenv(f"SUPERVAIZER_WORKSPACE_AUTH_{suffix}", raising=False)
+    return Account(
+        api_url="https://app.supervaize.com/",
+        api_key="test-key",
+        workspace_id="test-Team_2",
+    )
+
+
+def test_production_studio_a2a_defaults(
+    production_studio_account: Account,
+) -> None:
+    server = Server(agents=[], supervisor_account=production_studio_account)
+
+    server._validate_studio_a2a_workspace_authorization()
+    assert server.workspace_authorization.enabled is True
+    assert server.workspace_authorization.issuer == "https://studio.supervaize.com"
+    assert server.workspace_authorization.jwks_url == (
+        "https://app.supervaize.com/w/test-Team_2/api/v1/workspace-agent-grants/jwks/"
+    )
+
+
+@pytest.mark.parametrize("mode", ["local", "no-a2a", "other-api", "disabled"])
+def test_production_studio_defaults_only_apply_to_connected_a2a(
+    production_studio_account: Account, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    if mode == "local":
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+    if mode == "other-api":
+        production_studio_account.api_url = "https://app.supervaize.comX/"
+    if mode == "disabled":
+        monkeypatch.setenv("SUPERVAIZER_WORKSPACE_AUTH_REQUIRED", "false")
+
+    server = Server(
+        agents=[],
+        supervisor_account=production_studio_account,
+        a2a_endpoints=mode != "no-a2a",
+    )
+
+    assert server.workspace_authorization.enabled is False
+    assert server.workspace_authorization.issuer is None
+    assert server.workspace_authorization.jwks_url is None
+
+
+def test_production_studio_keeps_explicit_verifier_settings(
+    production_studio_account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(
+        "SUPERVAIZER_WORKSPACE_AUTH_ISSUER", "https://issuer.example.test"
+    )
+    monkeypatch.setenv(
+        "SUPERVAIZER_WORKSPACE_AUTH_JWKS_URL", "https://keys.example.test/jwks"
+    )
+
+    server = Server(agents=[], supervisor_account=production_studio_account)
+
+    assert server.workspace_authorization.enabled is True
+    assert server.workspace_authorization.issuer == "https://issuer.example.test"
+    assert server.workspace_authorization.jwks_url == "https://keys.example.test/jwks"
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "missing"),
+    [
+        ("ISSUER", "https://issuer.example.test", "no public_key_pem or jwks_url"),
+        ("PUBLIC_KEY", "test public key", "issuer is not configured"),
+        ("JWKS_URL", "https://keys.example.test/jwks", "issuer is not configured"),
+    ],
+)
+def test_production_studio_rejects_partial_verification_settings(
+    production_studio_account: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    value: str,
+    missing: str,
+) -> None:
+    monkeypatch.setenv(f"SUPERVAIZER_WORKSPACE_AUTH_{setting}", value)
+
+    with pytest.raises(ValueError, match=missing):
+        Server(agents=[], supervisor_account=production_studio_account)
+
+
+def test_production_studio_rejects_invalid_workspace_slug(
+    production_studio_account: Account,
+) -> None:
+    production_studio_account.workspace_id = "../other"
+
+    with pytest.raises(
+        ValueError,
+        match="^SUPERVAIZE_WORKSPACE_ID must be a valid Studio workspace slug$",
+    ):
+        Server(agents=[], supervisor_account=production_studio_account)
 
 
 def test_studio_a2a_accepts_enabled_workspace_authorization(

@@ -7,9 +7,10 @@
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from hashlib import sha256
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
@@ -18,6 +19,10 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from supervaizer.common import log
 from supervaizer.contracts import WorkspaceAuthorizationSettings
+from supervaizer.studio_login import DEFAULT_API_URL
+
+if TYPE_CHECKING:
+    from supervaizer.account import Account
 
 
 def _get_or_create_server_id() -> str:
@@ -38,15 +43,39 @@ def _controller_key_fingerprint(api_key: str | None) -> str | None:
 
 def _resolve_workspace_authorization_settings(
     explicit_settings: WorkspaceAuthorizationSettings | dict[str, Any] | None,
+    *,
+    studio_account: Account | None = None,
 ) -> WorkspaceAuthorizationSettings:
     if explicit_settings is not None:
         return WorkspaceAuthorizationSettings.model_validate(explicit_settings)
+    production_workspace = (
+        studio_account.workspace_id
+        if studio_account and studio_account.api_url.rstrip("/") == DEFAULT_API_URL
+        else None
+    )
+    enabled = _env_bool(
+        "SUPERVAIZER_WORKSPACE_AUTH_REQUIRED", default=production_workspace is not None
+    )
+    issuer = os.getenv("SUPERVAIZER_WORKSPACE_AUTH_ISSUER") or None
+    public_key = os.getenv("SUPERVAIZER_WORKSPACE_AUTH_PUBLIC_KEY") or None
+    jwks_url = os.getenv("SUPERVAIZER_WORKSPACE_AUTH_JWKS_URL") or None
+    if (
+        enabled
+        and production_workspace is not None
+        and not (issuer or public_key or jwks_url)
+    ):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", production_workspace):
+            raise ValueError(
+                "SUPERVAIZE_WORKSPACE_ID must be a valid Studio workspace slug"
+            )
+        issuer = "https://studio.supervaize.com"
+        jwks_url = f"{DEFAULT_API_URL}/w/{production_workspace}/api/v1/workspace-agent-grants/jwks/"
     return WorkspaceAuthorizationSettings(
-        enabled=_env_bool("SUPERVAIZER_WORKSPACE_AUTH_REQUIRED", default=False),
-        issuer=os.getenv("SUPERVAIZER_WORKSPACE_AUTH_ISSUER") or None,
+        enabled=enabled,
+        issuer=issuer,
         audience=os.getenv("SUPERVAIZER_WORKSPACE_AUTH_AUDIENCE") or None,
-        public_key_pem=os.getenv("SUPERVAIZER_WORKSPACE_AUTH_PUBLIC_KEY") or None,
-        jwks_url=os.getenv("SUPERVAIZER_WORKSPACE_AUTH_JWKS_URL") or None,
+        public_key_pem=public_key,
+        jwks_url=jwks_url,
         leeway_seconds=int(
             os.getenv("SUPERVAIZER_WORKSPACE_AUTH_LEEWAY_SECONDS", "30")
         ),
