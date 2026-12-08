@@ -37,10 +37,10 @@ What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0
 
 | Status     | Count |
 | ---------- | ----- |
-| ✅ Passed  | 1745  |
+| ✅ Passed  | 1758  |
 | 🤔 Skipped | 0     |
 | 🔴 Failed  | 0     |
-| ⏱️ in      | 26s   |
+| ⏱️ in      | 29s   |
 
 ---
 
