@@ -236,6 +236,15 @@ def test_resource_routes_have_stable_names_operation_ids_and_openapi_shapes(
         "/data/contacts/import/",
     }
     assert openapi["paths"]["/data/contacts/"]["get"]["summary"] == "List Contacts"
+    assert openapi["paths"]["/data/contacts/"]["post"]["summary"] == "Create Contacts"
+    assert (
+        openapi["paths"]["/data/contacts/{item_id}"]["put"]["summary"]
+        == "Update Contacts"
+    )
+    assert (
+        openapi["paths"]["/data/contacts/{item_id}"]["delete"]["summary"]
+        == "Delete Contacts"
+    )
     assert (
         openapi["paths"]["/data/contacts/import/"]["post"]["summary"]
         == "Import Contacts (bulk)"
