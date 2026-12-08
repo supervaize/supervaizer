@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **Workspace authorization default for production Studio** (PR #214). A `Server` with A2A endpoints and a `supervisor_account` on production Studio (`https://app.supervaize.com`) now enables workspace authorization by default. It derives the issuer and the workspace JWKS URL from the account. Explicit `workspace_authorization` settings and the `SUPERVAIZER_WORKSPACE_AUTH_*` variables take precedence. Set `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` to turn it off. Other Studio deployments must still supply their own settings.
+- **Workspace authorization default for production Studio** (PR #214). A `Server` with A2A endpoints and a `supervisor_account` on production Studio (`https://app.supervaize.com`) now enables workspace authorization by default. It derives the issuer and the workspace JWKS URL from the account. Before this fix, such a server did not start until you set the `SUPERVAIZER_WORKSPACE_AUTH_*` variables. Explicit `workspace_authorization` settings and those variables take precedence. Other Studio deployments must still supply their own settings.
 
 ## [2.0.0] - 2026-12-08
 
