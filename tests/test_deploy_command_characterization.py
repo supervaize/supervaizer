@@ -4,6 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from io import StringIO
@@ -394,19 +395,33 @@ def test_down_reports_directory_cleanup_failure_after_removing_state(
 
 @pytest.mark.parametrize("full", [False, True])
 def test_status_displays_saved_state_before_live_status_without_changing_it(
-    tmp_path: Path, provider: Mock, command_output: StringIO, full: bool
+    tmp_path: Path,
+    provider: Mock,
+    command_output: StringIO,
+    mocker: MockerFixture,
+    full: bool,
 ) -> None:
     saved = save_command_state(tmp_path, full=full)
     state_file = tmp_path / ".deployment/state.json"
     before = state_file.read_text()
+    create_driver = mocker.patch.object(status, "create_driver", return_value=provider)
 
-    status.deploy_status("cloud-run", "dummy", source_dir=tmp_path)
+    status.deploy_status(
+        "cloud-run",
+        name="dummy",
+        env="dev",
+        region="test-region",
+        project_id="test-project",
+        source_dir=tmp_path,
+    )
 
     assert state_file.read_text() == before
+    create_driver.assert_called_once_with("cloud-run", "test-region", "test-project")
     provider.get_service_status.assert_called_once_with("dummy", "dev")
     output = command_output.getvalue()
     local, live = output.split("Live Status:", maxsplit=1)
     assert "Local State:" in local
+    local_state = local.split("Local State:", maxsplit=1)[1]
     for text in (
         "saved-service",
         "saved-image:old",
@@ -420,6 +435,9 @@ def test_status_displays_saved_state_before_live_status_without_changing_it(
     assert "API Key Generated" in local
     assert "RSA Key Generated" in local
     assert str(full) in local
+    for section in (local, live):
+        assert re.search(r"│\s*Status\s*│\s*running\s*│", section)
+        assert re.search(r"│\s*Health Status\s*│\s*healthy\s*│", section)
     if full:
         for text in (
             "saved-project",
@@ -430,7 +448,7 @@ def test_status_displays_saved_state_before_live_status_without_changing_it(
             assert text in local
     else:
         for label in ("Project ID", "Image Digest", "Service URL", "Revision"):
-            assert label not in local
+            assert label not in local_state
     for text in (
         SERVICE_URL,
         f"{SERVICE_URL}/docs",
