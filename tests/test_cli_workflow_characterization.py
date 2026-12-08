@@ -365,3 +365,26 @@ def test_scaffold_instructions_reports_missing_template(
     assert result.exit_code == 1
     assert "Template file not found" in result.stdout
     assert not (tmp_path / "supervaize_instructions.html").exists()
+
+
+def test_start_ignores_environment_file_comments_with_equals(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    env_file = tmp_path / "settings.conf"
+    env_file.write_text("# DISABLED_SETTING=should-not-load\nACTIVE_SETTING=loaded\n")
+    control = tmp_path / "control.py"
+    control.write_text(
+        "from supervaizer.server import Server\nserver = Server(agents=[])\n"
+    )
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = CliRunner().invoke(
+            cli.app, ["start", "--env-file", str(env_file), str(control)]
+        )
+
+        assert result.exit_code == 0, result.stdout
+        assert os.environ["ACTIVE_SETTING"] == "loaded"
+        assert "# DISABLED_SETTING" not in os.environ
+
+    launch.assert_called_once()

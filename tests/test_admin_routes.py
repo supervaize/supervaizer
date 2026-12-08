@@ -781,3 +781,20 @@ def test_server_status_uses_live_server_and_configured_storage_path(
     live_info.assert_called_once_with(server)
     assert status.host == "live-host"
     assert status.storage_path == "/custom/storage"
+
+
+@pytest.mark.asyncio
+async def test_console_test_log_enqueues_a_timestamped_info_message(
+    mocker: "MockerFixture",
+) -> None:
+    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+    mocker.patch("supervaizer.admin.routes.log_queue", queue)
+    mocker.patch("supervaizer.admin.routes._log_listeners", [])
+
+    result = await process_console_command("test-log")
+
+    assert result == {"level": "SUCCESS", "message": "Test log message sent"}
+    entry = queue.get_nowait()
+    assert isinstance(entry["timestamp"], str)
+    assert entry["level"] == "INFO"
+    assert entry["message"] == "This is a test log message from console command"
