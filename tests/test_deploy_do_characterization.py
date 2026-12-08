@@ -409,3 +409,25 @@ class TestDOAppPlatformCharacterization:
             )
             with pytest.raises(TimeoutError, match="did not complete"):
                 driver._wait_for_deployment("agent-prod", 1)
+
+
+def test_app_spec_keeps_environment_and_health_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    driver = DOAppPlatformDriver("nyc3", "project")
+
+    spec_path = driver._create_app_spec(
+        "agent-prod",
+        "registry.digitalocean.com/acme/agent:next",
+        9000,
+        {"MODE": "production"},
+        {"API_KEY": "secret"},
+    )
+
+    service = yaml.safe_load(spec_path.read_text())["services"][0]
+    assert service["envs"] == [
+        {"key": "MODE", "value": "production"},
+        {"key": "API_KEY", "value": "secret", "scope": "RUN_TIME", "type": "SECRET"},
+    ]
+    assert service["health_check"]["http_path"] == "/.well-known/health"
