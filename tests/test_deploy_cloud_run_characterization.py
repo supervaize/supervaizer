@@ -413,6 +413,25 @@ def test_destroy_requests_deletion_of_each_service_secret(
     assert delete_secret.call_count == 3
 
 
+def test_public_url_update_reads_the_requested_service(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    run_client = cast(Mock, driver.run_client)
+    run_client.get_service.return_value = _service()
+
+    driver._set_public_url(
+        "projects/project-1/locations/us-central1/services/agent-dev",
+        "https://agent.example.com",
+    )
+
+    run_client.get_service.assert_called_once_with(
+        name="projects/project-1/locations/us-central1/services/agent-dev"
+    )
+
+
 def test_plan_reports_default_port_and_image_update(mocker: MockerFixture) -> None:
     mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
     mocker.patch.object(cloud_run, "run_v2")

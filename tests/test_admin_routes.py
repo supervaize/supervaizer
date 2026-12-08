@@ -773,6 +773,35 @@ class TestLogQueue:
         listener.assert_called_once_with("t", "INFO", "m")
 
 
+def test_server_configuration_uses_live_server_when_storage_is_empty(
+    mocker: "MockerFixture", storage_manager: "StorageManager"
+) -> None:
+    server = Mock()
+    info = Mock(host="live-host", port=8001, environment="test", agents=[])
+    info.api_version = "1.0.0"
+    app = FastAPI()
+    app.state.server = server
+    request = admin_routes.Request({"type": "http", "app": app})
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+    mocker.patch("supervaizer.server.get_server_info_from_live", return_value=info)
+
+    config = get_server_configuration(storage_manager, request)
+
+    assert config.host == "live-host"
+
+
+def test_server_configuration_returns_503_when_server_info_is_missing(
+    mocker: "MockerFixture", storage_manager: "StorageManager"
+) -> None:
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+
+    with pytest.raises(HTTPException) as error:
+        get_server_configuration(storage_manager)
+
+    assert error.value.status_code == 503
+    assert "Server configuration not available" in error.value.detail
+
+
 def test_server_status_uses_live_server_and_configured_storage_path(
     mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
 ) -> None:

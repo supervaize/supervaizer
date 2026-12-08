@@ -49,6 +49,34 @@ def test_wait_for_service_requests_health_endpoint(mocker: MockerFixture) -> Non
     get.assert_called_once_with("http://localhost:8123/.well-known/health", timeout=5)
 
 
+def test_wait_for_service_stops_at_timeout(mocker: MockerFixture) -> None:
+    clock = mocker.patch("supervaizer.deploy.commands.local.time")
+    clock.time.side_effect = [100, 105]
+    get = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
+
+    assert _wait_for_service("http://localhost:8123", 5) is False
+    get.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", [503, httpx.RequestError("Connection failed")])
+def test_wait_for_service_retries_after_two_seconds(
+    mocker: MockerFixture, failure: int | httpx.RequestError
+) -> None:
+    clock = mocker.patch("supervaizer.deploy.commands.local.time")
+    clock.time.side_effect = [100, 100, 102]
+    get = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
+    failed_response = mocker.Mock(status_code=failure)
+    ready_response = mocker.Mock(status_code=200)
+    get.side_effect = [
+        failure if isinstance(failure, httpx.RequestError) else failed_response,
+        ready_response,
+    ]
+
+    assert _wait_for_service("http://localhost:8123", 5) is True
+    clock.sleep.assert_called_once_with(2)
+    assert get.call_count == 2
+
+
 class TestLocalTesting:
     """Test local Docker testing functionality."""
 
