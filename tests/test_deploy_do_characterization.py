@@ -433,6 +433,24 @@ def test_app_spec_keeps_environment_and_health_check(
     assert service["health_check"]["http_path"] == "/.well-known/health"
 
 
+def test_app_spec_sets_health_check_timing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    driver = DOAppPlatformDriver("nyc3", "project")
+
+    spec_path = driver._create_app_spec(
+        "agent-prod", "registry.digitalocean.com/acme/agent:next", 9000, {}, {}
+    )
+
+    health_check = yaml.safe_load(spec_path.read_text())["services"][0]["health_check"]
+    assert (
+        health_check["initial_delay_seconds"],
+        health_check["period_seconds"],
+        health_check["timeout_seconds"],
+    ) == (10, 10, 5)
+
+
 def test_prerequisites_check_doctl_version_and_account(
     mocker: MockerFixture,
 ) -> None:

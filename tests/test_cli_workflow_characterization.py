@@ -407,3 +407,15 @@ def test_start_loads_exported_environment_variable(
         assert "export CLI_EXPORTED_SETTING" not in os.environ
 
     launch.assert_called_once()
+
+
+@pytest.mark.parametrize("host", ["::", ""])
+def test_local_start_normalizes_unspecified_hosts_to_loopback(
+    host: str,
+) -> None:
+    with patch.dict(os.environ, {}, clear=True):
+        result = cli._prepare_local_start(host, 9012, None, False)
+
+        assert result == ("127.0.0.1", "http://127.0.0.1:9012")
+        assert os.environ["SUPERVAIZER_HOST"] == "127.0.0.1"
+        assert os.environ["SUPERVAIZER_PUBLIC_URL"] == "http://127.0.0.1:9012"
