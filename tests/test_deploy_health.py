@@ -91,12 +91,17 @@ def test_multiple_health_checks_keep_credentials_and_retry_settings(
     assert sleep.call_args_list == [call(0.1), call(0.25)] * 2
 
 
-def test_health_summary_counts_unequal_results_and_averages_healthy_times() -> None:
+def test_health_summary_counts_unequal_results_and_averages_healthy_times(
+    mocker: MockerFixture,
+) -> None:
     results = {
         "/health": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.2),
         "/ready": HealthCheckResult(status=HealthStatus.HEALTHY, response_time=0.6),
         "/metrics": HealthCheckResult(status=HealthStatus.TIMEOUT, response_time=99.0),
     }
+
+    clock = mocker.patch("supervaizer.deploy.health.time")
+    clock.time.return_value = 1234.5
 
     summary = HealthVerifier().get_health_summary(results)
 
@@ -106,6 +111,7 @@ def test_health_summary_counts_unequal_results_and_averages_healthy_times() -> N
     assert summary["unhealthy_endpoints"] == 1
     assert summary["success_rate"] == pytest.approx(2 / 3)
     assert summary["average_response_time"] == pytest.approx(0.4)
+    assert summary["timestamp"] == 1234.5
     assert summary["details"] == results
 
 
@@ -133,10 +139,13 @@ class TestHealthCheckConfig:
 class TestHealthVerifier:
     def test_verify_health_success(self, mocker: MockerFixture) -> None:
         client_class, client = mock_sync_health_client(mocker, httpx.Response(200))
+        clock = mocker.patch("supervaizer.deploy.health.time")
+        clock.time.side_effect = [100.0, 102.5, 102.5]
 
         result = HealthVerifier().verify_health("https://service.test/", "api-key")
 
         assert result.status == HealthStatus.HEALTHY
+        assert result.response_time == 2.5
         assert result.status_code == 200
         assert result.endpoint == "/.well-known/health"
         client_class.assert_called_once_with(timeout=60)
