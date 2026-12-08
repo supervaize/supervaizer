@@ -28,6 +28,7 @@ What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0
 ### Fixed
 
 - **Scheduled action results** (PR #209). The scheduler and Workbench Execute now wait for async handlers. They mark the step as failed if the handler raises or returns an error. They reject a method path shared by several actions before calling the handler.
+- **Scheduled queue changes** (follow-up to PR #209). The scheduler rechecks each queued step before execution. It skips steps that an operator has cancelled, postponed, or already started.
 - **Migration diagnostics** (PR #209). `supervaizer migrate` reports removed SDK symbols imported under aliases and exits with status 1.
 
 ### Tests

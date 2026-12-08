@@ -356,6 +356,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. Wait for the poll loop, or click Execute now in the workbench.
   3. The step stays `executing` until the handler returns or raises an error.
 - Expected result: The declared action runs with job/case context filled on the `ActionRequest`.
+- Queue changes: The scheduler checks each step's status and due time again before it runs the step.
 - Important states: A missing owner, a disallowed or ambiguous path, an exception, or an error result sets the step to `failed`. A successful action sets it to `completed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
 - Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`
 - Verification: `tests/test_scheduled_loop_characterization.py`
