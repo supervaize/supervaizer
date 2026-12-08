@@ -1,6 +1,6 @@
 # Model Reference Core
 
-**Version:** 1.14.0
+**Version:** 2.0.0
 
 ### `account.Account`
 
@@ -266,6 +266,3 @@ public_url: full url (including scheme and port) to use for outbound connections
 }
 
 ```
-
-
-*Uploaded on 2026-12-06 19:30:05*

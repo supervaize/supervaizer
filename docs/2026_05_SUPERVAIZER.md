@@ -976,7 +976,7 @@ The v2 model intentionally replaces v1 field/dynamic-choice/job-poll behavior.
 
 | v1 concept | v2 replacement |
 | --- | --- |
-| `AgentMethodField` for Studio job start | A2UI `job.start` surface |
+| 1.x method fields for Studio job start | A2UI `job.start` surface |
 | `dynamic_choices_callback` (removed in 1.0.0; passing it raises) | typed resource option sources or typed actions |
 | `job_poll` (removed; passing it raises) | `job.sync` |
 | controller-specific HITL payloads | `case.step.awaiting` surface plus `step.awaiting.submit` |

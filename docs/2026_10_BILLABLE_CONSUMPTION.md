@@ -26,7 +26,7 @@ from supervaizer import Agent, BillingCatalogItem
 agent = Agent(
     name="Interviewer",
     version="1.0.0",
-    supervaizer_v2_registration=registration,
+    registration=registration,
     billing_catalog=[
         BillingCatalogItem(
             sku="interview_minute", unit="minute", description="Voice interview time"
@@ -126,5 +126,5 @@ In local mode (`SUPERVAIZER_LOCAL_MODE=true`) no request is sent and every recor
 ## Compatibility
 
 - Every field is optional for agents. An agent without `billing_catalog` sends exactly the registration keys it sent before. The golden payloads live in `tests/fixtures/supervaizer_v2/registration_baseline.json`; `tests/test_registration_compat.py` compares against them.
-- `V2ActionRequest` and the A2A routes are unchanged.
+- `ActionRequest` and the A2A routes are unchanged.
 - Verification: `tests/test_billing_contracts.py`, `tests/test_report_consumption.py`, `tests/test_registration_compat.py`.
