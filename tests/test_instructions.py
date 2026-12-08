@@ -22,6 +22,7 @@ from rich.layout import Layout
 from rich.panel import Panel
 from rich.syntax import Syntax
 
+from supervaizer.__version__ import VERSION
 from supervaizer.instructions import (
     Header,
     display_instructions,
@@ -102,9 +103,12 @@ class TestHeader:
         header = Header()
         rich_obj = header.__rich__()
 
-        # Verify the header returns a Panel with the correct styling
         assert isinstance(rich_obj, Panel)
         assert rich_obj.border_style == "blue"
+
+        output = StringIO()
+        Console(file=output, color_system=None, width=120).print(rich_obj)
+        assert f"v{VERSION}" in output.getvalue()
 
 
 class TestMakeSyntax:
