@@ -4,11 +4,13 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
+from io import StringIO
 from unittest.mock import AsyncMock, MagicMock, call
 
 import httpx
 import pytest
 from pytest_mock import MockerFixture
+from rich.console import Console
 
 from supervaizer.deploy.health import (
     HealthCheckConfig,
@@ -303,18 +305,37 @@ def test_verify_service_health_returns_boolean(mocker: MockerFixture) -> None:
 
 
 def test_display_health_results_prints_table(mocker: MockerFixture) -> None:
-    console = mocker.patch("supervaizer.deploy.health.console")
+    output = StringIO()
+    console = Console(file=output, color_system=None, width=120)
+    mocker.patch("supervaizer.deploy.health.console", console)
     results = {
         "/health": HealthCheckResult(
             status=HealthStatus.HEALTHY,
-            response_time=0.1,
+            response_time=0.125,
             status_code=200,
-        )
+        ),
+        "/ready": HealthCheckResult(
+            status=HealthStatus.UNHEALTHY,
+            response_time=0.0,
+            status_code=None,
+            error_message="synthetic readiness failure",
+        ),
     }
 
     display_health_results(results)
 
-    console.print.assert_called_once()
+    rows = [
+        [
+            field.strip()
+            for field in line.strip().strip("│").replace("│", " ").split(maxsplit=4)
+        ]
+        for line in output.getvalue().splitlines()
+        if line.strip().strip("│").lstrip().startswith("/")
+    ]
+    assert rows == [
+        ["/health", "healthy", "0.125s", "200", "None"],
+        ["/ready", "unhealthy", "N/A", "N/A", "synthetic readiness failure"],
+    ]
 
 
 def test_health_check_keeps_service_base_path(mocker: MockerFixture) -> None:
