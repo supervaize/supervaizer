@@ -434,6 +434,23 @@ def test_health_verifier_preserves_explicit_configuration() -> None:
     assert HealthVerifier(config).config is config
 
 
+def test_simple_health_check_uses_default_timeout_and_retries(
+    mocker: MockerFixture,
+) -> None:
+    verifier_class = mocker.patch(
+        "supervaizer.deploy.health.HealthVerifier", autospec=True
+    )
+    verifier_class.return_value.verify_health.return_value = HealthCheckResult(
+        status=HealthStatus.HEALTHY, response_time=0
+    )
+
+    assert verify_service_health("https://service.test") is True
+
+    config = verifier_class.call_args.args[0]
+    assert config.timeout == 60
+    assert config.max_retries == 5
+
+
 def test_public_async_health_wrapper_uses_override_and_key(
     mocker: MockerFixture,
 ) -> None:
