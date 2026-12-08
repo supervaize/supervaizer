@@ -244,6 +244,24 @@ class TestCasesEndpoint:
         assert archive["finished_at"] is None
         assert archive["total_cost"] == 0.0
 
+    def test_missing_fields_become_empty_strings(self, rig: AdminRig) -> None:
+        rig.seed("Case", [{"id": "case-bare"}])
+
+        page = rig.get("/manage/api/cases?search=case-bare")
+
+        assert page.context["cases"] == [
+            {
+                "id": "case-bare",
+                "name": "",
+                "description": "",
+                "status": "",
+                "job_id": "",
+                "created_at": "",
+                "finished_at": None,
+                "total_cost": 0.0,
+            }
+        ]
+
     @pytest.mark.parametrize(
         ("query", "expected"),
         [
