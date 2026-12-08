@@ -58,11 +58,21 @@ def test_agent_register_event(agent_fixture: Agent, account_fixture: Account) ->
         account=account_fixture,
         polling=False,
     )
+    default_agent_register_event = AgentRegisterEvent(
+        agent=agent_fixture,
+        account=account_fixture,
+    )
+
     assert isinstance(agent_register_event, AgentRegisterEvent)
     assert agent_register_event.type == EventType.AGENT_REGISTER
     assert agent_register_event.source == {"agent": agent_fixture.slug}
     assert agent_register_event.details["name"] == "agentName"
     assert agent_register_event.details["polling"] is False
+    assert default_agent_register_event.details["polling"] is True
+    assert agent_register_event.payload["source"] == {"agent": agent_fixture.slug}
+    assert agent_register_event.payload["workspace"] == account_fixture.workspace_id
+    assert agent_register_event.payload["event_type"] == EventType.AGENT_REGISTER.value
+    assert agent_register_event.payload["object_type"] == "agent"
 
 
 def test_server_register_event(
