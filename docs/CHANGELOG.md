@@ -6,11 +6,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
+
+> **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. Supervaizer **&lt; 2.0** remains supported and is **not** deprecated in the next Studio release. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
+
+### Breaking
+
+- **Drop the V2-prefixed public API and wire keys** — Pre-2.0 Python names and wire keys are gone in this SDK. The `/jobs` / `AgentMethod` stack is removed; every agent must declare `registration` and run jobs through `POST /a2a`. Studio **1.23.0+** accepts the new keys; 1.x controllers still work on that Studio and are not deprecated in the following Studio release.
+  - **Python renames:** `V2ActionRequest` → `ActionRequest`, `build_v2_agent_registration` → `build_agent_registration`, `Agent.supervaizer_v2_registration` → `registration`, `@server.v2_action` / `@server.v2_surface` → `@server.action` / `@server.surface`.
+  - **Wire keys:** registration payload field `registration` (not `supervaizer_v2`); agent card puts the registration under flat `supervaizer` (no nested `v2`); job events `supervaizer.job.updated` / `supervaizer.job.refresh_requested`; agent card URL `/.well-known/agents/{slug}_agent.json` only.
+  - **Required upgrade path:**
+    1. Run `supervaizer migrate PATH` (or `python -m supervaizer.migrate PATH`); apply with `--write`, then delete any reported `AgentMethod` / `methods=` usage.
+    2. Follow the coding-agent skill [`skills/supervaizer-migrate/`](../skills/supervaizer-migrate/) (upgrade existing agents) and [`skills/supervaizer-integration/`](../skills/supervaizer-integration/) (new or incomplete integrations).
+    3. Contract and examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md), [`docs/2026_05_SUPERVAIZER.md`](2026_05_SUPERVAIZER.md), [`docs/2026_05_PROTOCOLS.md`](2026_05_PROTOCOLS.md), [`docs/product/feature-map.md`](product/feature-map.md), public guides at [docs.runwaize.com/docs/supervaizer-controller](https://docs.runwaize.com/docs/supervaizer-controller/), Hello World at [supervaize/supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world).
+- **Controller contract 1.1** — Registration `endpoints` no longer advertise removed job start/stop/custom/status/validate-method-fields URLs. Kept keys match mounted routes only. Job start/stop use `POST /a2a`.
+
 ### Changed
 
-- **Drop the v2 prefix (breaking)** — The public Python API and the three Studio wire keys no longer use a `v2` name. `V2ActionRequest` becomes `ActionRequest`, `build_v2_agent_registration` becomes `build_agent_registration`, `Agent.supervaizer_v2_registration` becomes `registration`, and `@server.v2_action` / `@server.v2_surface` become `@server.action` / `@server.surface`. Registration payloads send `registration` instead of `supervaizer_v2`. The A2A agent card puts the registration object directly under `supervaizer` (no nested `v2`). Job events are `supervaizer.job.updated` and `supervaizer.job.refresh_requested`. The only agent-card URL is `/.well-known/agents/{slug}_agent.json`. The old `AgentMethod` / `/jobs` stack is removed; an agent must declare `registration`. Migrate agent source with `python -m supervaizer.migrate` (or `supervaizer migrate`). Studio must dual-read the new keys before controllers on this release register. Publish with `just ship major` (2.0.0). See `docs/2026_05_SUPERVAIZER.md`.
-- **Controller contract 1.1 (breaking)** — Registration `endpoints` drops removed job start/stop/custom/status/validate-method-fields URLs. Kept keys match mounted routes only (`GET_JOB_STATUS`, agents, parameters, case update, data resources, health, contract, registration refresh). Job start/stop use `POST /a2a`.
-- **Scheduled steps use ActionRequest** — A due `scheduled_method` that matches a declared `ActionMethod` runs through `Agent.execute_action_method` with job/case context. Workbench Execute now uses the same allow-list. Start/Stop buttons are removed from the workbench UI.
+- **Scheduled steps use ActionRequest** — A due `scheduled_method` that matches a declared `ActionMethod` runs through `Agent.execute_action_method` with job/case context. Workbench Execute now uses the same allow-list. Start/Stop buttons are removed from the workbench UI (start jobs via `POST /a2a`).
 
 ### Tests
 
@@ -18,12 +31,14 @@ All notable changes to this project will be documented in this file.
 
 | Status     | Count |
 | ---------- | ----- |
+| ✅ Passed  | 1745  |
 | 🤔 Skipped | 0     |
 | 🔴 Failed  | 0     |
-| ✅ Passed  | 1743  |
-| ⏱️ in      | 22s   |
+| ⏱️ in      | 26s   |
 
 ---
+
+Test coverage:
 
 Name Stmts Miss Cover
 TOTAL 8522 563 93%
