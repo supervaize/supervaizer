@@ -427,6 +427,67 @@ async def test_scheduled_loop_rejects_methods_not_declared_by_owner(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("new_status", "scheduled_minutes"),
+    [
+        ("cancelled", -1),
+        ("completed", -1),
+        ("pending", 5),
+        ("pending", None),
+        ("pending", 0),
+    ],
+)
+async def test_scheduled_loop_rechecks_later_steps_after_awaiting(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    new_status: str,
+    scheduled_minutes: int | None,
+) -> None:
+    del isolated_scheduled_state
+    module = ModuleType("scheduled_queue_changes")
+    first_method = f"{module.__name__}.first"
+    later_method = f"{module.__name__}.later"
+    job = _new_job("queued-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    job.add_case_id(case.id)
+    first_step = _due_update(method=first_method)
+    later_step = _due_update(method=later_method)
+    case.updates = [first_step, later_step]
+    now = datetime.now(UTC)
+    new_schedule = (
+        now + timedelta(minutes=scheduled_minutes)
+        if scheduled_minutes is not None
+        else None
+    )
+    monkeypatch.setattr(
+        "supervaizer.scheduled_steps.datetime", SimpleNamespace(now=lambda _tz: now)
+    )
+    invoked: list[str] = []
+
+    async def first() -> None:
+        invoked.append("first")
+        object.__setattr__(later_step, "scheduled_status", new_status)
+        object.__setattr__(later_step, "scheduled_at", new_schedule)
+
+    module.__dict__["first"] = first
+    module.__dict__["later"] = lambda: invoked.append("later")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    sleep, _calls = _cancel_after_iterations()
+    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+    server = _server_for(job.agent_name, {first_method, later_method})
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_scheduled_step_loop(_as_server(server))
+
+    still_due = scheduled_minutes == 0
+    assert invoked == (["first", "later"] if still_due else ["first"])
+    assert first_step.scheduled_status == "completed"
+    assert later_step.scheduled_status == ("completed" if still_due else new_status)
+    assert later_step.scheduled_at == new_schedule
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("via_poll_loop", "error_result"),
     [
         (False, None),

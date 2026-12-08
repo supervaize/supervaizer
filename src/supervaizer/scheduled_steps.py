@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any
 
@@ -186,7 +187,13 @@ async def _run_scheduled_step_loop(server: Server) -> None:
             }
             jobs = Jobs()
             for case, _step_index, update in due_steps:
-                if not update.scheduled_method:
+                scheduled_at = update.scheduled_at
+                if (
+                    not update.scheduled_method
+                    or update.scheduled_status != "pending"
+                    or scheduled_at is None
+                    or scheduled_at > datetime.now(UTC)
+                ):
                     continue
                 # Scope the allow-list to the owning job's agent. If the owning
                 # job cannot be resolved, fail the step rather than falling back
