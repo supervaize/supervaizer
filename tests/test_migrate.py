@@ -26,6 +26,35 @@ def test_rewrite_renames_v2_identifiers() -> None:
     assert "build_v2_agent_registration" not in result.rewritten
 
 
+def test_rewrite_records_identifier_rename_location() -> None:
+    path = Path("sample.py")
+    source = (
+        "# Keep this import available to callers.\n"
+        "\n"
+        "request = V2ActionRequest\n"
+        "next_request = request\n"
+    )
+
+    result = rewrite_source(path, source)
+
+    assert result.rewritten == (
+        "# Keep this import available to callers.\n"
+        "\n"
+        "request = ActionRequest\n"
+        "next_request = request\n"
+    )
+    assert result.hits == (
+        RewriteHit(
+            path=path,
+            line=3,
+            kind="rename",
+            old="V2ActionRequest",
+            new="ActionRequest",
+            text="request = V2ActionRequest",
+        ),
+    )
+
+
 def test_rewrite_updates_event_string_literals() -> None:
     source = 'EVENT = "supervaizer.v2.job.updated"\n'
     result = rewrite_source(Path("sample.py"), source)
