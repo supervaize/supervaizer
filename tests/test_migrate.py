@@ -37,6 +37,19 @@ def test_rewrite_reports_removed_agent_method() -> None:
     assert any(hit.old == "AgentMethod" for hit in result.removed)
 
 
+def test_rewrite_flags_agent_methods_kwarg_only() -> None:
+    source = (
+        "from fastapi import APIRouter\n"
+        "from supervaizer import Agent\n"
+        "router = APIRouter()\n"
+        'router.add_api_route("/x", lambda: None, methods=["GET"])\n'
+        'agent = Agent(name="A", version="1", description="d", methods={})\n'
+    )
+    result = rewrite_source(Path("sample.py"), source)
+    assert any(hit.old == "methods=" for hit in result.removed)
+    assert not any("add_api_route" in hit.text for hit in result.removed)
+
+
 def test_migrate_main_dry_run_exit_code(tmp_path: Path) -> None:
     target = tmp_path / "agent.py"
     target.write_text(

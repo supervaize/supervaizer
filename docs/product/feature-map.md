@@ -1,6 +1,6 @@
 # Product feature map
 
-> **Updated:** 2026-12-02
+> **Updated:** 2026-12-08
 
 Compact index of what a person is trying to do with Supervaizer. Each entry names the workflow, where it starts, who can use it, what should happen, and where the code and pytest evidence live.
 
@@ -334,13 +334,32 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Access: Same Tailscale or local-loopback rule as the rest of `/manage`.
 - Preconditions: The agent declares `registration`. Jobs are started with `POST /a2a`, not the workbench.
 - Main flow:
-  1. Open the workbench for the agent.
-  2. Follow an existing job, cancel or schedule a step, or read the console.
+  1. Start a job with `POST /a2a` (`supervaizer/action.invoke`, action `job.start`).
+  2. Open the workbench for the agent and follow the job, cancel or run a scheduled step, or read the console.
 - Expected result: The job view updates over the WebSocket (`monitor`, `console`, `jobs`, `terminal`).
-- Important states: `POST .../workbench/start` is gone (HTTP 404). Stop, status, and HITL answer routes that existed only for `Agent.methods` are gone.
+- Important states: Workbench Start/Stop controls are removed. `POST .../workbench/start` and `/stop` are gone (HTTP 404).
 - Source: `src/supervaizer/admin/workbench_routes.py`
-- Verification: `tests/test_workbench_monitor.py`, `tests/test_registration_only_agents.py` (`test_workbench_start_rejects_registration_only_agent_without_creating_a_job`)
-- Known caveats: Start a job with `POST /a2a` (`job.start`). The workbench does not talk to Studio.
+- Verification: `tests/test_workbench_monitor.py`, `tests/test_registration_only_agents.py`
+- Known caveats: The workbench does not talk to Studio. Local smoke: `supervaizer start --local`, open `/docs`, invoke `job.start`, then `/manage/agents/{slug}/workbench`.
+
+## Schedule a follow-up step inside a case
+
+- Purpose: Defer a declared agent action until a time (retry, call later, follow-up) without waiting in the request thread.
+- Entry points:
+  - Agent code appends a `CaseNodeUpdate` with `scheduled_at`, `scheduled_method` (dotted path of a declared `ActionMethod`), and optional `scheduled_params`
+  - Background poll every 60s (`scheduled_steps._run_scheduled_step_loop`)
+  - Workbench: Execute now / Cancel / reschedule on a pending scheduled step
+- Access: Same process as the controller. Workbench controls need `/manage` access.
+- Preconditions: The owning job resolves to one agent. `scheduled_method` must match an `ActionMethod.method` on that agent (allow-list). Handlers receive an `ActionRequest` (`scheduled_params` → `input`).
+- Main flow:
+  1. During a job, create a step with `scheduled_at` in the future.
+  2. Wait for the poll loop, or click Execute now in the workbench.
+  3. The step becomes `completed` or `failed`.
+- Expected result: The declared action runs with job/case context filled on the `ActionRequest`.
+- Important states: No owning job → `failed`. Path not on the allow-list → `failed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
+- Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`
+- Verification: `tests/test_scheduled_loop_characterization.py`
+- Known caveats: This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
 
 ## Watch server logs
 

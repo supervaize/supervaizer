@@ -35,7 +35,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTROLLER_CONTRACT_VERSION = "1.0"
+CONTROLLER_CONTRACT_VERSION = "1.1"
 API_VERSION = "v1"
 API_BASE_PATH = "/api"
 SUPERVAIZER_CONTRACT_VERSION: Literal[2] = 2
@@ -70,20 +70,15 @@ class ContractModel(BaseModel):
 
 
 class ControllerEndpoint(StrEnum):
-    POST_AGENT_JOB_START = "POST_AGENT_JOB_START"
-    POST_AGENT_JOB_CUSTOM = "POST_AGENT_JOB_CUSTOM"
-    POST_AGENT_STATUS = "POST_AGENT_STATUS"
+    """Endpoints still mounted on the controller. Job start/stop/custom use POST /a2a."""
+
     GET_JOB_STATUS = "GET_JOB_STATUS"
-    GET_AGENT_JOB_STATUS = "GET_AGENT_JOB_STATUS"
-    POST_AGENT_STOP = "POST_AGENT_STOP"
-    GET_AGENT_JOB_LIST = "GET_AGENT_JOB_LIST"
     GET_AGENT_BY_ID = "GET_AGENT_BY_ID"
     GET_AGENT_LIST = "GET_AGENT_LIST"
     GET_AGENT_BY_SLUG = "GET_AGENT_BY_SLUG"
     POST_AGENT_PARAMETERS = "POST_AGENT_PARAMETERS"
     POST_AGENT_CASE_UPDATE = "POST_AGENT_CASE_UPDATE"
     POST_AGENT_PARAMETER_VALIDATION = "POST_AGENT_PARAMETER_VALIDATION"
-    POST_AGENT_METHOD_FIELD_VALIDATION = "POST_AGENT_METHOD_FIELD_VALIDATION"
     DATA_RESOURCE = "DATA_RESOURCE"
     DATA_RESOURCE_ITEM = "DATA_RESOURCE_ITEM"
     DATA_RESOURCE_IMPORT = "DATA_RESOURCE_IMPORT"
@@ -93,20 +88,13 @@ class ControllerEndpoint(StrEnum):
 
 
 CONTROLLER_ENDPOINTS: dict[ControllerEndpoint, str] = {
-    ControllerEndpoint.POST_AGENT_JOB_START: "/api/supervaizer/agents/{agent_slug}/jobs",
-    ControllerEndpoint.POST_AGENT_JOB_CUSTOM: "/api/supervaizer/agents/{agent_slug}/custom/{method_name}",
-    ControllerEndpoint.POST_AGENT_STATUS: "/api/supervaizer/agents/{agent_slug}/status",
     ControllerEndpoint.GET_JOB_STATUS: "/api/supervaizer/jobs/{job_id}",
-    ControllerEndpoint.GET_AGENT_JOB_STATUS: "/api/supervaizer/agents/{agent_slug}/jobs/{job_id}",
-    ControllerEndpoint.POST_AGENT_STOP: "/api/supervaizer/agents/{agent_slug}/stop",
-    ControllerEndpoint.GET_AGENT_JOB_LIST: "/api/supervaizer/agents/{agent_slug}/jobs",
-    ControllerEndpoint.GET_AGENT_BY_ID: "/api/supervaizer/agents/{agent_id}",
+    ControllerEndpoint.GET_AGENT_BY_ID: "/api/supervaizer/agent/{agent_id}",
     ControllerEndpoint.GET_AGENT_LIST: "/api/supervaizer/agents",
     ControllerEndpoint.GET_AGENT_BY_SLUG: "/api/supervaizer/agents/{agent_slug}",
     ControllerEndpoint.POST_AGENT_PARAMETERS: "/api/supervaizer/agents/{agent_slug}/parameters",
     ControllerEndpoint.POST_AGENT_CASE_UPDATE: "/api/supervaizer/jobs/{job_id}/cases/{case_id}/update",
     ControllerEndpoint.POST_AGENT_PARAMETER_VALIDATION: "/api/supervaizer/agents/{agent_slug}/validate-agent-parameters",
-    ControllerEndpoint.POST_AGENT_METHOD_FIELD_VALIDATION: "/api/supervaizer/agents/{agent_slug}/validate-method-fields",
     ControllerEndpoint.DATA_RESOURCE: "/api/agents/{agent_slug}/data/{resource_name}/",
     ControllerEndpoint.DATA_RESOURCE_ITEM: "/api/agents/{agent_slug}/data/{resource_name}/{item_id}",
     ControllerEndpoint.DATA_RESOURCE_IMPORT: "/api/agents/{agent_slug}/data/{resource_name}/import/",

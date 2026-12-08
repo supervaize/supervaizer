@@ -223,8 +223,24 @@ def _find_removed(path: Path, source: str) -> list[RewriteHit]:
             name = node.id
         elif isinstance(node, ast.Attribute) and node.attr in REMOVED_SYMBOLS:
             name = node.attr
-        elif isinstance(node, ast.keyword) and node.arg == "methods":
-            name = "methods="
+        elif isinstance(node, ast.Call) and _is_agent_constructor(node):
+            for kw in node.keywords:
+                if kw.arg == "methods" and hasattr(kw, "lineno"):
+                    line = int(kw.lineno)
+                    line_text = (
+                        source.splitlines()[line - 1] if source.splitlines() else ""
+                    )
+                    hits.append(
+                        RewriteHit(
+                            path=path,
+                            line=line,
+                            kind="removed",
+                            old="methods=",
+                            new=None,
+                            text=line_text,
+                        )
+                    )
+            continue
         if name is None or not hasattr(node, "lineno"):
             continue
         line = int(node.lineno)
@@ -240,6 +256,16 @@ def _find_removed(path: Path, source: str) -> list[RewriteHit]:
             )
         )
     return hits
+
+
+def _is_agent_constructor(node: ast.Call) -> bool:
+    """True when ``node`` is an ``Agent(...)`` call (name or attribute)."""
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id == "Agent"
+    if isinstance(func, ast.Attribute):
+        return func.attr == "Agent"
+    return False
 
 
 def rewrite_source(path: Path, source: str) -> FileRewrite:

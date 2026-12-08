@@ -29,6 +29,7 @@ from rich.prompt import Confirm
 
 from supervaizer.__version__ import VERSION
 from supervaizer.deploy.cli import deploy_app
+from supervaizer.migrate import main as migrate_main
 from supervaizer.studio_login import (
     DEFAULT_API_URL,
     StudioLoginError,
@@ -139,8 +140,6 @@ def migrate_command(
     ),
 ) -> None:
     """Rewrite pre-2.0 V2-prefixed API names to the current public names."""
-    from supervaizer.migrate import main as migrate_main
-
     raise typer.Exit(code=migrate_main([*(["--write"] if write else []), *paths]))
 
 

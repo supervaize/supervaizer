@@ -140,15 +140,13 @@ def test_controller_contract_endpoints_are_api_prefixed() -> None:
     info = controller_contract_info()
 
     assert API_VERSION == "v1"
-    assert info["controller_contract_version"] == "1.0"
+    assert info["controller_contract_version"] == "1.1"
     assert info["api_base_path"] == "/api"
     assert (
-        info["endpoints"]["POST_AGENT_JOB_START"]
-        == "/api/supervaizer/agents/{agent_slug}/jobs"
+        info["endpoints"]["GET_JOB_STATUS"] == "/api/supervaizer/jobs/{job_id}"
     )
     assert (
-        info["endpoints"]["POST_AGENT_STATUS"]
-        == "/api/supervaizer/agents/{agent_slug}/status"
+        info["endpoints"]["GET_AGENT_BY_ID"] == "/api/supervaizer/agent/{agent_id}"
     )
     assert (
         info["endpoints"]["DATA_RESOURCE"]
@@ -158,6 +156,8 @@ def test_controller_contract_endpoints_are_api_prefixed() -> None:
         info["endpoints"]["POST_CONTROLLER_REGISTRATION_REFRESH"]
         == "/api/supervaizer/registration/refresh"
     )
+    assert "POST_AGENT_JOB_START" not in info["endpoints"]
+    assert "POST_AGENT_METHOD_FIELD_VALIDATION" not in info["endpoints"]
     assert "POST_AGENT_JOB_START_DYNAMIC_CHOICES" not in info["endpoints"]
 
 
@@ -298,18 +298,19 @@ def test_resolve_controller_endpoint() -> None:
     assert (
         resolve_controller_endpoint(
             contract,
-            ControllerEndpoint.POST_AGENT_JOB_START,
-            agent_slug="agent-interviewer",
+            ControllerEndpoint.GET_JOB_STATUS,
+            job_id="job-1",
         )
-        == "/api/supervaizer/agents/agent-interviewer/jobs"
+        == "/api/supervaizer/jobs/job-1"
     )
     assert (
         resolve_controller_endpoint(
             contract,
-            ControllerEndpoint.POST_AGENT_STATUS,
-            agent_slug="agent-interviewer",
+            ControllerEndpoint.POST_AGENT_CASE_UPDATE,
+            job_id="job-1",
+            case_id="case-1",
         )
-        == "/api/supervaizer/agents/agent-interviewer/status"
+        == "/api/supervaizer/jobs/job-1/cases/case-1/update"
     )
     assert (
         resolve_controller_endpoint(

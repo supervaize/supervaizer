@@ -689,11 +689,12 @@ def test_server_registration_info(server_fixture: Server) -> None:
     assert "agents" in registration_info
     assert "url" in registration_info
     assert "server_id" in registration_info
-    assert registration_info["controller_contract_version"] == "1.0"
+    assert registration_info["controller_contract_version"] == "1.1"
     assert registration_info["api_base_path"] == "/api"
-    assert registration_info["endpoints"]["POST_AGENT_JOB_START"].startswith(
+    assert registration_info["endpoints"]["GET_JOB_STATUS"].startswith(
         "/api/supervaizer/"
     )
+    assert "POST_AGENT_JOB_START" not in registration_info["endpoints"]
 
     # Check values match the fixture
     assert registration_info.pop("public_key").startswith("-----BEGIN PUBLIC KEY")
@@ -715,7 +716,7 @@ def test_server_registration_info(server_fixture: Server) -> None:
         "uri": "server:E2-AC-ED-22-BF-B2",
         "api_version": "v1",
         "controller_version": VERSION,
-        "controller_contract_version": "1.0",
+        "controller_contract_version": "1.1",
         "api_base_path": "/api",
         "endpoints": registration_info["endpoints"],
         "environment": "test",

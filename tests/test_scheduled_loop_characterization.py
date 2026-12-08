@@ -22,6 +22,7 @@ from supervaizer.job import Jobs
 from supervaizer.scheduled_steps import (
     _execute_scheduled_method,
     _run_scheduled_step_loop,
+    execute_scheduled_step,
 )
 from supervaizer.server import Server
 from supervaizer.storage import StorageManager
@@ -410,6 +411,64 @@ async def test_scheduled_loop_rejects_methods_not_declared_by_owner(
 
     assert step.scheduled_status == "failed"
     assert invoked == []
+
+
+def test_execute_scheduled_step_dispatches_action_request(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Declared ActionMethod paths receive an ActionRequest, not bare kwargs."""
+    del isolated_scheduled_state
+    from supervaizer import ActionMethod, ActionMethods, Agent, build_agent_registration
+    from supervaizer.contracts import ActionRequest
+
+    seen: list[ActionRequest] = []
+    module = ModuleType("scheduled_action_dispatch")
+
+    def follow_up(*, request: ActionRequest) -> dict[str, str]:
+        seen.append(request)
+        return {"status": "ok", "note": request.input.get("note", "")}
+
+    module.__dict__["follow_up"] = follow_up
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    agent = Agent(
+        name="Scheduler Agent",
+        version="1.0.0",
+        description="scheduled dispatch",
+        registration=build_agent_registration(
+            agent_slug="scheduler-agent",
+            display_name="Scheduler Agent",
+            a2ui_catalog_version="scheduler.1",
+            actions=["agent.custom.follow_up"],
+            surfaces=["agent.custom.follow_up"],
+        ),
+        action_methods=ActionMethods(
+            custom={
+                "follow_up": ActionMethod(
+                    method=f"{module.__name__}.follow_up",
+                    params={},
+                )
+            }
+        ),
+    )
+    job = _new_job("action-job", agent.name)
+    case = _new_case(account_fixture, job.id)
+    job.add_case_id(case.id)
+    update = _due_update(
+        method=f"{module.__name__}.follow_up",
+        params={"note": "later"},
+    )
+
+    result = execute_scheduled_step(agent=agent, job=job, case=case, update=update)
+
+    assert result == {"status": "ok", "note": "later"}
+    assert len(seen) == 1
+    assert seen[0].action == "agent.custom.follow_up"
+    assert seen[0].job_id == job.id
+    assert seen[0].case_id == case.id
+    assert seen[0].input == {"note": "later"}
 
 
 @pytest.mark.parametrize("allowed", [True, False])
