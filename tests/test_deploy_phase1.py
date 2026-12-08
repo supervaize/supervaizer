@@ -380,7 +380,14 @@ class TestUtilityFunctions:
         mock_run.return_value.returncode = 0
 
         sha = get_git_sha()
+
         assert sha == "abc123de"
+        mock_run.assert_called_once_with(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
 
     def test_get_git_sha_fallback(self, mocker: MockerFixture) -> None:
         """Test git SHA fallback to latest."""
