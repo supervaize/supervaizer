@@ -852,3 +852,24 @@ async def test_console_test_log_enqueues_a_timestamped_info_message(
     assert isinstance(entry["timestamp"], str)
     assert entry["level"] == "INFO"
     assert entry["message"] == "This is a test log message from console command"
+
+
+@pytest.mark.asyncio
+async def test_log_stream_sends_keepalive_after_30_seconds(
+    mocker: "MockerFixture",
+) -> None:
+    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+    mocker.patch("supervaizer.admin.routes.log_queue", queue)
+    real_wait_for = asyncio.wait_for
+
+    async def expire_after_30_seconds(awaitable: object, timeout: float) -> object:
+        assert timeout == 30.0
+        return await real_wait_for(awaitable, timeout=0)  # type: ignore[arg-type]
+
+    mocker.patch("supervaizer.admin.routes.asyncio.wait_for", expire_after_30_seconds)
+    stream = admin_routes._log_events()
+    try:
+        assert '"message": "Log stream connected"' in await anext(stream)
+        assert '"level": "SYSTEM", "message": "keepalive"' in await anext(stream)
+    finally:
+        await stream.aclose()
