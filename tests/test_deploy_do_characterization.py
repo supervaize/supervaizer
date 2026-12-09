@@ -785,3 +785,60 @@ def test_public_url_update_adds_missing_environment_list(
         ["doctl", "apps", "update", "agent-prod", "--spec", str(spec_path)],
         check=True,
     )
+
+
+def test_plan_queries_the_requested_app_and_reports_new_resources(
+    mocker: MockerFixture,
+) -> None:
+    run = mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        side_effect=subprocess.CalledProcessError(1, ["doctl"]),
+    )
+    driver = DOAppPlatformDriver("nyc3", "project")
+    mocker.patch.object(
+        driver, "_get_registry_name", side_effect=RuntimeError("absent")
+    )
+
+    plan = driver.plan_deployment("agent", "prod", "agent:next")
+
+    run.assert_called_once_with(
+        ["doctl", "apps", "get", "agent-prod", "--format", "json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert plan.actions[0].resource_name == "agent-prod"
+    assert plan.actions[1].resource_name == "container-registry"
+    assert plan.current_image is None
+
+
+def test_deploy_returns_url_and_checks_health_with_deployment_timeout(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    driver = DOAppPlatformDriver("nyc3", "project")
+    spec_path = tmp_path / "app.yaml"
+    mocker.patch.object(driver, "_create_app_spec", return_value=spec_path)
+    deploy = mocker.patch.object(driver, "_deploy_app", return_value="https://agent.do")
+    mocker.patch.object(driver, "_set_public_url")
+    health = mocker.patch.object(driver, "verify_health", return_value=True)
+
+    result = driver.deploy_service("agent", "prod", "image:next", timeout=42)
+
+    assert result.service_url == "https://agent.do"
+    assert result.health_status == "healthy"
+    deploy.assert_called_once_with("agent-prod", spec_path, 42)
+    health.assert_called_once_with("https://agent.do")
+
+
+def test_app_spec_can_be_written_again_for_a_later_deployment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    driver = DOAppPlatformDriver("nyc3", "project")
+    image = "registry.digitalocean.com/acme/agent:next"
+
+    driver._create_app_spec("agent-prod", image, 8000, {}, {})
+    spec_path = driver._create_app_spec("agent-prod", image, 9000, {}, {})
+
+    assert yaml.safe_load(spec_path.read_text())["services"][0]["http_port"] == 9000

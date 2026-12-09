@@ -89,6 +89,18 @@ def test_update_raises_when_studio_provider_returns_none() -> None:
         agent.update_agent_from_server(_server(account))
 
 
+def test_update_rejects_non_object_studio_response() -> None:
+    agent = _agent()
+    account = Mock()
+    account.get_agent_by.return_value = ApiSuccess(message="ok", detail=None)
+
+    with pytest.raises(
+        ValueError,
+        match="^Agent update from Studio failed: response body must be an object$",
+    ):
+        agent.update_agent_from_server(_server(account))
+
+
 def test_update_reports_studio_lookup_failure_without_http_response() -> None:
     agent = _agent(server_agent_id="studio-agent-1")
     account = Mock()
