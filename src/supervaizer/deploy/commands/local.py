@@ -62,7 +62,7 @@ def local_docker(
 
     # Determine service name
     if name is None:
-        name = Path(source_dir).name.lower().replace("_", "-")
+        name = Path(source_dir).absolute().name.lower().replace("_", "-")
 
     service_name = f"{name}-{env}"
 

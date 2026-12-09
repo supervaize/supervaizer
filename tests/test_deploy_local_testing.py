@@ -800,6 +800,29 @@ def test_local_docker_derives_service_name_from_source_directory(
     )
 
 
+def test_local_docker_defaults_source_directory_to_current_directory(
+    mocker: MockerFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "My_Agent"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    manager = mocker.patch(
+        "supervaizer.deploy.commands.local.DockerManager"
+    ).return_value
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+
+    local_docker(None, "dev", 8000, False, False, 30, False, True)  # type: ignore[arg-type]
+
+    assert manager.generate_docker_compose.call_args.kwargs["service_name"] == (
+        "my-agent-dev"
+    )
+
+
 def test_start_compose_shows_verbose_output(mocker: MockerFixture) -> None:
     output = StringIO()
     mocker.patch(

@@ -78,3 +78,26 @@ def test_jwks_without_matching_keys_reports_unknown_key(
         )
 
     assert raised.value.code == "workspace_authorization_unknown_kid"
+
+
+@pytest.mark.parametrize("key_type,curve", [("RSA", "Ed25519"), ("OKP", "X25519")])
+def test_ed25519_jwk_reports_invalid_key_type_or_curve(
+    key_type: str, curve: str
+) -> None:
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._ed25519_public_key_from_jwk({"kty": key_type, "crv": curve})
+
+    assert raised.value.code == "workspace_authorization_invalid_jwk"
+    assert str(raised.value) == "Workspace authorization EdDSA JWK must be OKP/Ed25519"
+
+
+def test_ed25519_jwk_reports_invalid_encoded_key() -> None:
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._ed25519_public_key_from_jwk({
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "x": "YQ",
+        })
+
+    assert raised.value.code == "workspace_authorization_invalid_jwk"
+    assert str(raised.value) == "Workspace authorization Ed25519 JWK x is invalid"

@@ -436,7 +436,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Run `supervaizer deploy local --name my-agent --generate-api-key`.
   2. Hit the health URL the command prints.
 - Expected result: The container comes up with the same environment shape as a cloud deploy. The service information shows the selected environment.
-- Important states: Day-to-day development stays on `supervaizer start --local`. This command is the image smoke test.
+- Important states: Day-to-day development stays on `supervaizer start --local`. This command is the image smoke test. When called without a name, the Python API derives the service name from the source directory, including the current directory by default.
 - Source: `src/supervaizer/deploy/commands/local.py`, `docs/2025_10_LOCAL_TESTING.md`
 - Verification: `tests/test_deploy_local_testing.py`, `tests/test_deploy_wiring.py`
 - Known caveats: Requires `docker compose`, not `supervaizer start`.

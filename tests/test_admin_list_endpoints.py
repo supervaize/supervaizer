@@ -11,6 +11,7 @@ They read what the page template receives: the filtered, sorted and paginated
 rows. They pin current behavior so the handlers can be restructured safely.
 """
 
+import asyncio
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 from pytest_mock import MockerFixture
 
+from supervaizer.admin import routes
 from tests.admin_rig import AdminRig
 
 JOBS: list[dict[str, Any]] = [
@@ -168,6 +170,27 @@ def test_console_reports_command_failure(rig: AdminRig, mocker: MockerFixture) -
 
     assert response.status_code == 200
     assert response.json() == {"status": "error", "message": "command failed"}
+
+
+def test_console_failure_is_visible_in_log_stream(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+    mocker.patch.object(routes, "log_queue", queue)
+    mocker.patch.object(routes, "_log_listeners", [])
+    mocker.patch.object(
+        routes, "process_console_command", side_effect=RuntimeError("command failed")
+    )
+
+    response = rig.client.post("/manage/api/console/execute", json={"command": "help"})
+
+    assert response.json() == {"status": "error", "message": "command failed"}
+    queue.get_nowait()
+    error = queue.get_nowait()
+    assert error["level"] == "ERROR"
+    assert error["message"] == "Command execution failed: command failed"
+    datetime.fromisoformat(error["timestamp"])
+    assert queue.empty()
 
 
 @pytest.mark.parametrize(
