@@ -91,6 +91,20 @@ AGENTS: list[dict[str, str]] = [
 ]
 
 
+@pytest.mark.parametrize("path", ["jobs", "cases"])
+def test_list_page_shows_version_and_local_mode(
+    rig: AdminRig, mocker: MockerFixture, path: str
+) -> None:
+    mocker.patch("supervaizer.admin.routes.API_VERSION", "test-version-42")
+    rig.client.app.state.server = SimpleNamespace(supervisor_account=None)
+
+    response = rig.client.get(f"/manage/{path}")
+
+    assert response.status_code == 200
+    assert "test-version-42" in response.text
+    assert "Local mode" in response.text
+
+
 class TestJobsEndpoint:
     @pytest.fixture(autouse=True)
     def _seed(self, rig: AdminRig) -> None:

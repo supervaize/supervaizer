@@ -371,3 +371,28 @@ def test_migrate_paths_defaults_to_dry_run(tmp_path: Path) -> None:
     assert exit_code == 0
     assert results[0].rewritten == "request = ActionRequest\n"
     assert target.read_text(encoding="utf-8") == source
+
+
+def test_migrate_main_reports_empty_scan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text("value = 1\n", encoding="utf-8")
+
+    assert main([str(target)]) == 0
+    assert capsys.readouterr().out == "No V2-prefixed symbols found.\n"
+
+
+def test_migrate_main_reports_written_and_removed_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text(
+        "request = V2ActionRequest\nmethod = AgentMethod\n", encoding="utf-8"
+    )
+
+    assert main(["--write", str(target)]) == 1
+
+    output = capsys.readouterr().out
+    assert "Wrote 1 symbol(s) across 1 file(s)." in output
+    assert "1 removed-API hit(s) need a manual delete" in output

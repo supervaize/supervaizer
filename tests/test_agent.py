@@ -492,3 +492,26 @@ def test_agent_rejects_v2_registration_with_mismatched_slug() -> None:
                 },
             },
         )
+
+
+def test_agent_reports_undeclared_action_name() -> None:
+    agent = Agent(
+        name="Dispatch Agent",
+        registration=build_agent_registration(
+            agent_slug="dispatch-agent",
+            display_name="Dispatch Agent",
+            a2ui_catalog_version="test.0",
+        ),
+    )
+    request = ActionRequest(
+        request_id="request-1",
+        actor={"user_id": "user-1"},
+        workspace={"id": "workspace-1"},
+        mission_id="mission-1",
+        agent_slug="dispatch-agent",
+        surface="agent.custom.missing",
+        action="agent.custom.missing",
+    )
+
+    with pytest.raises(ValueError, match="agent.custom.missing"):
+        agent.execute_action_method("agent.custom.missing", request)
