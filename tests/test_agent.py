@@ -188,6 +188,48 @@ def test_agent_update_keeps_registration_agent_id_when_detail_omits_id(
     assert updated_agent.server_agent_onboarding_status == "new"
 
 
+@pytest.mark.parametrize("envelope", ["object", "agent", "data"])
+def test_agent_update_accepts_nested_studio_detail(
+    agent_fixture: Agent,
+    server_fixture: Server,
+    monkeypatch: pytest.MonkeyPatch,
+    envelope: str,
+) -> None:
+    monkeypatch.setattr(
+        server_fixture.supervisor_account.__class__,
+        "get_agent_by",
+        lambda self, agent_id=None, agent_slug=None: ApiSuccess(
+            message="Success",
+            detail={envelope: {"id": "studio-id", "status": "active"}},
+            code=200,
+        ),
+    )
+
+    updated = agent_fixture.update_agent_from_server(server_fixture)
+
+    assert updated is agent_fixture
+    assert updated.server_agent_id == "studio-id"
+    assert updated.server_agent_status == "active"
+
+
+def test_agent_update_rejects_non_object_studio_detail(
+    agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        server_fixture.supervisor_account.__class__,
+        "get_agent_by",
+        lambda self, agent_id=None, agent_slug=None: ApiSuccess(
+            message="Success", detail=["invalid"], code=200
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Agent update from Studio failed: response body must be an object",
+    ):
+        agent_fixture.update_agent_from_server(server_fixture)
+
+
 def test_agent_update_reports_missing_studio_agent_id(
     agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
