@@ -164,6 +164,16 @@ def test_create_agent_card(agent_fixture: Agent) -> None:
     assert card["version_info"] == {"current": agent_fixture.version}
 
 
+def test_agent_card_api_endpoint_descriptions(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "http://test.example.com")
+    endpoint = card["api_endpoints"][0]
+
+    assert endpoint["description"] == f"RESTful API for {agent_fixture.name} agent"
+    assert endpoint["examples"][0]["description"] == (
+        "Retrieve information about the agent"
+    )
+
+
 def test_agent_card_changelog_url_uses_release_notes_url(agent_fixture: Agent) -> None:
     agent_fixture.release_notes_url = "https://example.com/releases/1.0.0"
     card = create_agent_card(agent_fixture, "http://test.example.com")

@@ -130,3 +130,51 @@ def test_jwks_invalid_payload_explains_configuration_error(
 
     assert raised.value.code == "workspace_authorization_invalid_jwks"
     assert str(raised.value) == message
+
+
+@pytest.mark.parametrize("key_id", [None, ""])
+def test_jwks_requires_a_key_id(key_id: str | None) -> None:
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_from_jwks(
+            header={"kid": key_id}, jwks_url="https://studio.example.test/jwks"
+        )
+
+    assert raised.value.code == "workspace_authorization_missing_kid"
+    assert str(raised.value) == (
+        "Workspace authorization token header must include kid for JWKS"
+    )
+
+
+def test_jwks_fetch_failure_explains_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_fetch(*args: object, **kwargs: object) -> None:
+        raise ValueError("invalid response")
+
+    monkeypatch.setattr(authorization.httpx, "get", fail_fetch)
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_from_jwks(
+            header={"kid": "missing"}, jwks_url="https://unavailable.example.test/jwks"
+        )
+
+    assert raised.value.code == "workspace_authorization_jwks_unavailable"
+    assert str(raised.value) == "Workspace authorization JWKS could not be loaded"
+
+
+def test_jwks_unknown_key_explains_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, object]:
+            return {"keys": []}
+
+    monkeypatch.setattr(authorization.httpx, "get", lambda *args, **kwargs: Response())
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_from_jwks(
+            header={"kid": "missing"}, jwks_url="https://empty.example.test/jwks"
+        )
+
+    assert raised.value.code == "workspace_authorization_unknown_kid"
+    assert (
+        str(raised.value)
+        == "Workspace authorization JWKS has no key matching token kid"
+    )
