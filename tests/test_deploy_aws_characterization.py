@@ -374,9 +374,9 @@ class TestAWSAppRunnerCharacterization:
 
     @pytest.mark.parametrize(
         ("status", "expected_url"),
-        [("RUNNING", "https://app.aws"), ("UPDATE_FAILED", None)],
+        [("RUNNING", "https://app.aws"), ("OPERATION_IN_PROGRESS", None)],
     )
-    def test_wait_polls_until_ready_or_times_out_after_failed_status(
+    def test_wait_polls_until_ready_or_times_out_while_pending(
         self,
         driver: AWSAppRunnerDriver,
         mocker: MockerFixture,

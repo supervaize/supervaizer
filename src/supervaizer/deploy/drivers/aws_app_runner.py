@@ -525,7 +525,9 @@ class AWSAppRunnerDriver(BaseDriver):
                     ServiceArn=service_arn
                 )
                 service = response["Service"]
-
+            except Exception as e:
+                log.debug(f"Waiting for service to be ready: {e}")
+            else:
                 if service["Status"] == "RUNNING" and service["ServiceUrl"]:
                     log.info(f"Service ready at: {service['ServiceUrl']}")
                     return service["ServiceUrl"]
@@ -537,9 +539,6 @@ class AWSAppRunnerDriver(BaseDriver):
                     raise RuntimeError(
                         f"Service failed with status: {service['Status']}"
                     )
-
-            except Exception as e:
-                log.debug(f"Waiting for service to be ready: {e}")
 
             time.sleep(10)
 
