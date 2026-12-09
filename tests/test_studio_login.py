@@ -6,6 +6,8 @@
 
 """Tests for `supervaizer login` and for what the start does with its result."""
 
+import json
+import platform
 import stat
 from pathlib import Path
 from typing import Any
@@ -343,3 +345,32 @@ def test_handshake_logs_the_studio_page_of_each_agent(
 
     assert len(lines) == 1
     assert "https://studio.test/w/acme/agents/1" in lines[0]
+
+
+@pytest.mark.parametrize(
+    ("hostname", "expected"), [("workstation", "workstation"), ("", "unknown host")]
+)
+def test_device_request_identifies_the_host(
+    hostname: str, expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(platform, "node", lambda: hostname)
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(201, json=DEVICE)
+
+    with httpx.Client(
+        base_url="https://app.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        assert request_device_code(client) == DEVICE
+
+    assert len(requests) == 1
+    assert json.loads(requests[0].content) == {
+        "client_name": f"supervaizer on {expected}"
+    }
+
+
+def test_device_request_explains_rate_limiting() -> None:
+    with pytest.raises(StudioLoginError, match="Too many login requests.*try again"):
+        request_device_code(studio([], device=httpx.Response(429)))

@@ -28,3 +28,15 @@ def test_checkpoint_does_not_duplicate_declared_resume_action() -> None:
     })
 
     assert [action.id for action in capabilities.actions] == ["rule.checkpoint.resume"]
+
+
+def test_generated_resume_action_requires_write_access() -> None:
+    capabilities = AgentCapabilities.model_validate({
+        "rule_checkpoints": {"phases": ["before"]},
+    })
+
+    assert len(capabilities.actions) == 1
+    action = capabilities.actions[0]
+    assert action.id == "rule.checkpoint.resume"
+    assert action.mutating is True
+    assert action.scope == "job"
