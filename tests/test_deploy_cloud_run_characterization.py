@@ -603,6 +603,22 @@ def test_status_requests_the_named_service_and_reports_healthy(
     assert result.health_status == "healthy"
 
 
+def test_status_reports_provider_failure(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    cast(Mock, driver.run_client).get_service.side_effect = RuntimeError(
+        "access denied"
+    )
+
+    result = driver.get_service_status("agent", "dev")
+
+    assert result.success is False
+    assert result.error_message == "access denied"
+
+
 def test_prepare_registry_creates_missing_docker_repository(
     mocker: MockerFixture,
 ) -> None:

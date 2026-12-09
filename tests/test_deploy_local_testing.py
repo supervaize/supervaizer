@@ -53,6 +53,19 @@ def test_cleanup_reports_failure_without_masking_error(mocker: MockerFixture) ->
     assert "Failed to cleanup resources: Docker unavailable" in output.getvalue()
 
 
+def test_show_service_logs_reports_docker_error(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch("subprocess.run", side_effect=OSError("Docker unavailable"))
+
+    _show_service_logs("service")
+
+    assert "Failed to get logs: Docker unavailable" in output.getvalue()
+
+
 def test_start_compose_captures_text_output(mocker: MockerFixture) -> None:
     mocker.patch("pathlib.Path.exists", return_value=True)
     run = mocker.patch("subprocess.run")

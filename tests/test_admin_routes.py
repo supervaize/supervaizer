@@ -873,3 +873,29 @@ async def test_log_stream_sends_keepalive_after_30_seconds(
         assert '"level": "SYSTEM", "message": "keepalive"' in await anext(stream)
     finally:
         await stream.aclose()
+
+
+def test_debug_queue_reports_counts_and_adds_debug_message(
+    mocker: "MockerFixture",
+) -> None:
+    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+    queue.put_nowait({"timestamp": "old", "level": "INFO", "message": "existing"})
+    mocker.patch("supervaizer.admin.routes.log_queue", queue)
+    mocker.patch("supervaizer.admin.routes._log_listeners", [])
+    mocker.patch("supervaizer.admin.routes.StorageManager", return_value=Mock())
+    app = FastAPI()
+    app.include_router(create_admin_routes(), prefix="/manage")
+
+    response = TestClient(app).get("/manage/debug-queue")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "queue_size_before": 1,
+        "queue_size_after": 2,
+        "message": "Test message added to queue",
+    }
+    assert queue.get_nowait()["message"] == "existing"
+    entry = queue.get_nowait()
+    assert entry["level"] == "DEBUG"
+    assert entry["message"] == "Direct queue test message"
+    assert entry["timestamp"]
