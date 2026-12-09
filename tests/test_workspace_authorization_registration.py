@@ -200,3 +200,36 @@ def test_signed_token_requires_matching_issuer_and_audience(
                 token=token, settings=settings, expected_audience="server"
             )
         assert raised.value.code == error_code
+
+
+def test_signed_token_rejects_invalid_claims() -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    pem = (
+        key
+        .public_key()
+        .public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        .decode("ascii")
+    )
+
+    def encode(value: bytes) -> str:
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+    header = encode(json.dumps({"alg": "EdDSA"}).encode())
+    payload = encode(json.dumps({"iss": "studio"}).encode())
+    signed_data = f"{header}.{payload}".encode("ascii")
+    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
+
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        authorization._verify_signed_token(
+            token=token,
+            settings=authorization.WorkspaceAuthorizationSettings(public_key_pem=pem),
+            expected_audience="server",
+        )
+
+    assert raised.value.code == "workspace_authorization_invalid_claims"
+    assert str(raised.value).startswith(
+        "Workspace authorization token claims are invalid:"
+    )
+    assert "workspace_id" in str(raised.value)

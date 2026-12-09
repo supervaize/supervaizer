@@ -271,6 +271,14 @@ def test_server_info_storage_round_trip(
     assert stored_info.host == server_fixture.host
 
 
+def test_live_server_info_defaults_missing_host_and_port() -> None:
+    info = server_info.get_server_info_from_live(SimpleNamespace())
+
+    assert info.host == "N/A"
+    assert info.port == 0
+    assert info.agents == []
+
+
 def test_registration_builder_matches_server_property(server_fixture: Server) -> None:
     assert (
         build_server_registration_info(server_fixture)
