@@ -575,3 +575,56 @@ def test_prepare_registry_checks_only_the_requested_repository(
         repositoryNames=["agent-prod"]
     )
     driver.ecr_client.create_repository.assert_not_called()
+
+
+def test_deploy_creates_missing_secret_and_passes_its_arn(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    driver.secrets_client.update_secret.side_effect = _client_error(
+        "ResourceNotFoundException", "UpdateSecret"
+    )
+    driver.secrets_client.create_secret.return_value = {"ARN": "arn:created-key"}
+    create_service = mocker.patch.object(
+        driver, "_create_or_update_service", return_value="arn:service"
+    )
+    mocker.patch.object(
+        driver, "_wait_for_service_ready", return_value="https://app.aws"
+    )
+    mocker.patch.object(driver, "_set_public_url")
+    mocker.patch.object(driver, "verify_health", return_value=True)
+
+    result = driver.deploy_service(
+        "agent", "prod", "image:next", secrets={"SUPERVAIZER_API_KEY": "test-key"}
+    )
+
+    assert result.success is True
+    driver.secrets_client.update_secret.assert_called_once_with(
+        SecretId="agent-prod-api-key", SecretString="test-key"
+    )
+    driver.secrets_client.create_secret.assert_called_once_with(
+        Name="agent-prod-api-key",
+        SecretString="test-key",
+        Description="Secret for Supervaizer deployment",
+    )
+    assert create_service.call_args.args[4] == {
+        "SUPERVAIZER_API_KEY": "arn:created-key"
+    }
+
+
+def test_deploy_stops_when_secret_update_is_denied(mocker: MockerFixture) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    error = _client_error("AccessDeniedException", "UpdateSecret")
+    driver.secrets_client.update_secret.side_effect = error
+    create_service = mocker.patch.object(driver, "_create_or_update_service")
+
+    result = driver.deploy_service(
+        "agent", "prod", "image:next", secrets={"SUPERVAIZER_API_KEY": "test-key"}
+    )
+
+    assert result.success is False
+    assert result.error_message == str(error)
+    driver.secrets_client.create_secret.assert_not_called()
+    create_service.assert_not_called()
