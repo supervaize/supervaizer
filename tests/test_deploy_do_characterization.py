@@ -622,3 +622,45 @@ def test_registry_lookup_requests_plain_account_name(mocker: MockerFixture) -> N
         text=True,
         check=True,
     )
+
+
+def test_deploy_service_sends_configuration_to_app_platform(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    run = mocker.patch.object(do_app_platform.subprocess, "run")
+    mocker.patch.object(
+        DOAppPlatformDriver, "_wait_for_deployment", return_value="https://agent.do"
+    )
+    mocker.patch.object(DOAppPlatformDriver, "verify_health", return_value=True)
+
+    result = DOAppPlatformDriver("nyc3", "project").deploy_service(
+        "agent",
+        "prod",
+        "registry.digitalocean.com/acme/worker:next",
+        port=9000,
+        env_vars={"MODE": "production"},
+        secrets={"API_KEY": "secret"},
+    )
+
+    assert result.success is True
+    assert result.health_status == "healthy"
+    spec = yaml.safe_load((tmp_path / ".deployment/do-app-spec.yaml").read_text())
+    assert spec["name"] == "agent-prod"
+    service = spec["services"][0]
+    assert service["image"]["repository"] == "worker"
+    assert service["image"]["tag"] == "next"
+    assert service["http_port"] == 9000
+    assert service["envs"] == [
+        {"key": "MODE", "value": "production"},
+        {"key": "API_KEY", "value": "secret", "scope": "RUN_TIME", "type": "SECRET"},
+        {"key": "SUPERVAIZER_PUBLIC_URL", "value": "https://agent.do"},
+    ]
+    assert run.call_args_list[1].args[0] == [
+        "doctl",
+        "apps",
+        "update",
+        "agent-prod",
+        "--spec",
+        ".deployment/do-app-spec.yaml",
+    ]

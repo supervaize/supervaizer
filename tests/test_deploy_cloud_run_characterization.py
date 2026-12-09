@@ -392,6 +392,30 @@ class TestCloudRunDriverCharacterization:
         assert run.call_count == 6
 
 
+def test_deploy_reports_failed_health_check_and_elapsed_time(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    mocker.patch.object(cloud_run, "time", time=Mock(side_effect=[100.0, 103.0]))
+    mocker.patch.object(driver, "_create_or_update_service", return_value=_service())
+    mocker.patch.object(
+        driver, "_wait_for_service_ready", return_value="https://agent.example.com"
+    )
+    mocker.patch.object(driver, "_set_public_url")
+    verify_health = mocker.patch.object(driver, "verify_health", return_value=False)
+
+    result = driver.deploy_service("agent", "dev", "image:tag")
+
+    assert result.success is True
+    assert result.health_status == "unhealthy"
+    assert result.deployment_time == 3.0
+    verify_health.assert_called_once_with("https://agent.example.com")
+
+
 def test_destroy_requests_deletion_of_each_service_secret(
     mocker: MockerFixture,
 ) -> None:
