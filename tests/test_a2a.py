@@ -164,6 +164,28 @@ def test_create_agent_card(agent_fixture: Agent) -> None:
     assert card["version_info"] == {"current": agent_fixture.version}
 
 
+@pytest.mark.parametrize(
+    ("developer", "author", "expected"),
+    [("Developer", "Author", "Developer"), (None, "Author", "Author")],
+)
+def test_agent_card_developer_precedence(
+    agent_fixture: Agent, developer: str | None, author: str, expected: str
+) -> None:
+    agent = agent_fixture.model_copy(update={"developer": developer, "author": author})
+
+    card = create_agent_card(agent, "https://controller.example.com")
+
+    assert card["developer"]["name"] == expected
+
+
+def test_agent_card_support_contact(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "https://controller.example.com")
+
+    assert card["contact_information"] == {
+        "general": {"email": "support@supervaize.com"}
+    }
+
+
 def test_agent_card_api_endpoint_descriptions(agent_fixture: Agent) -> None:
     card = create_agent_card(agent_fixture, "http://test.example.com")
     endpoint = card["api_endpoints"][0]

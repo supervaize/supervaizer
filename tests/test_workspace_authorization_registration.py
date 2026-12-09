@@ -20,6 +20,34 @@ from supervaizer.workspace_authorization import (
 
 
 @pytest.mark.parametrize(
+    ("token", "message"),
+    [
+        ("a.b", "Workspace authorization token must be a compact JWT"),
+        ("a.b.c.d", "Workspace authorization token must be a compact JWT"),
+        ("e30.bm90LWpzb24.c2ln", "Workspace authorization token is malformed"),
+        (
+            "W10.e30.c2ln",
+            "Workspace authorization token header and claims must be JSON objects",
+        ),
+        (
+            "e30.W10.c2ln",
+            "Workspace authorization token header and claims must be JSON objects",
+        ),
+    ],
+)
+def test_signed_token_rejects_malformed_structure(token: str, message: str) -> None:
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        authorization._verify_signed_token(
+            token=token,
+            settings=authorization.WorkspaceAuthorizationSettings(),
+            expected_audience="server",
+        )
+
+    assert raised.value.code == "workspace_authorization_malformed"
+    assert str(raised.value) == message
+
+
+@pytest.mark.parametrize(
     "agent", [SimpleNamespace(), SimpleNamespace(server_agent_id=None)]
 )
 def test_unregistered_agent_reports_authorization_error(agent: SimpleNamespace) -> None:

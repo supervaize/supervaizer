@@ -766,3 +766,59 @@ def test_scheduled_step_ignores_actions_for_other_methods(
         )
         == "plain result"
     )
+
+
+@pytest.mark.asyncio
+async def test_scheduled_loop_reports_step_execution_failure(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    job = _new_job("logging-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    job.add_case_id(case.id)
+    step = _due_update(method="owner.run")
+    case.updates = [step]
+    messages: list[str] = []
+
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("handler unavailable")
+
+    sleep, _ = _cancel_after_iterations()
+    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+    monkeypatch.setattr("supervaizer.scheduled_steps._execute_scheduled_method", fail)
+    monkeypatch.setattr("supervaizer.scheduled_steps.log.error", messages.append)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_scheduled_step_loop(
+            _as_server(_server_for("owner-agent", {"owner.run"}))
+        )
+
+    assert step.scheduled_status == "failed"
+    assert len(messages) == 1
+    assert "Scheduled step" in messages[0]
+    assert "handler unavailable" in messages[0]
+
+
+@pytest.mark.asyncio
+async def test_scheduled_loop_reports_polling_failure(
+    isolated_scheduled_state: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del isolated_scheduled_state
+    messages: list[str] = []
+
+    def fail_poll() -> list[tuple[Any, ...]]:
+        raise RuntimeError("storage unavailable")
+
+    sleep, _ = _cancel_after_iterations()
+    monkeypatch.setattr(Cases(), "get_due_scheduled_steps", fail_poll)
+    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+    monkeypatch.setattr("supervaizer.scheduled_steps.log.error", messages.append)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_scheduled_step_loop(_as_server(_server_for("owner-agent", set())))
+
+    assert len(messages) == 1
+    assert "Scheduled step loop" in messages[0]
+    assert "storage unavailable" in messages[0]
