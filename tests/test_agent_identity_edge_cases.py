@@ -150,3 +150,15 @@ def test_agent_accepts_action_methods_as_dictionary() -> None:
     assert agent.action_methods.refresh.method == "tests.test_agent.refresh_agent"
     assert agent.action_methods.refresh.timeout == 45
     assert "agent.refresh" in agent.action_ids
+
+
+def test_update_reports_sorted_response_keys_when_agent_id_is_missing() -> None:
+    agent = _agent()
+    account = Mock()
+    account.get_agent_by.return_value = _success({"status": "ready", "name": "Agent"})
+
+    with pytest.raises(ValueError) as error:
+        agent.update_agent_from_server(_server(account))
+
+    assert "response_keys=['name', 'status']" in str(error.value)
+    assert f"slug={agent.slug}" in str(error.value)

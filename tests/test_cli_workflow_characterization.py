@@ -607,3 +607,26 @@ def test_local_start_shows_urls_and_configured_api_key(mocker: MockerFixture) ->
     assert "http://127.0.0.1:9012/docs" in result.stdout
     assert "http://127.0.0.1:9012/manage/" in result.stdout
     assert "test-key" in result.stdout
+
+
+def test_local_fallback_passes_access_and_public_url_configuration(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SUPERVAIZER_PUBLIC_URL", "https://controller.example.test")
+    controller = mocker.patch.object(cli, "_controller_type").return_value
+
+    cli._launch_local_fallback("127.0.0.2", 9012, True, "dev", "WARNING")
+
+    controller.assert_called_once_with(
+        agents=[],
+        supervisor_account=None,
+        a2a_endpoints=True,
+        admin_interface=True,
+        host="127.0.0.2",
+        port=9012,
+        public_url="https://controller.example.test",
+        debug=True,
+        environment="dev",
+        api_key=None,
+    )
+    controller.return_value.launch.assert_called_once_with(log_level="WARNING")

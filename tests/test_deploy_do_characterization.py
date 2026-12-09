@@ -842,3 +842,42 @@ def test_app_spec_can_be_written_again_for_a_later_deployment(
     spec_path = driver._create_app_spec("agent-prod", image, 9000, {}, {})
 
     assert yaml.safe_load(spec_path.read_text())["services"][0]["http_port"] == 9000
+
+
+def test_plan_missing_app_reports_defaults_and_no_current_state(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        side_effect=subprocess.CalledProcessError(1, ["doctl"]),
+    )
+    mocker.patch.object(DOAppPlatformDriver, "_get_registry_name", return_value="acme")
+
+    plan = DOAppPlatformDriver("nyc3", "project").plan_deployment(
+        "agent", "prod", "agent:next"
+    )
+
+    assert plan.target_port == 8000
+    assert plan.current_url is None
+    assert plan.current_status is None
+    assert (
+        plan.actions[0].description
+        == "Create new App Platform app with image agent:next"
+    )
+    assert plan.actions[1].description == "Container registry exists"
+
+
+def test_app_spec_preserves_nested_repository_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    driver = DOAppPlatformDriver("nyc3", "project")
+
+    spec_path = driver._create_app_spec(
+        "agent-prod", "registry.digitalocean.com/acme/team/agent:next", 8000, {}, {}
+    )
+
+    image = yaml.safe_load(spec_path.read_text())["services"][0]["image"]
+    assert image["repository"] == "team/agent"
+    assert image["tag"] == "next"
