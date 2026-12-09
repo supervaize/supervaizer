@@ -7,7 +7,9 @@
 """Tests for encrypted parameter routes."""
 
 import json
+from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -39,3 +41,24 @@ def test_encrypted_parameter_routes_use_the_controller_key(
     assert update.status_code == 200
     assert agent_fixture.parameters_setup is not None
     assert agent_fixture.parameters_setup.definitions["parameter1"].value == "updated"
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [{"name": 7, "value": "updated"}, {"name": "parameter1"}],
+)
+def test_validation_rejects_malformed_parameter_list_items(
+    server_fixture: Server, agent_fixture: Agent, parameter: dict[str, Any]
+) -> None:
+    app = FastAPI()
+    app.state.server = server_fixture
+    app.include_router(create_agent_route(server_fixture, agent_fixture))
+    client = TestClient(app, headers={"X-API-Key": server_fixture.api_key or ""})
+    encrypted = server_fixture.encrypt(json.dumps([parameter]))
+
+    response = client.post(
+        f"{agent_fixture.path}/validate-agent-parameters",
+        json={"encrypted_agent_parameters": encrypted},
+    )
+
+    assert "encrypted_agent_parameters" in response.json()["invalid_parameters"]

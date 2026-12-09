@@ -398,6 +398,28 @@ class TestAWSAppRunnerCharacterization:
                 driver._wait_for_service_ready("arn:service", 1)
 
 
+def test_deploy_polls_pending_service_after_ten_seconds(mocker: MockerFixture) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_create_or_update_secrets", return_value={})
+    mocker.patch.object(driver, "_create_or_update_service", return_value="arn:service")
+    mocker.patch.object(driver, "_set_public_url")
+    mocker.patch.object(driver, "verify_health", return_value=True)
+    mocker.patch.object(aws_app_runner.time, "time", side_effect=[0, 0, 0, 10, 10])
+    sleep = mocker.patch.object(aws_app_runner.time, "sleep")
+    driver.apprunner_client.describe_service.side_effect = [
+        {"Service": {"Status": "OPERATION_IN_PROGRESS", "ServiceUrl": ""}},
+        {"Service": {"Status": "RUNNING", "ServiceUrl": "https://app.aws"}},
+    ]
+
+    result = driver.deploy_service("agent", "prod", "image:next", timeout=30)
+
+    assert result.success is True
+    assert result.service_url == "https://app.aws"
+    sleep.assert_called_once_with(10)
+    assert driver.apprunner_client.describe_service.call_count == 2
+
+
 def test_deploy_passes_secret_references_to_app_runner(mocker: MockerFixture) -> None:
     mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
     driver = AWSAppRunnerDriver("us-east-1", "account")
