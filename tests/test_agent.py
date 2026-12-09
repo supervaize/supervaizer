@@ -596,3 +596,24 @@ def test_agent_preserves_supplied_metadata() -> None:
     assert agent.editor == "editor"
     assert agent.description == "Agent description"
     assert agent.tags == ["operations", "support"]
+
+
+def test_agent_update_uses_studio_id_from_response(
+    agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_fixture.server_agent_id = None
+    agent_detail = dict(GET_AGENT_BY_SUCCESS_RESPONSE_DETAIL)
+    agent_detail["id"] = "studio-agent-id"
+    agent_detail["onboarding_status"] = "new"
+    monkeypatch.setattr(
+        server_fixture.supervisor_account.__class__,
+        "get_agent_by",
+        lambda self, agent_id=None, agent_slug=None: ApiSuccess(
+            message="Success", detail=agent_detail, code=200
+        ),
+    )
+
+    updated_agent = agent_fixture.update_agent_from_server(server_fixture)
+
+    assert updated_agent is not None
+    assert updated_agent.server_agent_id == "studio-agent-id"

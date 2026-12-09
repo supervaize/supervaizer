@@ -750,3 +750,31 @@ def test_deprecated_start_flags_override_environment_and_warn(
         assert os.environ[env_key] == "True"
         assert f"{flag} is deprecated and will be removed" in result.stdout
         assert warning in " ".join(result.stdout.split())
+
+
+def test_start_uses_default_control_script_when_no_path_is_configured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    monkeypatch.delenv("SUPERVAIZER_SCRIPT_PATH", raising=False)
+    script = tmp_path / "supervaizer_control.py"
+    script.write_text(
+        "from supervaizer.server import Server\nserver = Server(agents=[])\n"
+    )
+    launch = mocker.patch.object(Server, "launch")
+
+    result = CliRunner().invoke(cli.app, ["start"])
+
+    assert result.exit_code == 0
+    launch.assert_called_once()
+
+
+def test_start_reports_missing_control_script_and_exits_with_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SUPERVAIZER_SCRIPT_PATH", raising=False)
+
+    result = CliRunner().invoke(cli.app, ["start"])
+
+    assert result.exit_code == 1
+    assert "supervaizer_control.py not found" in result.stdout
+    assert "supervaizer scaffold" in result.stdout

@@ -1133,3 +1133,24 @@ def test_data_resource_passes_request_id_to_callback(
 
     assert response.status_code == 200
     assert captured["context"].request_id == "request-123"
+
+
+def test_data_resource_removed_callback_returns_not_implemented(
+    account_fixture: Account,
+    agent_registration_fixture: dict[str, Any],
+    parameters_setup_fixture: ParametersSetup,
+) -> None:
+    resource = DataResource(name="items", on_list=list, read_only=True)
+    server, agent = _make_data_resource_server(
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
+    )
+    client = TestClient(server.app)
+    headers = _data_resource_headers(server, agent, scope="resource.items.list")
+    path = f"/api/agents/{agent.slug}/data/items/"
+
+    assert client.get(path, headers=headers).status_code == 200
+    resource.on_list = None
+    response = client.get(path, headers=headers)
+
+    assert response.status_code == 501
+    assert response.json()["detail"] == "DataResource callback not configured"
