@@ -22,6 +22,17 @@ from supervaizer.server_registration import build_server_registration_info
 from supervaizer.studio_handshake import validate_registration_handshake
 
 
+@pytest.mark.parametrize("value", ["1", "true", "yes", "on", "  TrUe  "])
+def test_workspace_authorization_accepts_enabled_environment_values(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("SUPERVAIZER_WORKSPACE_AUTH_REQUIRED", value)
+
+    settings = server_config._resolve_workspace_authorization_settings(None)
+
+    assert settings.enabled is True
+
+
 def test_server_key_generation_preserves_identity_during_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

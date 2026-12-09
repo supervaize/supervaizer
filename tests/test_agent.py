@@ -636,3 +636,33 @@ def test_agent_update_uses_status_from_studio_response(
 
     assert updated_agent is not None
     assert updated_agent.server_agent_status == "active"
+
+
+def test_agent_registration_preserves_dictionary_metadata_and_catalog() -> None:
+    registration = build_agent_registration(
+        agent_slug="metadata-agent",
+        display_name="Metadata Agent",
+        a2ui_catalog_version="test-1.0.0",
+    )
+    agent = Agent(
+        name="Metadata Agent",
+        registration=registration,
+        action_methods={"refresh": {"method": "tests.test_agent.refresh_agent"}},
+        introduction={
+            "tagline": "Help with tasks",
+            "summary": "Helps with support tasks.",
+            "example_goals": ["Resolve a request"],
+        },
+        full_description={"format": "html", "content": "<p>Details</p>"},
+        billing_catalog=[{"sku": "support_minute", "unit": "minute"}],
+    )
+
+    assert agent.action_methods is not None
+    assert agent.action_methods.refresh is not None
+    assert agent.action_methods.refresh.method == "tests.test_agent.refresh_agent"
+    assert agent.introduction is not None
+    assert agent.introduction.tagline == "Help with tasks"
+    assert agent.full_description is not None
+    assert agent.full_description.content == "<p>Details</p>"
+    assert agent.billing_catalog is not None
+    assert agent.billing_catalog[0].sku == "support_minute"
