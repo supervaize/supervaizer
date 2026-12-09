@@ -3294,3 +3294,35 @@ def test_health_statistics_for_job_statuses(
     assert datetime.fromisoformat(health["timestamp"]).utcoffset() == UTC.utcoffset(
         None
     )
+
+
+def test_invalid_surface_response_preserves_request_id_and_validation_details(
+    server_fixture: Server,
+) -> None:
+    agent = server_fixture.agents[0]
+    method = SUPERVAIZER_SURFACE_LOAD_METHOD
+    headers = _authorized_a2a_headers(
+        server_fixture, agent_slug=agent.slug, scopes=[method, "job.start"]
+    )
+    params = _v2_surface_payload(surface="job.start", agent_slug=agent.slug)
+    params["mission"] = {"id": "other-mission", "metadata": {}}
+
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": "surface-invalid-1",
+            "method": method,
+            "params": params,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == "surface-invalid-1"
+    assert payload["error"]["code"] == JSON_RPC_INVALID_PARAMS
+    assert any(
+        "does not match mission_id" in error["msg"]
+        for error in payload["error"]["data"]["errors"]
+    )
