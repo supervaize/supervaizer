@@ -233,3 +233,60 @@ def test_signed_token_rejects_invalid_claims() -> None:
         "Workspace authorization token claims are invalid:"
     )
     assert "workspace_id" in str(raised.value)
+
+
+def test_signed_token_selects_jwks_key_from_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+
+    def encode(value: bytes) -> str:
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+    public_key = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, object]:
+            return {
+                "keys": [
+                    {
+                        "kid": "signing-key",
+                        "kty": "OKP",
+                        "crv": "Ed25519",
+                        "x": encode(public_key),
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(authorization.httpx, "get", lambda *args, **kwargs: Response())
+    header = encode(json.dumps({"alg": "EdDSA", "kid": "signing-key"}).encode())
+    payload = encode(
+        json.dumps({
+            "iss": "studio",
+            "aud": "server",
+            "grant_id": "grant",
+            "workspace_id": "workspace",
+            "agent_id": "agent-id",
+            "agent_slug": "agent",
+            "server_id": "server",
+            "scopes": ["read"],
+            "exp": 2000000000,
+        }).encode()
+    )
+    signed_data = f"{header}.{payload}".encode("ascii")
+    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
+
+    claims = authorization._verify_signed_token(
+        token=token,
+        settings=authorization.WorkspaceAuthorizationSettings(
+            issuer="studio", jwks_url="https://token-key-selection.example.test/jwks"
+        ),
+        expected_audience="server",
+    )
+
+    assert claims.grant_id == "grant"

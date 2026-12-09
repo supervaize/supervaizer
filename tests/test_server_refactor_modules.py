@@ -424,3 +424,21 @@ def test_live_server_info_uses_current_time_when_start_time_is_missing(
     info = server_info.get_server_info_from_live(server)
 
     assert info.start_time == 123.0
+
+
+def test_server_info_storage_failure_logs_the_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    errors: list[str] = []
+
+    def fail_storage() -> None:
+        raise RuntimeError("storage unavailable")
+
+    monkeypatch.setattr(server_info, "StorageManager", fail_storage)
+    monkeypatch.setattr(server_info.log, "error", errors.append)
+
+    server_info.save_server_info_to_storage(SimpleNamespace())
+
+    assert errors == [
+        "[Server] Failed to save server info to storage: storage unavailable"
+    ]

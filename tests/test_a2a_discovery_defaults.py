@@ -16,3 +16,30 @@ def test_agents_list_uses_default_developer_without_author_or_developer(
     result = create_agents_list([agent], "https://controller.example.com")
 
     assert result["agents"][0]["developer"] == "Supervaize"
+
+
+def test_agents_list_returns_discovery_metadata(agent_fixture: Agent) -> None:
+    result = create_agents_list([agent_fixture], "https://controller.example.com")
+
+    assert result == {
+        "schema_version": "a2a_2023_v1",
+        "agents": [
+            {
+                "name": "agentName",
+                "description": "description",
+                "developer": "Dev",
+                "version": "1.0.0",
+                "agent_card_url": (
+                    f"https://controller.example.com/.well-known/agents/{agent_fixture.slug}_agent.json"
+                ),
+            }
+        ],
+    }
+
+
+def test_agents_list_uses_author_when_developer_missing(agent_fixture: Agent) -> None:
+    agent = agent_fixture.model_copy(update={"developer": None})
+
+    result = create_agents_list([agent], "https://controller.example.com")
+
+    assert result["agents"][0]["developer"] == "authorName"
