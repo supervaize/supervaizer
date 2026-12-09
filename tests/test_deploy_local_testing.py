@@ -77,6 +77,34 @@ def test_wait_for_service_retries_after_two_seconds(
     assert get.call_count == 2
 
 
+@pytest.mark.parametrize("failed_endpoint", ["health_endpoint", "api_docs"])
+def test_health_checks_report_request_errors_and_continue(
+    mocker: MockerFixture, failed_endpoint: str
+) -> None:
+    get = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
+    response = mocker.Mock(status_code=200)
+    response.elapsed.total_seconds.return_value = 0.1
+    failure = httpx.RequestError("Connection failed")
+    get.side_effect = (
+        [failure, response]
+        if failed_endpoint == "health_endpoint"
+        else [response, failure]
+    )
+
+    results = _run_health_checks("http://localhost:8000")
+
+    assert results[failed_endpoint] == {
+        "status": None,
+        "success": False,
+        "error": "Connection failed",
+    }
+    other_endpoint = (
+        "api_docs" if failed_endpoint == "health_endpoint" else "health_endpoint"
+    )
+    assert results[other_endpoint]["success"] is True
+    assert get.call_count == 2
+
+
 class TestLocalTesting:
     """Test local Docker testing functionality."""
 

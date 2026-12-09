@@ -413,3 +413,21 @@ def test_recent_activity_excludes_jobs_before_the_last_five(rig: AdminRig) -> No
 
     assert page.status == 200
     assert page.ids("activities") == ["job-6", "job-5", "job-4", "job-3", "job-2"]
+
+
+def test_agent_details_uses_live_server_when_storage_has_no_server_info(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    live_server = SimpleNamespace()
+    rig.client.app.state.server = live_server
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+    get_live_info = mocker.patch(
+        "supervaizer.server.get_server_info_from_live",
+        return_value=SimpleNamespace(agents=[AGENTS[0]]),
+    )
+
+    page = rig.get("/manage/api/agents/zeta")
+
+    assert page.status == 200
+    assert page.context["agent"] == AGENTS[0]
+    get_live_info.assert_called_once_with(live_server)
