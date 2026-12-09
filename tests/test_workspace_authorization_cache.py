@@ -13,6 +13,60 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 import supervaizer.workspace_authorization as authorization
 
 
+@pytest.mark.parametrize(
+    ("expiry", "issued_at", "error_code"),
+    [
+        (94, None, "workspace_authorization_expired"),
+        (95, None, None),
+        (96, None, None),
+        (200, 104, None),
+        (200, 105, None),
+        (200, 106, "workspace_authorization_not_yet_valid"),
+    ],
+)
+def test_token_time_boundaries_allow_configured_leeway(
+    expiry: int, issued_at: int | None, error_code: str | None
+) -> None:
+    claims = authorization.WorkspaceAuthorizationClaims(
+        iss="studio",
+        aud="server",
+        grant_id="grant-1",
+        workspace_id="workspace-1",
+        agent_id="agent-1",
+        agent_slug="agent",
+        server_id="server-1",
+        scopes=["read"],
+        iat=issued_at,
+        exp=expiry,
+    )
+
+    if error_code is None:
+        authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
+    else:
+        with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+            authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
+        assert raised.value.code == error_code
+
+
+def test_expired_token_reports_the_reason() -> None:
+    claims = authorization.WorkspaceAuthorizationClaims(
+        iss="studio",
+        aud="server",
+        grant_id="grant-1",
+        workspace_id="workspace-1",
+        agent_id="agent-1",
+        agent_slug="agent",
+        server_id="server-1",
+        scopes=["read"],
+        exp=94,
+    )
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
+
+    assert str(raised.value) == "Workspace authorization token is expired"
+
+
 def test_future_issued_token_reports_the_reason() -> None:
     claims = authorization.WorkspaceAuthorizationClaims(
         iss="studio",

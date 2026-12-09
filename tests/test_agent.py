@@ -188,6 +188,27 @@ def test_agent_update_keeps_registration_agent_id_when_detail_omits_id(
     assert updated_agent.server_agent_onboarding_status == "new"
 
 
+def test_agent_update_reports_missing_studio_agent_id(
+    agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_fixture.server_agent_id = None
+    monkeypatch.setattr(
+        server_fixture.supervisor_account.__class__,
+        "get_agent_by",
+        lambda self, agent_id=None, agent_slug=None: ApiSuccess(
+            message="Success", detail={"zebra": 1, "alpha": 2}, code=200
+        ),
+    )
+
+    with pytest.raises(ValueError) as error:
+        agent_fixture.update_agent_from_server(server_fixture)
+
+    assert str(error.value) == (
+        "Agent update from Studio failed: response did not include agent id "
+        f"for slug={agent_fixture.slug}. response_keys=['alpha', 'zebra']"
+    )
+
+
 def test_agent_update_raises_when_studio_agent_lookup_fails(
     agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
