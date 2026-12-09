@@ -446,3 +446,16 @@ def test_migrate_main_labels_dry_run_summary(
     assert main([str(target)]) == 0
     assert "Would rewrite 1 symbol(s) across 1 file(s)." in capsys.readouterr().out
     assert target.read_text(encoding="utf-8") == source
+
+
+def test_migrate_main_diff_uses_the_rewritten_line_after_a_header(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text("# Header\nrequest = V2ActionRequest\n", encoding="utf-8")
+
+    assert main([str(target)]) == 0
+
+    output = capsys.readouterr().out
+    assert "@@ line 2 @@ V2ActionRequest -> ActionRequest\n" in output
+    assert "- request = V2ActionRequest\n+ request = ActionRequest\n" in output

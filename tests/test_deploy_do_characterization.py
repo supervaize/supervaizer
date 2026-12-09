@@ -953,3 +953,28 @@ def test_deploy_reports_doctl_update_failure(mocker: MockerFixture) -> None:
     assert result.success is False
     assert result.error_message == f"App deployment failed: {failure}"
     assert result.error_details == {"exception_type": "RuntimeError"}
+
+
+def test_deployment_spec_keeps_secrets_private(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    mocker.patch.object(
+        DOAppPlatformDriver, "_deploy_app", return_value="https://agent.do"
+    )
+    mocker.patch.object(DOAppPlatformDriver, "_set_public_url")
+    mocker.patch.object(DOAppPlatformDriver, "verify_health", return_value=True)
+
+    result = DOAppPlatformDriver("nyc3", "project").deploy_service(
+        "agent",
+        "prod",
+        "registry.digitalocean.com/acme/agent:next",
+        secrets={"API_KEY": "secret"},
+    )
+
+    assert result.success is True
+    spec_path = tmp_path / ".deployment/do-app-spec.yaml"
+    assert spec_path.stat().st_mode & 0o777 == 0o600
+    assert yaml.safe_load(spec_path.read_text())["services"][0]["envs"] == [
+        {"key": "API_KEY", "value": "secret", "scope": "RUN_TIME", "type": "SECRET"}
+    ]
