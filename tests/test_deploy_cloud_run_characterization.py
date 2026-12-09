@@ -886,3 +886,21 @@ def test_destroy_logs_secret_deletion_failure(mocker: MockerFixture) -> None:
 
     assert result.success is True
     warning.assert_called_once_with("Failed to delete secret agent-dev-api-key: denied")
+
+
+def test_destroy_logs_provider_failure_with_context(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    cast(Mock, driver.run_client).delete_service.side_effect = RuntimeError(
+        "permission denied"
+    )
+    error = mocker.patch.object(cloud_run.log, "error")
+
+    result = driver.destroy_service("agent", "dev")
+
+    assert result.success is False
+    assert result.error_message == "permission denied"
+    error.assert_called_once_with("Failed to destroy service: permission denied")

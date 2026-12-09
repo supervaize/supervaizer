@@ -11,6 +11,7 @@ They read what the page template receives: the filtered, sorted and paginated
 rows. They pin current behavior so the handlers can be restructured safely.
 """
 
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -89,6 +90,23 @@ AGENTS: list[dict[str, str]] = [
     },
     {"name": "Mid"},
 ]
+
+
+def test_test_log_endpoint_records_timestamped_info(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    enqueue = mocker.patch("supervaizer.admin.routes.add_log_to_queue")
+    logger = mocker.patch("supervaizer.admin.routes.log.info")
+
+    response = rig.client.get("/manage/test-log")
+
+    assert response.status_code == 200
+    assert response.json() == {"message": "Test log added to queue"}
+    entry = enqueue.call_args.kwargs
+    datetime.fromisoformat(entry["timestamp"])
+    assert entry["level"] == "INFO"
+    assert entry["message"].startswith("Test log message generated at ")
+    logger.assert_called_once_with(f"Direct loguru test message: {entry['message']}")
 
 
 @pytest.mark.parametrize("payload", [{}, {"command": ""}, {"command": "   "}])

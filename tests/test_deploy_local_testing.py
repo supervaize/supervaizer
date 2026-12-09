@@ -97,6 +97,23 @@ def test_service_info_displays_connection_details(mocker: MockerFixture) -> None
     assert re.search(r"Port\s+│\s+8123\s+│", rendered)
 
 
+def test_health_results_show_default_values(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+
+    _display_health_results({
+        "api_docs": {"success": True, "status": 200},
+        "health_endpoint": {"success": False, "status": 503},
+    })
+
+    rendered = output.getvalue()
+    assert re.search(r"Api Docs\s+│\s+200\s+│\s+0\.000s\s+│\s+✓ OK", rendered)
+    assert re.search(r"Health Endpoint\s+│\s+503\s+│\s+N/A\s+│\s+Failed", rendered)
+
+
 def test_local_docker_defaults_build_and_use_default_controller(
     mocker: MockerFixture,
 ) -> None:
