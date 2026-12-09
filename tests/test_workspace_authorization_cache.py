@@ -12,6 +12,16 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 import supervaizer.workspace_authorization as authorization
 
 
+def test_load_public_key_reports_missing_configuration() -> None:
+    settings = authorization.WorkspaceAuthorizationSettings()
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key(header={}, settings=settings)
+
+    assert raised.value.code == "workspace_authorization_not_configured"
+    assert str(raised.value) == "Workspace authorization public key is not configured"
+
+
 def test_jwks_cache_evicts_the_least_recently_used_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
