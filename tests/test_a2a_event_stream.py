@@ -15,6 +15,17 @@ from supervaizer.protocol.a2a import events
 
 
 @pytest.mark.asyncio
+async def test_event_stream_reports_connected_status(server_fixture: Server) -> None:
+    stream = events.stream_events(server_fixture)
+    try:
+        connected = await asyncio.wait_for(anext(stream), timeout=1)
+        assert connected["event"] == "supervaizer.connected"
+        assert json.loads(connected["data"]) == {"status": "connected"}
+    finally:
+        await stream.aclose()
+
+
+@pytest.mark.asyncio
 async def test_event_stream_continues_after_heartbeat_and_unsubscribes(
     server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
