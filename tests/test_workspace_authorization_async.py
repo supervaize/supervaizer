@@ -15,10 +15,48 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from supervaizer.contracts import WorkspaceAuthorizationSettings, WorkspaceContext
 from supervaizer.workspace_authorization import (
+    WorkspaceAuthorizationClaims,
     WorkspaceAuthorizationError,
+    _validate_claim_workspace,
     verify_workspace_authorization_for_request,
     verify_workspace_authorization_for_request_async,
 )
+
+
+@pytest.mark.parametrize(
+    ("claim_id", "claim_slug", "request_slug", "error"),
+    [
+        ("other", "team", "team", "workspace_id"),
+        ("workspace-1", "other", "team", "workspace_slug"),
+        ("workspace-1", "team", "team", None),
+        ("workspace-1", None, "team", None),
+        ("workspace-1", "team", None, None),
+    ],
+)
+def test_workspace_claim_must_match_request(
+    claim_id: str, claim_slug: str | None, request_slug: str | None, error: str | None
+) -> None:
+    claims = WorkspaceAuthorizationClaims(
+        iss="studio",
+        aud="server",
+        grant_id="grant",
+        workspace_id=claim_id,
+        workspace_slug=claim_slug,
+        agent_id="agent-id",
+        agent_slug="agent",
+        server_id="server",
+        scopes=["read"],
+        exp=4102444800,
+    )
+    workspace = WorkspaceContext(id="workspace-1", slug=request_slug)
+
+    if error is None:
+        _validate_claim_workspace(claims, workspace)
+    else:
+        with pytest.raises(WorkspaceAuthorizationError) as raised:
+            _validate_claim_workspace(claims, workspace)
+        assert raised.value.code == "workspace_authorization_wrong_workspace"
+        assert error in str(raised.value)
 
 
 def test_async_workspace_verification_honors_optional_configuration() -> None:

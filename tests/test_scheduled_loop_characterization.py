@@ -722,6 +722,27 @@ def test_execute_scheduled_step_runs_declared_plain_method(
     )
 
 
+def test_execute_scheduled_step_runs_plain_method_in_nested_module(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+) -> None:
+    del isolated_scheduled_state
+    method = "urllib.parse.quote"
+    agent = SimpleNamespace(
+        action_ids=[], _declared_action_method_paths=lambda: {method}
+    )
+    job = _new_job("nested-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=method, params={"string": "a b"})
+
+    assert (
+        execute_scheduled_step(
+            agent=cast(Agent, agent), job=job, case=case, update=update
+        )
+        == "a%20b"
+    )
+
+
 def test_execute_scheduled_step_rejects_plain_method_without_owner(
     isolated_scheduled_state: None,
     account_fixture: Account,
