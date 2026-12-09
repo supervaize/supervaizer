@@ -605,6 +605,35 @@ def _make_data_resource_server(
     return server, agent
 
 
+def test_data_resource_rejects_missing_verified_workspace(
+    account_fixture: Account,
+    agent_registration_fixture: dict[str, Any],
+    parameters_setup_fixture: ParametersSetup,
+    mocker: Any,
+) -> None:
+    callback = mocker.Mock(return_value=[])
+    resource = DataResource(name="items", fields=[], on_list=callback, read_only=True)
+    server, agent = _make_data_resource_server(
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
+    )
+    verifier = mocker.patch(
+        "supervaizer.data_routes.verify_workspace_authorization_for_request",
+        return_value=None,
+    )
+
+    response = TestClient(server.app).get(
+        f"/api/agents/{agent.slug}/data/items/", headers={"X-API-Key": "test-api-key"}
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "Workspace authorization is required but is not configured "
+        "for this Supervaizer server"
+    )
+    assert verifier.call_args.kwargs["require_configured"] is True
+    callback.assert_not_called()
+
+
 def _enable_workspace_authorization(server: Server) -> ed25519.Ed25519PrivateKey:
     key = ed25519.Ed25519PrivateKey.generate()
     public_key_pem = (

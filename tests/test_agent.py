@@ -617,3 +617,22 @@ def test_agent_update_uses_studio_id_from_response(
 
     assert updated_agent is not None
     assert updated_agent.server_agent_id == "studio-agent-id"
+
+
+def test_agent_update_uses_status_from_studio_response(
+    agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_detail = dict(GET_AGENT_BY_SUCCESS_RESPONSE_DETAIL)
+    agent_detail.update(id="studio-agent-id", status="active", onboarding_status="new")
+    monkeypatch.setattr(
+        server_fixture.supervisor_account.__class__,
+        "get_agent_by",
+        lambda self, agent_id=None, agent_slug=None: ApiSuccess(
+            message="Success", detail=agent_detail, code=200
+        ),
+    )
+
+    updated_agent = agent_fixture.update_agent_from_server(server_fixture)
+
+    assert updated_agent is not None
+    assert updated_agent.server_agent_status == "active"
