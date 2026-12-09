@@ -3238,3 +3238,49 @@ def test_a2a_surface_authorization_error_preserves_json_rpc_request_id(
     assert (
         response.json()["error"]["data"]["code"] == "workspace_authorization_malformed"
     )
+
+
+def test_agent_card_describes_api_key_location(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "https://controller.example")
+
+    assert card["authentication"]["in"] == "header"
+    assert card["authentication"]["name"] == "X-API-Key"
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected_in_progress", "expected_success_rate"),
+    [
+        ([a2a_model.EntityStatus.FAILED], 0, 0),
+        ([a2a_model.EntityStatus.IN_PROGRESS], 1, 0),
+        (
+            [
+                a2a_model.EntityStatus.COMPLETED,
+                a2a_model.EntityStatus.COMPLETED,
+                a2a_model.EntityStatus.IN_PROGRESS,
+            ],
+            1,
+            200 / 3,
+        ),
+    ],
+)
+def test_health_statistics_for_job_statuses(
+    agent_fixture: Agent,
+    monkeypatch: pytest.MonkeyPatch,
+    statuses: list[a2a_model.EntityStatus],
+    expected_in_progress: int,
+    expected_success_rate: float,
+) -> None:
+    jobs_registry = Mock()
+    jobs_registry.get_agent_jobs.return_value = {
+        str(index): Mock(status=status) for index, status in enumerate(statuses)
+    }
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: jobs_registry)
+
+    health = create_health_data([agent_fixture])
+    statistics = health["agents"][agent_fixture.id]["statistics"]
+
+    assert statistics["in_progress_jobs"] == expected_in_progress
+    assert statistics["success_rate"] == pytest.approx(expected_success_rate)
+    assert datetime.fromisoformat(health["timestamp"]).utcoffset() == UTC.utcoffset(
+        None
+    )
