@@ -712,3 +712,21 @@ def test_local_docker_derives_service_name_from_source_directory(
     assert manager.generate_docker_compose.call_args.kwargs["service_name"] == (
         "my-agent-dev"
     )
+
+
+def test_start_compose_shows_verbose_output(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch("pathlib.Path.exists", return_value=True)
+    run = mocker.patch("subprocess.run")
+    run.return_value.returncode = 0
+    run.return_value.stdout = "Container started"
+    run.return_value.stderr = "Compose warning"
+
+    _start_docker_compose(verbose=True)
+
+    assert "Container started" in output.getvalue()
+    assert "Stderr: Compose warning" in output.getvalue()

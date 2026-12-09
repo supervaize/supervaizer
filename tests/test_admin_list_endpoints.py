@@ -91,6 +91,23 @@ AGENTS: list[dict[str, str]] = [
 ]
 
 
+def test_agents_page_shows_version_in_local_mode(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    mocker.patch(
+        "supervaizer.admin.routes._get_server_info",
+        return_value=SimpleNamespace(agents=[]),
+    )
+    mocker.patch("supervaizer.admin.routes.VERSION", "test-version-42")
+    rig.client.app.state.server = SimpleNamespace(supervisor_account=None)
+
+    response = rig.client.get("/manage/agents")
+
+    assert response.status_code == 200
+    assert "test-version-42" in response.text
+    assert "Local mode" in response.text
+
+
 @pytest.mark.parametrize("path", ["jobs", "cases"])
 def test_list_page_shows_version_and_local_mode(
     rig: AdminRig, mocker: MockerFixture, path: str

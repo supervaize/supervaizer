@@ -755,3 +755,36 @@ def test_deploy_checks_the_named_secret_before_adding_a_version(
     cast(Mock, driver.secret_client).get_secret.assert_called_once_with(
         name="projects/project-1/secrets/agent-dev-api-key"
     )
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_plan_describes_service_and_secret_actions(
+    mocker: MockerFixture, exists: bool
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    service = _service()
+    service.template.containers[0].image = "image:tag"
+    run_client = cast(Mock, driver.run_client)
+    secret_client = cast(Mock, driver.secret_client)
+    if exists:
+        run_client.get_service.return_value = service
+    else:
+        run_client.get_service.side_effect = cloud_run.NotFound("missing")
+        secret_client.get_secret.side_effect = cloud_run.NotFound("missing")
+
+    plan = driver.plan_deployment(
+        "agent", "dev", "image:tag", secrets={"SUPERVAIZER_API_KEY": "key"}
+    )
+
+    assert [action.description for action in plan.actions] == (
+        ["Service image is up to date", "Update secret agent-dev-api-key"]
+        if exists
+        else [
+            "Create new Cloud Run service with image image:tag",
+            "Create secret agent-dev-api-key",
+        ]
+    )
