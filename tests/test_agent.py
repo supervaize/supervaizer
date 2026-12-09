@@ -45,6 +45,28 @@ def test_agent_requires_registration(agent_fixture: Agent) -> None:
     assert agent_fixture.registration is not None
 
 
+def test_agent_rejects_action_method_outside_declared_paths(
+    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    method = ActionMethod(method="tests.test_agent.unregistered_handler")
+    monkeypatch.setattr(Agent, "action_method_for_action", lambda self, action: method)
+    request = ActionRequest(
+        request_id="request-1",
+        actor={"user_id": "user-1"},
+        workspace={"id": "workspace-1"},
+        mission_id="mission-1",
+        agent_slug=agent_fixture.slug,
+        surface="agent.custom.example",
+        action="agent.custom.example",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Agent v2 method path is not declared on agent: tests.test_agent.unregistered_handler",
+    ):
+        agent_fixture.execute_action_method("agent.custom.example", request)
+
+
 def test_agent_parameters(agent_fixture: Agent) -> None:
     """Test agent parameters_setup."""
     assert agent_fixture.parameters_setup is not None

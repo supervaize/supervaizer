@@ -713,3 +713,34 @@ def test_wait_polls_again_after_ten_seconds(mocker: MockerFixture) -> None:
 
     assert result == "https://agent.do"
     sleep.assert_called_once_with(10)
+
+
+def test_app_spec_sets_health_check_thresholds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    driver = DOAppPlatformDriver("nyc3", "project")
+
+    spec_path = driver._create_app_spec(
+        "agent-prod", "registry.digitalocean.com/acme/agent:next", 9000, {}, {}
+    )
+
+    health_check = yaml.safe_load(spec_path.read_text())["services"][0]["health_check"]
+    assert health_check["success_threshold"] == 1
+    assert health_check["failure_threshold"] == 3
+
+
+def test_deploy_app_forwards_timeout_to_deployment_wait(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    driver = DOAppPlatformDriver("nyc3", "project")
+    mocker.patch.object(do_app_platform.subprocess, "run")
+    wait = mocker.patch.object(
+        driver, "_wait_for_deployment", return_value="https://agent.do"
+    )
+
+    assert (
+        driver._deploy_app("agent-prod", tmp_path / "app.yaml", 42)
+        == "https://agent.do"
+    )
+    wait.assert_called_once_with("agent-prod", 42)

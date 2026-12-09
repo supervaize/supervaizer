@@ -7,6 +7,7 @@
 """Pin CLI file and startup behavior before extracting its steps."""
 
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -538,3 +539,37 @@ def test_local_fallback_passes_requested_environment_to_server(
     launch.assert_called_once()
     server = cast(Server, launch.call_args.args[0])
     assert server.environment == "production"
+
+
+def test_control_script_prefers_sibling_module_over_existing_import_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    sibling_dir = tmp_path / "controller"
+    sibling_dir.mkdir()
+    competing_dir = tmp_path / "other"
+    competing_dir.mkdir()
+    module_name = "test_controller_path_precedence_settings"
+    (sibling_dir / f"{module_name}.py").write_text(
+        "URL = 'https://sibling.example.test'\n"
+    )
+    (competing_dir / f"{module_name}.py").write_text(
+        "URL = 'https://other.example.test'\n"
+    )
+    control = sibling_dir / "control.py"
+    control.write_text(
+        f"from {module_name} import URL\n"
+        "from supervaizer.server import Server\n"
+        "server = Server(agents=[], public_url=URL)\n"
+    )
+    monkeypatch.syspath_prepend(str(competing_dir))
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    try:
+        with patch.dict(os.environ, {}, clear=True):
+            result = CliRunner().invoke(cli.app, ["start", str(control)])
+    finally:
+        sys.modules.pop(module_name, None)
+
+    assert result.exit_code == 0, result.stdout
+    launch.assert_called_once()
+    assert launch.call_args.args[0].public_url == "https://sibling.example.test"
