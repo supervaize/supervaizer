@@ -167,3 +167,92 @@ def test_signed_token_rejects_missing_required_scope() -> None:
     assert (
         str(raised.value) == "Workspace authorization token is missing scope(s): write"
     )
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "issuer", "audience", "tamper_signature", "expected_code"),
+    [
+        (
+            "none",
+            "studio",
+            "supervaizer-server:server-1",
+            False,
+            "workspace_authorization_unsupported_alg",
+        ),
+        (
+            "EdDSA",
+            "other",
+            "supervaizer-server:server-1",
+            False,
+            "workspace_authorization_wrong_issuer",
+        ),
+        (
+            "EdDSA",
+            "studio",
+            "supervaizer-server:other",
+            False,
+            "workspace_authorization_wrong_audience",
+        ),
+        (
+            "EdDSA",
+            "studio",
+            "supervaizer-server:server-1",
+            True,
+            "workspace_authorization_bad_signature",
+        ),
+    ],
+)
+def test_signed_token_rejects_untrusted_identity(
+    algorithm: str,
+    issuer: str,
+    audience: str,
+    tamper_signature: bool,
+    expected_code: str,
+) -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    pem = (
+        key
+        .public_key()
+        .public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        .decode("ascii")
+    )
+    server = SimpleNamespace(
+        server_id="server-1",
+        agents=[SimpleNamespace(slug="agent", server_agent_id="agent-1")],
+        workspace_authorization=WorkspaceAuthorizationSettings(
+            enabled=True, issuer="studio", public_key_pem=pem
+        ),
+    )
+    claims = {
+        "iss": issuer,
+        "aud": audience,
+        "grant_id": "grant-1",
+        "workspace_id": "workspace-1",
+        "agent_id": "agent-1",
+        "agent_slug": "agent",
+        "server_id": "server-1",
+        "scopes": ["read"],
+        "exp": 4102444800,
+    }
+
+    def encode(value: bytes) -> str:
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+    header = encode(json.dumps({"alg": algorithm}).encode())
+    payload = encode(json.dumps(claims).encode())
+    signed_data = f"{header}.{payload}".encode("ascii")
+    signing_key = ed25519.Ed25519PrivateKey.generate() if tamper_signature else key
+    token = f"{header}.{payload}.{encode(signing_key.sign(signed_data))}"
+
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        verify_workspace_authorization_for_request(
+            server=server,
+            token=token,
+            required_scopes=["read"],
+            request_workspace=WorkspaceContext(id="workspace-1"),
+            agent_slug="agent",
+        )
+
+    assert raised.value.code == expected_code

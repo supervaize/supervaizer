@@ -34,6 +34,7 @@ from supervaizer.job import Jobs
 from supervaizer.scheduled_steps import (
     _execute_scheduled_method,
     _run_scheduled_step_loop,
+    check_scheduled_step_result,
     execute_scheduled_step,
 )
 from supervaizer.server import Server
@@ -822,3 +823,26 @@ async def test_scheduled_loop_reports_polling_failure(
     assert len(messages) == 1
     assert "Scheduled step loop" in messages[0]
     assert "storage unavailable" in messages[0]
+
+
+def test_execute_scheduled_step_reports_missing_method(
+    isolated_scheduled_state: None, account_fixture: Account
+) -> None:
+    del isolated_scheduled_state
+    job = _new_job("missing-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=None)
+
+    with pytest.raises(ValueError) as error:
+        execute_scheduled_step(agent=None, job=job, case=case, update=update)
+
+    assert str(error.value) == "Scheduled step has no scheduled_method"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result", [ActionResult(status="error"), {"status": "error"}])
+async def test_scheduled_result_reports_action_failure(result: Any) -> None:
+    with pytest.raises(ValueError) as error:
+        await check_scheduled_step_result(result)
+
+    assert str(error.value) == "Scheduled action returned an error result"
