@@ -258,6 +258,29 @@ def test_send_event_sync_keeps_http_error_without_exposing_response_headers(
     assert all("do-not-log-this" not in message for message in messages)
 
 
+def test_send_event_sync_logs_redacted_payload_on_http_error(
+    account_fixture: Account,
+    event_fixture: Event,
+    server_fixture: Server,
+    mocker: MockerFixture,
+) -> None:
+    event_fixture.details = {"job_id": "job-123", "api_key": "secret-value"}
+    response = Response(503, request=Request("POST", "https://studio.test/events"))
+    mocker.patch(
+        "supervaizer.account_service._sync_httpx_client.post", return_value=response
+    )
+    logger = mocker.patch("supervaizer.account_service.log")
+
+    with pytest.raises(HTTPStatusError):
+        send_event_sync(account_fixture, server_fixture, event_fixture)
+
+    messages = [str(call.args[0]) for call in logger.error.call_args_list]
+    assert any(
+        "job-123" in message and "'api_key': '***'" in message for message in messages
+    )
+    assert all("secret-value" not in message for message in messages)
+
+
 def test_send_event_sync_local_mode_skips_http(
     account_fixture: Account,
     event_fixture: Event,

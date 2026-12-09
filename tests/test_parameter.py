@@ -295,3 +295,34 @@ def test_parameter_validation_reports_all_invalid_values() -> None:
     assert set(result["invalid_parameters"]) == {"required", "unknown", "known"}
     assert len(result["errors"]) == 3
     assert all(isinstance(error, str) and error for error in result["errors"])
+
+
+def test_parameter_validation_reports_actual_input_types() -> None:
+    setup = ParametersSetup.from_list([Parameter(name="known")])
+    assert setup is not None
+
+    non_dictionary = setup.validate_parameters(["invalid"])
+    assert non_dictionary["errors"] == ["Parameters must be a dictionary, got list"]
+    assert (
+        non_dictionary["invalid_parameters"]["parameters"]
+        == non_dictionary["errors"][0]
+    )
+
+    invalid_value = setup.validate_parameters({"known": 123})
+    assert invalid_value["errors"] == ["Parameter 'known' must be a string, got int"]
+    assert invalid_value["invalid_parameters"]["known"] == invalid_value["errors"][0]
+
+
+def test_parameter_validation_continues_after_optional_none() -> None:
+    setup = ParametersSetup.from_list([
+        Parameter(name="optional"),
+        Parameter(name="later"),
+    ])
+    assert setup is not None
+
+    result = setup.validate_parameters({"optional": None, "later": 123})
+
+    assert result["valid"] is False
+    assert result["invalid_parameters"] == {
+        "later": "Parameter 'later' must be a string, got int"
+    }

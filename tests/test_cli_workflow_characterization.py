@@ -707,3 +707,24 @@ def test_start_runtime_reads_all_environment_settings(
         "warning",
         True,
     )
+
+
+def test_explicit_host_overrides_shell_setting(mocker: MockerFixture) -> None:
+    context = mocker.Mock()
+    context.get_parameter_source.side_effect = lambda name: SimpleNamespace(
+        name="COMMANDLINE" if name == "host" else "DEFAULT"
+    )
+
+    with patch.dict(os.environ, {"SUPERVAIZER_HOST": "127.0.0.3"}, clear=True):
+        cli._apply_start_environment(
+            context,
+            host="127.0.0.2",
+            port=8000,
+            environment="dev",
+            persist=False,
+            log_level="INFO",
+            debug=False,
+            reload=False,
+            public_url=None,
+        )
+        assert os.environ["SUPERVAIZER_HOST"] == "127.0.0.2"
