@@ -125,3 +125,48 @@ def test_validation_reports_invalid_encrypted_parameters(
         result["invalid_parameters"]["encrypted_agent_parameters"]
         == result["errors"][0]
     )
+
+
+def test_validation_reports_malformed_list_as_invalid(
+    server_fixture: Server, agent_fixture: Agent
+) -> None:
+    app = FastAPI()
+    app.state.server = server_fixture
+    app.include_router(create_agent_route(server_fixture, agent_fixture))
+    client = TestClient(app, headers={"X-API-Key": server_fixture.api_key or ""})
+    encrypted = server_fixture.encrypt(json.dumps([{"name": "parameter1"}]))
+
+    response = client.post(
+        f"{agent_fixture.path}/validate-agent-parameters",
+        json={"encrypted_agent_parameters": encrypted},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["valid"] is False
+    assert result["errors"]
+    assert (
+        result["invalid_parameters"]["encrypted_agent_parameters"]
+        == result["errors"][0]
+    )
+
+
+def test_validation_reports_unknown_parameter_as_invalid(
+    server_fixture: Server, agent_fixture: Agent
+) -> None:
+    app = FastAPI()
+    app.state.server = server_fixture
+    app.include_router(create_agent_route(server_fixture, agent_fixture))
+    client = TestClient(app, headers={"X-API-Key": server_fixture.api_key or ""})
+    encrypted = server_fixture.encrypt(json.dumps({"unknown": "value"}))
+
+    response = client.post(
+        f"{agent_fixture.path}/validate-agent-parameters",
+        json={"encrypted_agent_parameters": encrypted},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["valid"] is False
+    assert result["message"] == "Agent parameter validation failed"
+    assert "unknown" in result["invalid_parameters"]

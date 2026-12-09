@@ -503,3 +503,35 @@ def test_wait_uses_elapsed_time_and_requests_the_selected_service(
     driver.apprunner_client.describe_service.assert_called_once_with(
         ServiceArn="arn:service"
     )
+
+
+def test_status_returns_identity_and_unhealthy_result(mocker: MockerFixture) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+    mocker.patch.object(driver, "verify_health", return_value=False)
+    driver.apprunner_client.describe_service.return_value = {
+        "Service": {"ServiceUrl": "https://app.aws", "Status": "RUNNING"}
+    }
+
+    result = driver.get_service_status("agent", "prod")
+
+    service_arn = "arn:aws:apprunner:us-east-1:123456789012:service/agent-prod"
+    driver.apprunner_client.describe_service.assert_called_once_with(
+        ServiceArn=service_arn
+    )
+    assert result.service_id == service_arn
+    assert result.health_status == "unhealthy"
+
+
+def test_status_reports_access_denial(mocker: MockerFixture) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+    error = _client_error("AccessDeniedException", "DescribeService")
+    driver.apprunner_client.describe_service.side_effect = error
+
+    result = driver.get_service_status("agent", "prod")
+
+    assert result.success is False
+    assert result.error_message == str(error)
