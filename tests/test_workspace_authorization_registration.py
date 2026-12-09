@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import supervaizer.workspace_authorization as authorization
 from supervaizer.workspace_authorization import (
     WorkspaceAuthorizationError,
     _expected_agent_id,
@@ -28,3 +29,25 @@ def test_registered_agent_uses_its_server_identifier() -> None:
     agent = SimpleNamespace(server_agent_id="server-agent-1")
 
     assert _expected_agent_id(agent) == "server-agent-1"
+
+
+def test_missing_scopes_error_lists_each_missing_scope_in_request_order() -> None:
+    claims = authorization.WorkspaceAuthorizationClaims(
+        iss="issuer",
+        aud="audience",
+        grant_id="grant",
+        workspace_id="workspace",
+        agent_id="agent-id",
+        agent_slug="agent",
+        server_id="server",
+        scopes=["read"],
+        exp=2000000000,
+    )
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._validate_claim_scopes(claims, ["write", "read", "admin"])
+
+    assert raised.value.code == "workspace_authorization_missing_scope"
+    assert str(raised.value) == (
+        "Workspace authorization token is missing scope(s): write, admin"
+    )
