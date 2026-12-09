@@ -860,6 +860,39 @@ def test_execute_scheduled_step_reports_missing_method(
     assert str(error.value) == "Scheduled step has no scheduled_method"
 
 
+def test_scheduled_action_accepts_context_without_mission_name(
+    isolated_scheduled_state: None, account_fixture: Account
+) -> None:
+    del isolated_scheduled_state
+    requests: list[ActionRequest] = []
+    method = "agent.follow_up"
+    agent = SimpleNamespace(
+        slug="agent",
+        action_ids=["agent.custom.follow_up"],
+        action_method_for_action=lambda _action: SimpleNamespace(method=method),
+        _declared_action_method_paths=lambda: {method},
+        execute_action_method=lambda _action, request: requests.append(request),
+    )
+    job = _new_job("legacy-context-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    object.__setattr__(
+        job,
+        "job_context",
+        SimpleNamespace(
+            started_by="tester", workspace_id="workspace", mission_id="mission"
+        ),
+    )
+
+    execute_scheduled_step(
+        agent=cast(Agent, agent), job=job, case=case, update=_due_update(method=method)
+    )
+
+    assert len(requests) == 1
+    assert requests[0].mission is not None
+    assert requests[0].mission.id == "mission"
+    assert requests[0].mission.name is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("result", [ActionResult(status="error"), {"status": "error"}])
 async def test_scheduled_result_reports_action_failure(result: Any) -> None:

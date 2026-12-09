@@ -3440,3 +3440,20 @@ def test_a2a_surface_load_accepts_nested_request(server_fixture: Server) -> None
 
     assert response.status_code == 200
     assert response.json()["result"]["surface"] == "workspace_binding.create"
+
+
+def test_agent_card_endpoint_names_and_request_example(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "https://controller.example.com")
+
+    endpoint = card["api_endpoints"][0]
+    assert endpoint["name"] == "Supervaize API - A2A protocol support"
+    assert endpoint["examples"] == [
+        {
+            "name": "Get agent info",
+            "description": "Retrieve information about the agent",
+            "request": {
+                "method": "GET",
+                "url": f"https://controller.example.com/api/supervaizer{agent_fixture.path}",
+            },
+        }
+    ]

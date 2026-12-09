@@ -371,3 +371,29 @@ def test_signed_token_checks_each_audience(
                 token=token, settings=settings, expected_audience="server"
             )
         assert raised.value.code == "workspace_authorization_wrong_audience"
+
+
+@pytest.mark.parametrize("key_id", [None, "", 1, ["key"]])
+def test_jwks_rejects_missing_or_non_string_key_id(key_id: object) -> None:
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_from_jwks(
+            header={"kid": key_id}, jwks_url="https://invalid-kid.example.test/jwks"
+        )
+
+    assert raised.value.code == "workspace_authorization_missing_kid"
+
+
+def test_jwks_fetch_has_a_five_second_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[tuple[str, int]] = []
+
+    def fail_fetch(url: str, *, timeout: int) -> None:
+        requests.append((url, timeout))
+        raise authorization.httpx.ConnectError("unavailable")
+
+    monkeypatch.setattr(authorization.httpx, "get", fail_fetch)
+    url = "https://fetch-timeout.example.test/jwks"
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_from_jwks(header={"kid": "key"}, jwks_url=url)
+
+    assert raised.value.code == "workspace_authorization_jwks_unavailable"
+    assert requests == [(url, 5)]
