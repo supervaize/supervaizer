@@ -417,3 +417,34 @@ def test_deploy_passes_secret_references_to_app_runner(mocker: MockerFixture) ->
         {"MODE": "prod"},
         {"SUPERVAIZER_API_KEY": "arn:key"},
     )
+
+
+def test_prepare_registry_creates_scanned_repository(mocker: MockerFixture) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+    driver.ecr_client.describe_repositories.side_effect = _client_error(
+        "RepositoryNotFoundException", "DescribeRepositories"
+    )
+
+    image = driver.prepare_registry("agent-prod:v2")
+
+    assert image == "123456789012.dkr.ecr.us-east-1.amazonaws.com/agent-prod:v2"
+    driver.ecr_client.create_repository.assert_called_once_with(
+        repositoryName="agent-prod",
+        imageTagMutability="MUTABLE",
+        imageScanningConfiguration={"scanOnPush": True},
+    )
+
+
+def test_prepare_registry_propagates_ecr_access_denial(mocker: MockerFixture) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    driver.ecr_client.describe_repositories.side_effect = _client_error(
+        "AccessDeniedException", "DescribeRepositories"
+    )
+
+    with pytest.raises(ClientError):
+        driver.prepare_registry("agent-prod:v2")
+
+    driver.ecr_client.create_repository.assert_not_called()

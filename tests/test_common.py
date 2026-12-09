@@ -524,3 +524,23 @@ def test_tailscale_denial_logs_request_fields(
     assert record["ip"] == "100.64.0.1"
     assert record["path"] == "/manage"
     assert record["reason"] == "outside network"
+
+
+def test_api_error_excludes_private_and_callable_exception_attributes() -> None:
+    class JsonCallable:
+        def __call__(self) -> None:
+            pass
+
+        def __str__(self) -> str:
+            return '{"secret": true}'
+
+    class CustomException(Exception):
+        def __init__(self) -> None:
+            super().__init__("failure")
+            self.__private__ = '{"secret": true}'
+            self.handler = JsonCallable()
+            self.context = '{"visible": true}'
+
+    error = ApiError(message="error", exception=CustomException())
+
+    assert error.dict["exception"]["attributes"] == {"context": {"visible": True}}
