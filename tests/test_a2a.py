@@ -2018,6 +2018,44 @@ def test_a2a_controller_action_errors_do_not_leak_exception_details(
     assert "secret-value" not in response.text
 
 
+def test_a2a_surface_handler_failure_returns_safe_json_rpc_error(
+    server_fixture: Server,
+) -> None:
+    agent_slug = server_fixture.agents[0].slug
+    headers = _authorized_a2a_headers(
+        server_fixture,
+        agent_slug=agent_slug,
+        scopes=[SUPERVAIZER_SURFACE_LOAD_METHOD, "job.start"],
+    )
+
+    def fail_surface(_request: SurfaceRequest) -> dict[str, object]:
+        raise RuntimeError("secret-value")
+
+    register_surface_handler(server_fixture, "job.start", fail_surface)
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": "rpc-surface-failure",
+            "method": SUPERVAIZER_SURFACE_LOAD_METHOD,
+            "params": _v2_surface_payload(surface="job.start", agent_slug=agent_slug),
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "jsonrpc": "2.0",
+        "id": "rpc-surface-failure",
+        "error": {
+            "code": JSON_RPC_INTERNAL_ERROR,
+            "message": "Surface handler failed",
+            "data": {"agent_slug": agent_slug, "surface": "job.start"},
+        },
+    }
+    assert "secret-value" not in response.text
+
+
 def test_a2a_controller_publishes_v2_action_effects(
     server_fixture: Server,
 ) -> None:
