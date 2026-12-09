@@ -77,6 +77,20 @@ def test_display_service_info_masks_nine_character_api_key(
     assert "123456789" not in rendered
 
 
+def test_service_info_defaults_environment_to_dev(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+
+    _display_service_info(
+        "service", "http://localhost:8000", 8000, {"SUPERVAIZER_API_KEY": "key"}
+    )
+
+    assert re.search(r"Environment\s+│\s+dev\s+│", output.getvalue())
+
+
 def test_show_service_logs_reports_docker_error(mocker: MockerFixture) -> None:
     output = StringIO()
     mocker.patch(

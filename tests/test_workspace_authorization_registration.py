@@ -7,6 +7,8 @@
 from types import SimpleNamespace
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
 
 import supervaizer.workspace_authorization as authorization
 from supervaizer.workspace_authorization import (
@@ -121,3 +123,21 @@ def test_unsupported_token_algorithm_explains_the_required_algorithm() -> None:
     assert (
         str(raised.value) == "Workspace authorization token must be signed with EdDSA"
     )
+
+
+def test_invalid_signature_explains_why_token_was_rejected() -> None:
+    public_key = ed25519.Ed25519PrivateKey.generate().public_key()
+    pem = public_key.public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode("ascii")
+    settings = authorization.WorkspaceAuthorizationSettings(public_key_pem=pem)
+
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        authorization._verify_signed_token(
+            token="eyJhbGciOiJFZERTQSJ9.e30.c2ln",
+            settings=settings,
+            expected_audience="audience",
+        )
+
+    assert raised.value.code == "workspace_authorization_bad_signature"
+    assert str(raised.value) == "Workspace authorization token signature is invalid"

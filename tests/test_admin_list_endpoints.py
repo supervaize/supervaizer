@@ -190,6 +190,27 @@ def test_test_log_endpoint_records_timestamped_info(
     logger.assert_called_once_with(f"Direct loguru test message: {entry['message']}")
 
 
+def test_loguru_endpoint_emits_test_messages_at_each_level(rig: AdminRig) -> None:
+    records: list[tuple[str, str]] = []
+
+    def capture(message: Any) -> None:
+        records.append((message.record["level"].name, message.record["message"]))
+
+    sink_id = routes.log.add(capture, level="INFO")
+    try:
+        response = rig.client.get("/manage/test-loguru")
+    finally:
+        routes.log.remove(sink_id)
+
+    assert response.status_code == 200
+    assert response.json() == {"message": "Loguru test messages sent"}
+    assert records == [
+        ("INFO", "Testing loguru INFO message"),
+        ("WARNING", "Testing loguru WARNING message"),
+        ("ERROR", "Testing loguru ERROR message"),
+    ]
+
+
 @pytest.mark.parametrize("payload", [{}, {"command": ""}, {"command": "   "}])
 def test_console_rejects_empty_commands(rig: AdminRig, payload: dict[str, str]) -> None:
     response = rig.client.post("/manage/api/console/execute", json=payload)
