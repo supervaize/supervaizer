@@ -43,6 +43,14 @@ if TYPE_CHECKING:
     from supervaizer.storage import StorageManager
 
 
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [(60, "1m"), (3600, "1h 0m"), (86400, "1d 0h 0m")],
+)
+def test_format_uptime_at_unit_boundaries(seconds: int, expected: str) -> None:
+    assert format_uptime(seconds) == expected
+
+
 class TestAdminUtilityFunctions:
     """Tests for admin utility functions."""
 

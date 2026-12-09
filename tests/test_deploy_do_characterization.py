@@ -664,3 +664,52 @@ def test_deploy_service_sends_configuration_to_app_platform(
         "--spec",
         ".deployment/do-app-spec.yaml",
     ]
+
+
+def test_wait_requests_app_state_as_checked_json(mocker: MockerFixture) -> None:
+    run = mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        return_value=_completed(
+            json.dumps({
+                "last_deployment_active_at": "2026-12-08T12:00:00Z",
+                "spec": {"ingress": {"default_route": "https://agent.do"}},
+            })
+        ),
+    )
+
+    result = DOAppPlatformDriver("nyc3", "project")._wait_for_deployment(
+        "agent-prod", 30
+    )
+
+    assert result == "https://agent.do"
+    run.assert_called_once_with(
+        ["doctl", "apps", "get", "agent-prod", "--format", "json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def test_wait_polls_again_after_ten_seconds(mocker: MockerFixture) -> None:
+    mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        side_effect=[
+            _completed("{}"),
+            _completed(
+                json.dumps({
+                    "last_deployment_active_at": "2026-12-08T12:00:00Z",
+                    "spec": {"ingress": {"default_route": "https://agent.do"}},
+                })
+            ),
+        ],
+    )
+    sleep = mocker.patch.object(do_app_platform.time, "sleep")
+
+    result = DOAppPlatformDriver("nyc3", "project")._wait_for_deployment(
+        "agent-prod", 30
+    )
+
+    assert result == "https://agent.do"
+    sleep.assert_called_once_with(10)

@@ -699,3 +699,22 @@ def test_deploy_sends_image_environment_and_secret_reference(
             },
         },
     ]
+
+
+def test_deploy_waits_for_the_service_with_the_requested_timeout(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    mocker.patch.object(driver, "_create_or_update_service", return_value=_service())
+    wait = mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
+
+    result = driver.deploy_service("agent", "dev", "image:tag", timeout=12)
+
+    assert result.success is True
+    wait.assert_called_once_with(
+        "projects/project-1/locations/us-central1/services/agent-dev", 12
+    )
