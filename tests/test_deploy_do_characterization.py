@@ -933,3 +933,23 @@ def test_registry_lookup_explains_how_to_create_missing_registry(
         "Create one with `doctl registry create <name>`."
     )
     assert error.value.__cause__ is failure
+
+
+def test_deploy_reports_doctl_update_failure(mocker: MockerFixture) -> None:
+    failure = subprocess.CalledProcessError(1, ["doctl", "apps", "update"])
+    mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        side_effect=[_completed(""), failure, failure],
+    )
+    mocker.patch.object(
+        DOAppPlatformDriver, "_create_app_spec", return_value=Path("app.yaml")
+    )
+
+    result = DOAppPlatformDriver("nyc3", "project").deploy_service(
+        "agent", "prod", "image:next"
+    )
+
+    assert result.success is False
+    assert result.error_message == f"App deployment failed: {failure}"
+    assert result.error_details == {"exception_type": "RuntimeError"}

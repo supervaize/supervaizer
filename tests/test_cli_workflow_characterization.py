@@ -492,6 +492,16 @@ def test_start_loads_sibling_module_from_control_script_directory(
     launch.assert_called_once()
 
 
+def test_version_reports_installed_and_latest_versions(mocker: MockerFixture) -> None:
+    mocker.patch.object(cli, "_check_version", return_value=(True, "99.0.0"))
+
+    result = CliRunner().invoke(cli.app, ["--version"])
+
+    assert result.exit_code == 0, result.stdout
+    assert f"Supervaizer v{cli.VERSION}" in result.stdout
+    assert "Up to date (latest: v99.0.0)" in result.stdout
+
+
 def test_version_reports_available_update(mocker: MockerFixture) -> None:
     mocker.stopall()
     mocker.patch.object(cli, "_version_status", None)

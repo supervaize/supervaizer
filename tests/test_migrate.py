@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -422,3 +423,26 @@ def test_migrate_main_explains_removed_api_replacement(
         "@@ line 1 @@ REMOVED AgentMethod: delete and use registration + action/surface\n"
         "! method = AgentMethod\n"
     ) in capsys.readouterr().out
+
+
+def test_migrate_main_reads_process_arguments_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text("request = V2ActionRequest\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["supervaizer migrate", "--write", str(target)])
+
+    assert main() == 0
+    assert target.read_text(encoding="utf-8") == "request = ActionRequest\n"
+
+
+def test_migrate_main_labels_dry_run_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    source = "request = V2ActionRequest\n"
+    target.write_text(source, encoding="utf-8")
+
+    assert main([str(target)]) == 0
+    assert "Would rewrite 1 symbol(s) across 1 file(s)." in capsys.readouterr().out
+    assert target.read_text(encoding="utf-8") == source
