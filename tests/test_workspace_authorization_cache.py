@@ -4,6 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
+import base64
 from collections import OrderedDict
 
 import pytest
@@ -279,3 +280,44 @@ def test_wrong_pem_key_type_explains_the_required_key() -> None:
     assert str(raised.value) == (
         "Workspace authorization EdDSA public key must be an Ed25519 public key"
     )
+
+
+def test_jwks_selects_and_caches_matching_public_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(authorization, "_JWKS_KEY_CACHE", OrderedDict())
+    private_key = ed25519.Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    encoded = base64.urlsafe_b64encode(public_bytes).rstrip(b"=").decode("ascii")
+    url = "https://keys.example.test/jwks"
+    calls: list[tuple[str, int]] = []
+
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, object]:
+            return {
+                "keys": [
+                    {"kid": "other", "kty": "RSA"},
+                    {"kid": "wanted", "kty": "OKP", "crv": "Ed25519", "x": encoded},
+                ]
+            }
+
+    def fetch(request_url: str, *, timeout: int) -> Response:
+        calls.append((request_url, timeout))
+        return Response()
+
+    monkeypatch.setattr(authorization.httpx, "get", fetch)
+    first = authorization._load_public_key_from_jwks(
+        header={"kid": "wanted"}, jwks_url=url
+    )
+    second = authorization._load_public_key_from_jwks(
+        header={"kid": "wanted"}, jwks_url=url
+    )
+
+    first.verify(private_key.sign(b"signed payload"), b"signed payload")
+    assert second is first
+    assert calls == [(url, 5)]

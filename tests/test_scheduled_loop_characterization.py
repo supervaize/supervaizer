@@ -137,6 +137,32 @@ def _cancel_after_iterations(
     return sleep_once_then_cancel, sleep_calls
 
 
+@pytest.mark.asyncio
+async def test_scheduled_loop_logs_unresolved_job_context(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    case = _new_case(account_fixture, "missing-job", "missing-job-case")
+    update = _due_update(method="owner.run")
+    case.updates = [update]
+    messages: list[str] = []
+    sleep, _ = _cancel_after_iterations()
+    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+    monkeypatch.setattr("supervaizer.scheduled_steps.log.warning", messages.append)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_scheduled_step_loop(_as_server(_server_for("owner-agent", set())))
+
+    assert update.scheduled_status == "failed"
+    assert len(messages) == 1
+    assert all(
+        value in messages[0]
+        for value in ("Scheduled step", "missing-job", "missing-job-case")
+    )
+
+
 def test_cases_returns_only_pending_due_scheduled_steps(
     isolated_scheduled_state: None, account_fixture: Account
 ) -> None:

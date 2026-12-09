@@ -298,6 +298,34 @@ def test_agent_health_status(
     )
 
 
+def test_health_counts_one_in_progress_job(
+    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = Mock()
+    registry.get_agent_jobs.return_value = {
+        "job": Mock(status=a2a_model.EntityStatus.IN_PROGRESS)
+    }
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
+
+    health = create_health_data([agent_fixture])
+
+    assert health["agents"][agent_fixture.id]["statistics"]["in_progress_jobs"] == 1
+
+
+def test_health_success_rate_for_one_failed_job(
+    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = Mock()
+    registry.get_agent_jobs.return_value = {
+        "job": Mock(status=a2a_model.EntityStatus.FAILED)
+    }
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
+
+    health = create_health_data([agent_fixture])
+
+    assert health["agents"][agent_fixture.id]["statistics"]["success_rate"] == 0
+
+
 def test_create_health_data(
     agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
