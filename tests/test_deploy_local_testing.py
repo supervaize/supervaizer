@@ -19,6 +19,7 @@ This module tests the local Docker testing functionality.
 import re
 import subprocess
 from io import StringIO
+from pathlib import Path
 from unittest.mock import call
 
 import httpx
@@ -899,3 +900,18 @@ def test_files_only_explains_environment_snapshot_and_debug_command(
     assert "  • CUSTOM_SETTING" in rendered.splitlines()
     assert "docker compose -f .deployment/docker-compose.yml down" in rendered
     assert "supervaizer deploy clean" in rendered
+
+
+def test_start_compose_checks_the_generated_file_path(
+    mocker: MockerFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    deployment = tmp_path / ".deployment"
+    deployment.mkdir()
+    (deployment / "docker-compose.yml").write_text("services: {}\n")
+    run = mocker.patch("subprocess.run")
+    run.return_value.returncode = 0
+
+    _start_docker_compose()
+
+    run.assert_called_once()

@@ -119,6 +119,20 @@ def test_agents_page_local_banner_reflects_registration(
     ) is shows_local_banner
 
 
+def test_agents_page_reports_server_information_failure(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    mocker.patch(
+        "supervaizer.admin.routes._get_server_info",
+        side_effect=RuntimeError("storage unavailable"),
+    )
+
+    response = rig.client.get("/manage/agents")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Server information unavailable"}
+
+
 def test_test_log_endpoint_records_timestamped_info(
     rig: AdminRig, mocker: MockerFixture
 ) -> None:
