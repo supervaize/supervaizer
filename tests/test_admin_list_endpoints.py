@@ -287,6 +287,22 @@ def test_console_logs_command_and_result(
     assert result_log == {"level": level, "message": message}
 
 
+def test_agents_page_displays_registered_agents(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    mocker.patch(
+        "supervaizer.admin.routes._get_server_info",
+        return_value=SimpleNamespace(
+            agents=[{"name": "Invoice Reviewer", "slug": "invoice-reviewer"}]
+        ),
+    )
+
+    response = rig.client.get("/manage/agents")
+
+    assert response.status_code == 200
+    assert "Invoice Reviewer" in response.text
+
+
 def test_agents_page_shows_version_in_local_mode(
     rig: AdminRig, mocker: MockerFixture
 ) -> None:
