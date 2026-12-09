@@ -1,0 +1,30 @@
+# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
+#
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+# If a copy of the MPL was not distributed with this file, you can obtain one at
+# https://mozilla.org/MPL/2.0/.
+
+"""Check the public checkpoint action contract."""
+
+from supervaizer.contracts import AgentCapabilities
+
+
+def test_checkpoint_adds_resume_without_removing_declared_actions() -> None:
+    capabilities = AgentCapabilities.model_validate({
+        "rule_checkpoints": {"phases": ["before"]},
+        "actions": [{"id": "custom.action"}],
+    })
+
+    assert [action.id for action in capabilities.actions] == [
+        "custom.action",
+        "rule.checkpoint.resume",
+    ]
+
+
+def test_checkpoint_does_not_duplicate_declared_resume_action() -> None:
+    capabilities = AgentCapabilities.model_validate({
+        "rule_checkpoints": {"phases": ["before"]},
+        "actions": [{"id": "rule.checkpoint.resume"}],
+    })
+
+    assert [action.id for action in capabilities.actions] == ["rule.checkpoint.resume"]
