@@ -170,3 +170,21 @@ def test_validation_reports_unknown_parameter_as_invalid(
     assert result["valid"] is False
     assert result["message"] == "Agent parameter validation failed"
     assert "unknown" in result["invalid_parameters"]
+
+
+def test_validation_accepts_encrypted_empty_string(
+    server_fixture: Server, agent_fixture: Agent
+) -> None:
+    app = FastAPI()
+    app.state.server = server_fixture
+    app.include_router(create_agent_route(server_fixture, agent_fixture))
+    client = TestClient(app, headers={"X-API-Key": server_fixture.api_key or ""})
+
+    response = client.post(
+        f"{agent_fixture.path}/validate-agent-parameters",
+        json={"encrypted_agent_parameters": server_fixture.encrypt("")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    assert response.json()["errors"] == []

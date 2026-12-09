@@ -463,3 +463,13 @@ def test_env_file_replaces_existing_value_with_equals_sign(tmp_path: Path) -> No
     assert env_file.read_text(encoding="utf-8") == (
         "OTHER=keep\nSUPERVAIZE_API_KEY=new\n"
     )
+
+
+@pytest.mark.parametrize(
+    "response", [httpx.Response(400, text="invalid json"), httpx.Response(400, json={})]
+)
+def test_token_error_without_error_code_reports_unknown(
+    response: httpx.Response,
+) -> None:
+    with pytest.raises(StudioLoginError, match="status 400, error unknown"):
+        wait_for_credentials(studio([response]), DEVICE, sleep=lambda _: None)
