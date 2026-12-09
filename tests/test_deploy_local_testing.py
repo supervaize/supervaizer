@@ -730,3 +730,19 @@ def test_start_compose_shows_verbose_output(mocker: MockerFixture) -> None:
 
     assert "Container started" in output.getvalue()
     assert "Stderr: Compose warning" in output.getvalue()
+
+
+def test_local_docker_generates_files_without_rechecking_docker(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    manager = mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+
+    local_docker("service", "dev", 8000, False, False, 30, False, True)
+
+    manager.assert_called_once_with(require_docker=False)

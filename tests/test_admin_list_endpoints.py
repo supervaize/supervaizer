@@ -91,6 +91,26 @@ AGENTS: list[dict[str, str]] = [
 ]
 
 
+@pytest.mark.parametrize("payload", [{}, {"command": ""}, {"command": "   "}])
+def test_console_rejects_empty_commands(rig: AdminRig, payload: dict[str, str]) -> None:
+    response = rig.client.post("/manage/api/console/execute", json=payload)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "error", "message": "No command provided"}
+
+
+def test_console_reports_command_failure(rig: AdminRig, mocker: MockerFixture) -> None:
+    mocker.patch(
+        "supervaizer.admin.routes.process_console_command",
+        side_effect=RuntimeError("command failed"),
+    )
+
+    response = rig.client.post("/manage/api/console/execute", json={"command": "help"})
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "error", "message": "command failed"}
+
+
 def test_agents_page_shows_version_in_local_mode(
     rig: AdminRig, mocker: MockerFixture
 ) -> None:

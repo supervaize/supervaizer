@@ -788,3 +788,49 @@ def test_plan_describes_service_and_secret_actions(
             "Create secret agent-dev-api-key",
         ]
     )
+
+
+def test_cloud_run_reports_missing_provider_dependencies(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", False)
+
+    with pytest.raises(ImportError) as exc_info:
+        CloudRunDriver("us-central1", "project-1")
+
+    assert str(exc_info.value) == (
+        "Google Cloud libraries not available. Install with: "
+        "pip install google-cloud-run google-cloud-secret-manager google-cloud-artifact-registry"
+    )
+
+
+def test_deploy_uses_default_port_and_timeout(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    create = mocker.patch.object(
+        driver, "_create_or_update_service", return_value=_service()
+    )
+    wait = mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
+
+    result = driver.deploy_service("agent", "dev", "image:tag")
+
+    assert result.success is True
+    create.assert_called_once_with("agent-dev", "image:tag", 8000, {}, {})
+    wait.assert_called_once_with(
+        "projects/project-1/locations/us-central1/services/agent-dev", 300
+    )
+
+
+def test_public_url_update_logs_provider_failure(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    cast(Mock, driver.run_client).get_service.side_effect = RuntimeError("denied")
+    error = mocker.patch.object(cloud_run.log, "error")
+
+    driver._set_public_url("service-path", "https://agent.example.com")
+
+    error.assert_called_once_with("Failed to set SUPERVAIZER_PUBLIC_URL: denied")
