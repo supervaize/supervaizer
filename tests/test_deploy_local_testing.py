@@ -121,6 +121,50 @@ def test_service_info_displays_connection_details(mocker: MockerFixture) -> None
     assert re.search(r"Port\s+│\s+8123\s+│", rendered)
 
 
+def test_service_info_displays_service_name(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+
+    _display_service_info(
+        "service-staging", "http://localhost:8123", 8123, {"SUPERVAIZER_API_KEY": "key"}
+    )
+
+    assert re.search(r"Service Name\s+│\s+service-staging\s+│", output.getvalue())
+
+
+@pytest.mark.parametrize("environment", ["dev", "staging", "prod"])
+def test_local_docker_displays_selected_environment(
+    mocker: MockerFixture, environment: str
+) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets",
+        return_value={"SUPERVAIZER_API_KEY": "key"},
+    )
+    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
+    )
+
+    local_docker("service", environment, 8123, False, False, 30, False)
+
+    assert re.search(rf"Environment\s+│\s+{environment}\s+│", output.getvalue())
+
+
 def test_health_results_show_default_values(mocker: MockerFixture) -> None:
     output = StringIO()
     mocker.patch(
@@ -605,6 +649,7 @@ class TestLocalTesting:
             "http://localhost:8123",
             8123,
             {"SUPERVAIZER_API_KEY": "test-key"},
+            env="dev",
         )
 
     def test_test_local_docker_unavailable(self, mocker: MockerFixture):

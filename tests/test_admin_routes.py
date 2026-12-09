@@ -810,6 +810,21 @@ def test_server_configuration_returns_503_when_server_info_is_missing(
     assert "Server configuration not available" in error.value.detail
 
 
+def test_server_status_reports_default_storage_and_database(
+    mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    info = Mock(host="localhost", port=8000, environment="test", agents=[])
+    info.start_time = time.time() - 10
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=info)
+    monkeypatch.delenv("DATA_STORAGE_PATH", raising=False)
+
+    status = get_server_status()
+
+    assert status.status == "online"
+    assert status.database_type == "TinyDB"
+    assert status.storage_path == "./data"
+
+
 def test_server_status_uses_live_server_and_configured_storage_path(
     mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
 ) -> None:
