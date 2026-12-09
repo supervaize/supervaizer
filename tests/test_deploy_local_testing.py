@@ -1006,3 +1006,33 @@ def test_start_compose_checks_the_generated_file_path(
     _start_docker_compose()
 
     run.assert_called_once()
+
+
+def test_local_docker_shows_documentation_urls(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._display_health_results")
+    mocker.patch("supervaizer.deploy.commands.local._display_service_info")
+
+    local_docker("service", "dev", 8123, False, False, 30, False)
+
+    lines = output.getvalue().splitlines()
+    assert "API Documentation: http://localhost:8123/docs" in lines
+    assert "ReDoc: http://localhost:8123/redoc" in lines

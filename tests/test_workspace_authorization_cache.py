@@ -101,3 +101,32 @@ def test_ed25519_jwk_reports_invalid_encoded_key() -> None:
 
     assert raised.value.code == "workspace_authorization_invalid_jwk"
     assert str(raised.value) == "Workspace authorization Ed25519 JWK x is invalid"
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ([], "Workspace authorization JWKS payload must be a JSON object"),
+        ({"keys": None}, "Workspace authorization JWKS payload has no keys list"),
+        ({"keys": [None]}, "Workspace authorization JWKS keys must be JSON objects"),
+    ],
+)
+def test_jwks_invalid_payload_explains_configuration_error(
+    monkeypatch: pytest.MonkeyPatch, payload: object, message: str
+) -> None:
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> object:
+            return payload
+
+    monkeypatch.setattr(authorization.httpx, "get", lambda *args, **kwargs: Response())
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_from_jwks(
+            header={"kid": "missing"}, jwks_url="https://invalid.example.test/jwks"
+        )
+
+    assert raised.value.code == "workspace_authorization_invalid_jwks"
+    assert str(raised.value) == message

@@ -13,10 +13,13 @@ rows. They pin current behavior so the handlers can be restructured safely.
 
 import asyncio
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from pytest_mock import MockerFixture
 
 from supervaizer.admin import routes
@@ -92,6 +95,26 @@ AGENTS: list[dict[str, str]] = [
     },
     {"name": "Mid"},
 ]
+
+
+@pytest.mark.parametrize(
+    ("filename", "content_type"),
+    [("styles.css", "text/css"), ("page.html", "text/html")],
+)
+def test_static_files_have_their_media_type(
+    rig: AdminRig, tmp_path: Path, filename: str, content_type: str
+) -> None:
+    (tmp_path / filename).write_text("content")
+    handler = routes.AdminHandlers(rig.storage)
+    handler.static_dir = tmp_path
+    app = FastAPI()
+    app.add_api_route("/static/{file_path:path}", handler.serve_static)
+
+    response = TestClient(app).get(f"/static/{filename}")
+
+    assert response.status_code == 200
+    assert response.content == b"content"
+    assert response.headers["content-type"].split(";")[0] == content_type
 
 
 @pytest.mark.parametrize(
