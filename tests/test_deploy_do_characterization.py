@@ -556,3 +556,18 @@ def test_deploy_app_sends_complete_doctl_commands(
         ),
         mocker.call(expected_command, capture_output=True, text=True, check=True),
     ]
+
+
+def test_status_requests_json_and_checks_doctl_failure(mocker: MockerFixture) -> None:
+    run = mocker.patch.object(
+        do_app_platform.subprocess, "run", return_value=_completed("{}")
+    )
+
+    DOAppPlatformDriver("nyc3", "project").get_service_status("agent", "prod")
+
+    run.assert_called_once_with(
+        ["doctl", "apps", "get", "agent-prod", "--format", "json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )

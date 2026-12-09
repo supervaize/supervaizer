@@ -477,3 +477,39 @@ def test_start_loads_sibling_module_from_control_script_directory(
 
     assert result.exit_code == 0, result.stdout
     launch.assert_called_once()
+
+
+def test_version_reports_available_update(mocker: MockerFixture) -> None:
+    mocker.stopall()
+    mocker.patch.object(cli, "_version_status", None)
+    check = mocker.patch.object(
+        cli,
+        "check_is_latest_version",
+        new_callable=mocker.AsyncMock,
+        return_value=(False, "99.0.0"),
+    )
+
+    result = CliRunner().invoke(cli.app, ["--version"])
+
+    assert result.exit_code == 0, result.stdout
+    assert "Latest available: v99.0.0" in result.stdout
+    assert "pip install --upgrade supervaizer" in result.stdout
+    check.assert_awaited_once()
+
+
+def test_version_remains_available_when_update_check_fails(
+    mocker: MockerFixture,
+) -> None:
+    mocker.stopall()
+    mocker.patch.object(cli, "_version_status", None)
+    mocker.patch.object(
+        cli,
+        "check_is_latest_version",
+        new_callable=mocker.AsyncMock,
+        side_effect=RuntimeError("network unavailable"),
+    )
+
+    result = CliRunner().invoke(cli.app, ["--version"])
+
+    assert result.exit_code == 0, result.stdout
+    assert "Unable to check for latest version" in result.stdout
