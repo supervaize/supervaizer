@@ -713,3 +713,30 @@ def test_execute_scheduled_step_rejects_plain_method_without_owner(
         execute_scheduled_step(agent=None, job=job, case=case, update=update)
 
     assert called == []
+
+
+def test_scheduled_step_ignores_actions_for_other_methods(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    module = ModuleType("scheduled_other_action")
+    module.__dict__["run"] = lambda: "plain result"
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    method = f"{module.__name__}.run"
+    agent = SimpleNamespace(
+        action_ids=["other"],
+        action_method_for_action=lambda _action: SimpleNamespace(method="other.run"),
+        _declared_action_method_paths=lambda: {method},
+    )
+    job = _new_job("other-action-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=method)
+
+    assert (
+        execute_scheduled_step(
+            agent=cast(Agent, agent), job=job, case=case, update=update
+        )
+        == "plain result"
+    )

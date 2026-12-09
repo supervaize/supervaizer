@@ -290,3 +290,56 @@ def test_signed_token_selects_jwks_key_from_header(
     )
 
     assert claims.grant_id == "grant"
+
+
+@pytest.mark.parametrize(
+    ("audiences", "accepted"),
+    [(["other", "server"], True), (["other", "another"], False)],
+)
+def test_signed_token_checks_each_audience(
+    audiences: list[str], accepted: bool
+) -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    pem = (
+        key
+        .public_key()
+        .public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        .decode("ascii")
+    )
+
+    def encode(value: bytes) -> str:
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+    header = encode(json.dumps({"alg": "EdDSA"}).encode())
+    payload = encode(
+        json.dumps({
+            "iss": "studio",
+            "aud": audiences,
+            "grant_id": "grant",
+            "workspace_id": "workspace",
+            "agent_id": "agent-id",
+            "agent_slug": "agent",
+            "server_id": "server",
+            "scopes": ["read"],
+            "exp": 2000000000,
+        }).encode()
+    )
+    signed_data = f"{header}.{payload}".encode("ascii")
+    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
+    settings = authorization.WorkspaceAuthorizationSettings(
+        issuer="studio", public_key_pem=pem
+    )
+
+    if accepted:
+        claims = authorization._verify_signed_token(
+            token=token, settings=settings, expected_audience="server"
+        )
+        assert claims.aud == audiences
+    else:
+        with pytest.raises(WorkspaceAuthorizationError) as raised:
+            authorization._verify_signed_token(
+                token=token, settings=settings, expected_audience="server"
+            )
+        assert raised.value.code == "workspace_authorization_wrong_audience"
