@@ -459,3 +459,30 @@ def test_migrate_main_diff_uses_the_rewritten_line_after_a_header(
     output = capsys.readouterr().out
     assert "@@ line 2 @@ V2ActionRequest -> ActionRequest\n" in output
     assert "- request = V2ActionRequest\n+ request = ActionRequest\n" in output
+
+
+def test_migrate_help_explains_dry_run_and_write(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["--help"])
+
+    assert exc.value.code == 0
+    output = " ".join(capsys.readouterr().out.split())
+    assert "usage: supervaizer migrate" in output
+    assert "Default is a dry-run diff; pass --write to apply." in output
+    assert "Files or directories to scan" in output
+    assert "Apply rewrites in place" in output
+
+
+def test_migrate_removed_api_summary_names_replacement(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text("method = AgentMethod\n", encoding="utf-8")
+
+    assert main([str(target)]) == 1
+    assert (
+        "1 removed-API hit(s) need a manual delete "
+        "(AgentMethod / methods=). Use registration + action/surface."
+    ) in capsys.readouterr().out

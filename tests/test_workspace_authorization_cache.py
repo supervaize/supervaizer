@@ -34,3 +34,16 @@ def test_jwks_cache_evicts_the_least_recently_used_key(
     assert authorization._get_cached_jwks_key(url, "second") is None
     assert authorization._get_cached_jwks_key(url, "first") is first
     assert authorization._get_cached_jwks_key(url, "third") is third
+
+
+@pytest.mark.parametrize("key_material", [None, "", 42])
+def test_ed25519_jwk_rejects_missing_or_non_string_key_material(
+    key_material: object,
+) -> None:
+    jwk = {"kty": "OKP", "crv": "Ed25519", "x": key_material}
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._ed25519_public_key_from_jwk(jwk)
+
+    assert raised.value.code == "workspace_authorization_invalid_jwk"
+    assert str(raised.value) == "Workspace authorization Ed25519 JWK must include x"

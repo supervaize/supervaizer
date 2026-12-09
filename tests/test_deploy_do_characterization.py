@@ -978,3 +978,22 @@ def test_deployment_spec_keeps_secrets_private(
     assert yaml.safe_load(spec_path.read_text())["services"][0]["envs"] == [
         {"key": "API_KEY", "value": "secret", "scope": "RUN_TIME", "type": "SECRET"}
     ]
+
+
+def test_deploy_service_uses_default_port_and_timeout(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    driver = DOAppPlatformDriver("nyc3", "project")
+    spec_path = tmp_path / "app.yaml"
+    create_spec = mocker.patch.object(
+        driver, "_create_app_spec", return_value=spec_path
+    )
+    deploy = mocker.patch.object(driver, "_deploy_app", return_value="https://agent.do")
+    mocker.patch.object(driver, "_set_public_url")
+    mocker.patch.object(driver, "verify_health", return_value=True)
+
+    result = driver.deploy_service("agent", "prod", "agent:next")
+
+    assert result.success is True
+    create_spec.assert_called_once_with("agent-prod", "agent:next", 8000, {}, {})
+    deploy.assert_called_once_with("agent-prod", spec_path, 300)
