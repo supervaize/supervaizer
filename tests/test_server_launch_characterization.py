@@ -7,6 +7,8 @@
 """Characterize controller launch behavior without opening a server socket."""
 
 import asyncio
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -175,3 +177,36 @@ async def test_server_app_lifespan_starts_and_cancels_the_scheduler(
 
     assert scheduler_task.cancelled is True
     assert scheduler_task.awaited is True
+
+
+def test_launch_forwards_logs_to_admin_queue(
+    server_fixture: Server, mocker: MockerFixture
+) -> None:
+    """The admin log handler preserves the timestamp, level, and message."""
+    server_fixture.supervisor_account = None
+    server_fixture.api_key = "test-key"
+    mocker.patch.object(server_fixture, "_validate_studio_a2a_workspace_authorization")
+    mocker.patch.object(server_module, "configure_controller_logging")
+    add_handler = mocker.patch.object(server_module.log, "add")
+    add_to_queue = mocker.patch("supervaizer.admin.routes.add_log_to_queue")
+    mocker.patch("uvicorn.run")
+
+    server_fixture.launch()
+
+    add_handler.assert_called_once()
+    handler = add_handler.call_args.args[0]
+    assert add_handler.call_args.kwargs == {"level": "INFO", "format": "{message}"}
+    handler(
+        SimpleNamespace(
+            record={
+                "time": datetime(2026, 1, 2, tzinfo=UTC),
+                "level": SimpleNamespace(name="WARNING"),
+                "message": "startup warning",
+            }
+        )
+    )
+    add_to_queue.assert_called_once_with(
+        timestamp="2026-01-02T00:00:00+00:00",
+        level="WARNING",
+        message="startup warning",
+    )

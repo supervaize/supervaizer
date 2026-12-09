@@ -687,3 +687,20 @@ def test_agent_registration_preserves_dictionary_metadata_and_catalog() -> None:
     assert agent.full_description.content == "<p>Details</p>"
     assert agent.billing_catalog is not None
     assert agent.billing_catalog[0].sku == "support_minute"
+
+
+def test_agent_reports_expected_id_when_supplied_id_does_not_match() -> None:
+    registration = build_agent_registration(
+        agent_slug="identity-agent",
+        display_name="Identity Agent",
+        a2ui_catalog_version="test-1.0.0",
+    )
+    expected_id = Agent(name="Identity Agent", registration=registration).id
+
+    with pytest.raises(ValueError) as error:
+        Agent(name="Identity Agent", id="incorrect-id", registration=registration)
+
+    assert str(error.value) == (
+        "Agent id 'incorrect-id' does not match deterministic id for name "
+        f"'Identity Agent' ({expected_id!r}); omit id or use the expected value"
+    )
