@@ -752,3 +752,19 @@ def test_dashboard_includes_configured_server_id(
 
     assert response.status_code == 200
     assert rig.spy.call_args.args[2]["server_id"] == "controller-42"
+
+
+def test_server_status_api_uses_request_server(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    status = mocker.patch.object(routes, "get_server_status")
+    mocker.patch.object(
+        routes.templates, "TemplateResponse", return_value=routes.Response()
+    )
+
+    response = rig.client.get("/manage/api/server/status")
+
+    assert response.status_code == 200
+    request = status.call_args.args[0]
+    assert isinstance(request, Request)
+    assert request.app is rig.client.app

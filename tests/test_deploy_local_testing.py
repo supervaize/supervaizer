@@ -1103,3 +1103,14 @@ def test_start_compose_is_quiet_by_default(mocker: MockerFixture) -> None:
 
     assert "Container started" not in output.getvalue()
     assert "Compose warning" not in output.getvalue()
+
+
+def test_start_compose_checks_case_sensitive_file_path(mocker: MockerFixture) -> None:
+    compose_path = mocker.patch("supervaizer.deploy.commands.local.Path")
+    compose_path.return_value.exists.return_value = True
+    run = mocker.patch("subprocess.run")
+    run.return_value.returncode = 0
+
+    _start_docker_compose()
+
+    compose_path.assert_called_once_with(".deployment/docker-compose.yml")

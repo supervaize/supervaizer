@@ -12,6 +12,27 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 import supervaizer.workspace_authorization as authorization
 
 
+def test_future_issued_token_reports_the_reason() -> None:
+    claims = authorization.WorkspaceAuthorizationClaims(
+        iss="studio",
+        aud="server",
+        grant_id="grant-1",
+        workspace_id="workspace-1",
+        agent_id="agent-1",
+        agent_slug="agent",
+        server_id="server-1",
+        scopes=["read"],
+        iat=106,
+        exp=200,
+    )
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
+
+    assert raised.value.code == "workspace_authorization_not_yet_valid"
+    assert str(raised.value) == "Workspace authorization token was issued in the future"
+
+
 def test_load_public_key_reports_missing_configuration() -> None:
     settings = authorization.WorkspaceAuthorizationSettings()
 
