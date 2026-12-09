@@ -294,3 +294,69 @@ def test_signed_token_rejects_untrusted_identity(
         )
 
     assert raised.value.code == expected_code
+
+
+@pytest.mark.parametrize(
+    ("changed_claim", "value", "expected_code"),
+    [
+        ("exp", 979, "workspace_authorization_expired"),
+        ("iat", 1021, "workspace_authorization_not_yet_valid"),
+        ("server_id", "other-server", "workspace_authorization_wrong_server"),
+        ("agent_id", "other-agent", "workspace_authorization_wrong_agent"),
+        ("agent_slug", "other-agent", "workspace_authorization_wrong_agent"),
+    ],
+)
+def test_signed_token_rejects_invalid_request_claims(
+    monkeypatch: pytest.MonkeyPatch,
+    changed_claim: str,
+    value: str | int,
+    expected_code: str,
+) -> None:
+    monkeypatch.setattr("supervaizer.workspace_authorization.time.time", lambda: 1000)
+    key = ed25519.Ed25519PrivateKey.generate()
+    pem = (
+        key
+        .public_key()
+        .public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        .decode("ascii")
+    )
+    server = SimpleNamespace(
+        server_id="server-1",
+        agents=[SimpleNamespace(slug="agent", server_agent_id="agent-1")],
+        workspace_authorization=WorkspaceAuthorizationSettings(
+            enabled=True, issuer="studio", public_key_pem=pem, leeway_seconds=20
+        ),
+    )
+    claims = {
+        "iss": "studio",
+        "aud": "supervaizer-server:server-1",
+        "grant_id": "grant-1",
+        "workspace_id": "workspace-1",
+        "agent_id": "agent-1",
+        "agent_slug": "agent",
+        "server_id": "server-1",
+        "scopes": ["read"],
+        "exp": 2000,
+        changed_claim: value,
+    }
+
+    def encode(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    header = encode(json.dumps({"alg": "EdDSA"}).encode())
+    payload = encode(json.dumps(claims).encode())
+    signed_data = f"{header}.{payload}".encode("ascii")
+    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
+
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        verify_workspace_authorization_for_request(
+            server=server,
+            token=token,
+            required_scopes=["read"],
+            request_workspace=WorkspaceContext(id="workspace-1"),
+            agent_slug="agent",
+        )
+
+    assert raised.value.code == expected_code
