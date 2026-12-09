@@ -535,3 +535,27 @@ def test_status_reports_access_denial(mocker: MockerFixture) -> None:
 
     assert result.success is False
     assert result.error_message == str(error)
+
+
+def test_plan_preserves_target_settings_and_scoped_resource_names(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+    driver.apprunner_client.describe_service.return_value = {
+        "Service": {"ServiceUrl": "https://app.aws", "Status": "RUNNING"}
+    }
+
+    plan = driver.plan_deployment(
+        "agent", "prod", "image:next", secrets={"SUPERVAIZER_API_KEY": "test-key"}
+    )
+
+    assert plan.target_port == 8000
+    assert plan.project_id == "account"
+    assert plan.target_secrets == {"SUPERVAIZER_API_KEY": "test-key"}
+    assert plan.actions[0].resource_name == "agent-prod"
+    assert (
+        plan.actions[0].description == "Update App Runner service with image image:next"
+    )
+    assert plan.actions[1].resource_name == "agent-prod"
