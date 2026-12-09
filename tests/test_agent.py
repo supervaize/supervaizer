@@ -515,3 +515,20 @@ def test_agent_reports_undeclared_action_name() -> None:
 
     with pytest.raises(ValueError, match="agent.custom.missing"):
         agent.execute_action_method("agent.custom.missing", request)
+
+
+def test_agent_rejects_removed_dynamic_choices_callback() -> None:
+    registration = build_agent_registration(
+        agent_slug="agent-name",
+        display_name="Agent Name",
+        a2ui_catalog_version="test.0",
+    )
+
+    with pytest.raises(ValueError, match="dynamic_choices_callback was removed") as exc:
+        Agent(
+            name="Agent Name",
+            registration=registration,
+            dynamic_choices_callback=lambda: None,
+        )
+
+    assert "resource option_sources or typed A2A actions" in str(exc.value)

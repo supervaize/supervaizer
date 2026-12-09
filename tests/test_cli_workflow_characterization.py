@@ -525,3 +525,16 @@ def test_version_remains_available_when_update_check_fails(
 
     assert result.exit_code == 0, result.stdout
     assert "Unable to check for latest version" in result.stdout
+
+
+def test_local_fallback_passes_requested_environment_to_server(
+    mocker: MockerFixture,
+) -> None:
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {}, clear=True):
+        cli._launch_local_fallback("127.0.0.1", 9012, False, "production", "INFO")
+
+    launch.assert_called_once()
+    server = cast(Server, launch.call_args.args[0])
+    assert server.environment == "production"
