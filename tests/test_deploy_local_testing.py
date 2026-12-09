@@ -1140,3 +1140,37 @@ def test_start_compose_checks_case_sensitive_file_path(mocker: MockerFixture) ->
     _start_docker_compose()
 
     compose_path.assert_called_once_with(".deployment/docker-compose.yml")
+
+
+def test_local_docker_shows_commands_after_success(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=160),
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._display_health_results")
+    mocker.patch("supervaizer.deploy.commands.local._display_service_info")
+
+    local_docker("service", "staging", 8123, False, False, 30, False)
+
+    lines = output.getvalue().splitlines()
+    assert "docker compose -f .deployment/docker-compose.yml down" in lines
+    assert (
+        "docker compose -f .deployment/docker-compose.yml run --rm "
+        "service-staging python debug_env.py"
+    ) in lines
+    assert "supervaizer deploy clean" in lines

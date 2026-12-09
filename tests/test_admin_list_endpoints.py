@@ -831,3 +831,20 @@ def test_console_template_receives_the_same_request_as_its_context(
     request = rig.spy.call_args.args[0]
     assert isinstance(request, Request)
     assert page.context == {"request": request}
+
+
+def test_agents_list_uses_live_server_when_storage_has_no_server_info(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    live_server = SimpleNamespace()
+    rig.client.app.state.server = live_server
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+    mocker.patch(
+        "supervaizer.server.get_server_info_from_live",
+        return_value=SimpleNamespace(agents=[AGENTS[0]]),
+    )
+
+    page = rig.get("/manage/api/agents")
+
+    assert page.status == 200
+    assert page.names("agents") == ["Zeta"]

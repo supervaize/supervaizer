@@ -12,6 +12,7 @@ import pytest
 from supervaizer.contracts import WorkspaceContext
 from supervaizer.workspace_authorization import (
     WorkspaceAuthorizationError,
+    verify_workspace_authorization_for_request,
     verify_workspace_authorization_for_request_async,
 )
 
@@ -43,4 +44,19 @@ def test_async_workspace_verification_honors_optional_configuration() -> None:
                 agent_slug="agent",
             )
         )
+    assert raised.value.code == "workspace_authorization_not_configured"
+
+
+def test_sync_workspace_verification_requires_configuration_by_default() -> None:
+    server = SimpleNamespace(workspace_authorization=None)
+
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        verify_workspace_authorization_for_request(
+            server=server,
+            token=None,
+            required_scopes=["read"],
+            request_workspace=WorkspaceContext(id="workspace-1"),
+            agent_slug="agent",
+        )
+
     assert raised.value.code == "workspace_authorization_not_configured"
