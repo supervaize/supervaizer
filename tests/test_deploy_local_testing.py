@@ -1036,3 +1036,30 @@ def test_local_docker_shows_documentation_urls(mocker: MockerFixture) -> None:
     lines = output.getvalue().splitlines()
     assert "API Documentation: http://localhost:8123/docs" in lines
     assert "ReDoc: http://localhost:8123/redoc" in lines
+
+
+def test_local_docker_prints_service_url_after_startup(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets",
+        return_value={"SUPERVAIZER_API_KEY": "test-key"},
+    )
+    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
+    )
+
+    local_docker("service", "dev", 8123, False, False, 30, False)
+
+    assert "Service URL: http://localhost:8123" in output.getvalue().splitlines()

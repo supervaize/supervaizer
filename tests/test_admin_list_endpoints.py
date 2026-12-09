@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pytest_mock import MockerFixture
 
@@ -95,6 +95,21 @@ AGENTS: list[dict[str, str]] = [
     },
     {"name": "Mid"},
 ]
+
+
+def test_dashboard_handler_passes_display_values_to_template(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    mocker.patch.object(routes, "VERSION", "controller-version-42")
+    request = Request({"type": "http", "app": rig.client.app})
+
+    response = asyncio.run(routes.AdminHandlers(rig.storage).admin_dashboard(request))
+
+    assert response.status_code == 200
+    args = rig.spy.call_args.args
+    assert args[1] == "dashboard.html"
+    assert args[2]["api_version"] == "controller-version-42"
+    assert args[2]["system_status"] == "Online"
 
 
 @pytest.mark.parametrize(
