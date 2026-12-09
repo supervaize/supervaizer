@@ -785,3 +785,28 @@ def test_server_status_api_renders_status_cards(
     request, name, context = template.call_args.args
     assert name == "server_status_cards.html"
     assert context == {"request": request, "server_status": status}
+
+
+@pytest.mark.parametrize(
+    ("path", "template"),
+    [("jobs", "jobs_list.html"), ("cases", "cases_list.html")],
+)
+def test_list_pages_use_their_matching_templates(
+    rig: AdminRig, path: str, template: str
+) -> None:
+    page = rig.get(f"/manage/{path}")
+
+    assert page.status == 200
+    assert page.template == template
+    assert isinstance(page.context["request"], Request)
+
+
+def test_console_template_receives_the_same_request_as_its_context(
+    rig: AdminRig,
+) -> None:
+    page = rig.get("/manage/console")
+
+    assert page.status == 200
+    request = rig.spy.call_args.args[0]
+    assert isinstance(request, Request)
+    assert page.context == {"request": request}

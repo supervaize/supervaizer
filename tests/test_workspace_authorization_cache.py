@@ -7,7 +7,8 @@
 from collections import OrderedDict
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
 import supervaizer.workspace_authorization as authorization
 
@@ -198,4 +199,29 @@ def test_jwks_unknown_key_explains_the_error(monkeypatch: pytest.MonkeyPatch) ->
     assert (
         str(raised.value)
         == "Workspace authorization JWKS has no key matching token kid"
+    )
+
+
+def test_invalid_pem_explains_the_key_loading_error() -> None:
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_pem("not a public key")
+
+    assert raised.value.code == "workspace_authorization_invalid_key"
+    assert str(raised.value) == (
+        "Workspace authorization EdDSA public key could not be loaded"
+    )
+
+
+def test_wrong_pem_key_type_explains_the_required_key() -> None:
+    key = x25519.X25519PrivateKey.generate().public_key()
+    pem = key.public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode("ascii")
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_pem(pem)
+
+    assert raised.value.code == "workspace_authorization_invalid_key"
+    assert str(raised.value) == (
+        "Workspace authorization EdDSA public key must be an Ed25519 public key"
     )

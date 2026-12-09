@@ -85,3 +85,25 @@ def test_wrong_agent_slug_error_identifies_the_mismatched_claim() -> None:
     assert str(raised.value) == (
         "Workspace authorization token agent_slug does not match the request"
     )
+
+
+def test_wrong_server_error_identifies_the_mismatched_claim() -> None:
+    claims = authorization.WorkspaceAuthorizationClaims(
+        iss="issuer",
+        aud="audience",
+        grant_id="grant",
+        workspace_id="workspace",
+        agent_id="agent-id",
+        agent_slug="agent",
+        server_id="other-server",
+        scopes=["read"],
+        exp=2000000000,
+    )
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._validate_claim_server_id(claims, "server")
+
+    assert raised.value.code == "workspace_authorization_wrong_server"
+    assert str(raised.value) == (
+        "Workspace authorization token server_id does not match this server"
+    )

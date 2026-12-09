@@ -182,6 +182,18 @@ def test_health_results_show_default_values(mocker: MockerFixture) -> None:
     assert re.search(r"Health Endpoint\s+│\s+503\s+│\s+N/A\s+│\s+Failed", rendered)
 
 
+def test_health_results_show_error_for_missing_status(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+
+    _display_health_results({"api_docs": {"success": False}})
+
+    assert re.search(r"Api Docs\s+│\s+ERROR\s+│\s+N/A\s+│\s+Failed", output.getvalue())
+
+
 def test_local_docker_defaults_build_and_use_default_controller(
     mocker: MockerFixture,
 ) -> None:
