@@ -374,3 +374,61 @@ def test_device_request_identifies_the_host(
 def test_device_request_explains_rate_limiting() -> None:
     with pytest.raises(StudioLoginError, match="Too many login requests.*try again"):
         request_device_code(studio([], device=httpx.Response(429)))
+
+
+def test_token_request_sends_device_code_to_token_endpoint() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return APPROVED
+
+    with httpx.Client(
+        base_url="https://app.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        wait_for_credentials(client, DEVICE, sleep=lambda _: None)
+
+    assert len(requests) == 1
+    assert requests[0].url.path == "/api/v1/cli/device/token/"
+    assert json.loads(requests[0].content) == {"device_code": "device-secret"}
+
+
+def test_polling_stops_at_expiration_boundary() -> None:
+    ticks = iter([0.0, 900.0])
+    with pytest.raises(StudioLoginError, match="expired"):
+        wait_for_credentials(
+            studio([]), DEVICE, sleep=lambda _: None, clock=lambda: next(ticks)
+        )
+
+
+def test_rate_limited_poll_increases_wait() -> None:
+    waits: list[float] = []
+    limited = httpx.Response(429, json={"error": "rate_limited"})
+
+    assert (
+        wait_for_credentials(studio([limited, APPROVED]), DEVICE, sleep=waits.append)
+        == CREDENTIALS
+    )
+    assert waits == [0.0, 5.0]
+
+
+def test_expired_token_response_stops_polling() -> None:
+    expired = httpx.Response(400, json={"error": "expired_token"})
+    with pytest.raises(StudioLoginError, match="expired"):
+        wait_for_credentials(studio([expired]), DEVICE, sleep=lambda _: None)
+
+
+def test_environment_values_include_workspace_authorization_configuration() -> None:
+    assert env_values(CREDENTIALS) == {
+        "SUPERVAIZE_API_KEY": API_KEY,
+        "SUPERVAIZE_WORKSPACE_ID": "acme",
+        "SUPERVAIZE_API_URL": "https://app.test",
+        "SUPERVAIZER_WORKSPACE_AUTH_REQUIRED": "true",
+        "SUPERVAIZER_WORKSPACE_AUTH_ISSUER": "https://studio.test",
+        "SUPERVAIZER_WORKSPACE_AUTH_JWKS_URL": "https://app.test/w/acme/api/v1/workspace-agent-grants/jwks/",
+    }
+
+
+def test_carriage_return_in_credential_is_refused() -> None:
+    with pytest.raises(StudioLoginError, match="not valid"):
+        env_values({**CREDENTIALS, "workspace_id": "acme\rEVIL=1"})

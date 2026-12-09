@@ -19,6 +19,20 @@ from supervaizer.admin import routes
 from tests.admin_rig import AdminRig
 
 
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (59, "0m"),
+        (60, "1m"),
+        (3600, "1h 0m"),
+        (86400, "1d 0h 0m"),
+        (90000, "1d 1h 0m"),
+    ],
+)
+def test_format_uptime_at_unit_boundaries(seconds: int, expected: str) -> None:
+    assert routes.format_uptime(seconds) == expected
+
+
 def test_dashboard_without_a_live_server_is_not_local(rig: AdminRig) -> None:
     page = rig.get("/manage/")
 

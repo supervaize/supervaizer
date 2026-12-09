@@ -6,6 +6,9 @@
 
 """Check the public checkpoint action contract."""
 
+import pytest
+from pydantic import ValidationError
+
 from supervaizer.contracts import AgentCapabilities
 
 
@@ -40,3 +43,21 @@ def test_generated_resume_action_requires_write_access() -> None:
     assert action.id == "rule.checkpoint.resume"
     assert action.mutating is True
     assert action.scope == "job"
+
+
+def test_scheduled_start_requires_job_start_action() -> None:
+    with pytest.raises(ValidationError, match="scheduled_start requires"):
+        AgentCapabilities.model_validate({
+            "scheduled_start": True,
+            "actions": [{"id": "job.stop"}],
+        })
+
+
+def test_scheduled_start_accepts_declared_job_start_action() -> None:
+    capabilities = AgentCapabilities.model_validate({
+        "scheduled_start": True,
+        "actions": [{"id": "job.stop"}, {"id": "job.start"}],
+    })
+
+    assert capabilities.scheduled_start is True
+    assert [action.id for action in capabilities.actions] == ["job.stop", "job.start"]
