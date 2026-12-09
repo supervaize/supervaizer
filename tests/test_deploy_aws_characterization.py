@@ -559,3 +559,19 @@ def test_plan_preserves_target_settings_and_scoped_resource_names(
         plan.actions[0].description == "Update App Runner service with image image:next"
     )
     assert plan.actions[1].resource_name == "agent-prod"
+
+
+def test_prepare_registry_checks_only_the_requested_repository(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+
+    image = driver.prepare_registry("agent-prod:v2")
+
+    assert image == "123456789012.dkr.ecr.us-east-1.amazonaws.com/agent-prod:v2"
+    driver.ecr_client.describe_repositories.assert_called_once_with(
+        repositoryNames=["agent-prod"]
+    )
+    driver.ecr_client.create_repository.assert_not_called()
