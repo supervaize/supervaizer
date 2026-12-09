@@ -316,3 +316,25 @@ async def test_stream_events_continues_after_heartbeat(
         "event": "example.updated",
         "data": json.dumps({"id": "after-heartbeat"}),
     }
+
+
+@pytest.mark.asyncio
+async def test_stream_events_waits_at_most_15_seconds_for_heartbeat(
+    server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeouts: list[float | None] = []
+
+    async def record_timeout(awaitable: Any, *, timeout: float | None) -> Any:
+        awaitable.close()
+        timeouts.append(timeout)
+        raise TimeoutError
+
+    monkeypatch.setattr(
+        "supervaizer.protocol.a2a.events.asyncio.wait_for", record_timeout
+    )
+    stream = _event_stream(server_fixture)
+    await anext(stream)
+    await anext(stream)
+    await stream.aclose()
+
+    assert timeouts == [15.0]

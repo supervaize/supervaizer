@@ -418,6 +418,13 @@ def test_expired_token_response_stops_polling() -> None:
         wait_for_credentials(studio([expired]), DEVICE, sleep=lambda _: None)
 
 
+def test_non_object_token_error_reports_a_login_error() -> None:
+    malformed = httpx.Response(400, json=["access_denied"])
+
+    with pytest.raises(StudioLoginError, match="status 400, error unknown"):
+        wait_for_credentials(studio([malformed]), DEVICE, sleep=lambda _: None)
+
+
 def test_environment_values_include_workspace_authorization_configuration() -> None:
     assert env_values(CREDENTIALS) == {
         "SUPERVAIZE_API_KEY": API_KEY,
