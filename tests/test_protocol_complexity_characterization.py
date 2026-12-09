@@ -270,3 +270,49 @@ def test_read_only_resource_routes_omit_all_write_operations(
     assert [(route.path, route.methods, route.name) for route in routes] == [
         ("/data/catalog/", {"GET"}, "demo-agent_catalog_list")
     ]
+
+
+@pytest.mark.asyncio
+async def test_stream_events_serializes_non_json_values(server_fixture: Server) -> None:
+    """Published values retain their string representation in SSE data."""
+    stream = _event_stream(server_fixture)
+    await anext(stream)
+    publish_event(server_fixture, "example.updated", {"labels": {"ready"}})
+
+    event = await anext(stream)
+    await stream.aclose()
+
+    assert json.loads(event["data"]) == {"labels": "{'ready'}"}
+
+
+@pytest.mark.asyncio
+async def test_stream_events_continues_after_heartbeat(
+    server_fixture: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A heartbeat keeps the subscription open for subsequent events."""
+    original_wait_for = asyncio.wait_for
+    calls = 0
+
+    async def timeout_once(awaitable: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            awaitable.close()
+            raise TimeoutError
+        return await original_wait_for(awaitable, **kwargs)
+
+    monkeypatch.setattr(
+        "supervaizer.protocol.a2a.events.asyncio.wait_for", timeout_once
+    )
+    stream = _event_stream(server_fixture)
+    await anext(stream)
+    await anext(stream)
+    publish_event(server_fixture, "example.updated", {"id": "after-heartbeat"})
+
+    event = await anext(stream)
+    await stream.aclose()
+
+    assert event == {
+        "event": "example.updated",
+        "data": json.dumps({"id": "after-heartbeat"}),
+    }
