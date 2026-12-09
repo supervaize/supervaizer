@@ -129,6 +129,41 @@ def test_console_reports_command_failure(rig: AdminRig, mocker: MockerFixture) -
     assert response.json() == {"status": "error", "message": "command failed"}
 
 
+@pytest.mark.parametrize(
+    ("result", "level", "message"),
+    [
+        (
+            {"level": "WARNING", "message": "Command output"},
+            "WARNING",
+            "Command output",
+        ),
+        ({}, "INFO", "Command executed"),
+    ],
+)
+def test_console_logs_command_and_result(
+    rig: AdminRig,
+    mocker: MockerFixture,
+    result: dict[str, str],
+    level: str,
+    message: str,
+) -> None:
+    process = mocker.patch(
+        "supervaizer.admin.routes.process_console_command", return_value=result
+    )
+    enqueue = mocker.patch("supervaizer.admin.routes.add_log_to_queue")
+
+    response = rig.client.post("/manage/api/console/execute", json={"command": "help"})
+
+    assert response.json() == {"status": "success", "message": "Command executed"}
+    process.assert_called_once_with("help")
+    assert enqueue.call_count == 2
+    command_log, result_log = [call.kwargs for call in enqueue.call_args_list]
+    datetime.fromisoformat(command_log.pop("timestamp"))
+    datetime.fromisoformat(result_log.pop("timestamp"))
+    assert command_log == {"level": "USER", "message": "$ help"}
+    assert result_log == {"level": level, "message": message}
+
+
 def test_agents_page_shows_version_in_local_mode(
     rig: AdminRig, mocker: MockerFixture
 ) -> None:

@@ -790,3 +790,51 @@ def test_local_docker_passes_environment_to_container_configuration(
         "MODE": "staging",
         "SUPERVAIZER_API_KEY": "new-key",
     }
+
+
+def test_local_docker_requires_docker_for_image_build(mocker: MockerFixture) -> None:
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    manager = mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._display_health_results")
+    mocker.patch("supervaizer.deploy.commands.local._display_service_info")
+
+    local_docker("service", "dev", 8000, False, False, 30, False)
+
+    assert manager.call_args_list == [
+        call(require_docker=False),
+        call(require_docker=True),
+    ]
+
+
+def test_local_docker_shows_logs_for_timed_out_service(mocker: MockerFixture) -> None:
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._wait_for_service", return_value=False
+    )
+    logs = mocker.patch("supervaizer.deploy.commands.local._show_service_logs")
+    cleanup = mocker.patch("supervaizer.deploy.commands.local._cleanup_test_resources")
+
+    with pytest.raises(RuntimeError, match="^Service startup timeout$"):
+        local_docker("service", "staging", 8000, False, False, 30, False)
+
+    logs.assert_called_once_with("service-staging")
+    cleanup.assert_called_once_with("service-staging")
