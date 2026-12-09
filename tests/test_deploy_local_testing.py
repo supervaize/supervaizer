@@ -55,6 +55,22 @@ def test_start_compose_captures_text_output(mocker: MockerFixture) -> None:
     )
 
 
+def test_service_info_displays_connection_details(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+
+    _display_service_info(
+        "service-dev", "http://localhost:8123", 8123, {"SUPERVAIZER_API_KEY": "key"}
+    )
+
+    rendered = output.getvalue()
+    assert re.search(r"URL\s+│\s+http://localhost:8123\s+│", rendered)
+    assert re.search(r"Port\s+│\s+8123\s+│", rendered)
+
+
 def test_local_docker_defaults_build_and_use_default_controller(
     mocker: MockerFixture,
 ) -> None:

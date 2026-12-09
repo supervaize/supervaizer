@@ -718,3 +718,24 @@ def test_deploy_waits_for_the_service_with_the_requested_timeout(
     wait.assert_called_once_with(
         "projects/project-1/locations/us-central1/services/agent-dev", 12
     )
+
+
+def test_deploy_checks_the_named_secret_before_adding_a_version(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    mocker.patch.object(driver, "_create_or_update_service", return_value=_service())
+    mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
+
+    result = driver.deploy_service(
+        "agent", "dev", "image:tag", secrets={"SUPERVAIZER_API_KEY": "key"}
+    )
+
+    assert result.success is True
+    cast(Mock, driver.secret_client).get_secret.assert_called_once_with(
+        name="projects/project-1/secrets/agent-dev-api-key"
+    )
