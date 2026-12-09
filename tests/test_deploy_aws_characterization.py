@@ -57,6 +57,37 @@ class TestAWSAppRunnerCharacterization:
         mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
         return driver
 
+    def test_plan_checks_each_secret_and_describes_its_action(
+        self, driver: AWSAppRunnerDriver
+    ) -> None:
+        driver.apprunner_client.describe_service.return_value = {
+            "Service": {"ServiceUrl": "https://app.aws", "Status": "RUNNING"}
+        }
+        driver.secrets_client.describe_secret.side_effect = [
+            {},
+            _client_error("ResourceNotFoundException", "DescribeSecret"),
+        ]
+
+        plan = driver.plan_deployment(
+            "agent",
+            "dev",
+            "agent:next",
+            secrets={"SUPERVAIZER_API_KEY": "key", "SUPERVAIZER_PRIVATE_KEY": "pem"},
+        )
+
+        assert [
+            call.kwargs for call in driver.secrets_client.describe_secret.call_args_list
+        ] == [
+            {"SecretId": "agent-dev-api-key"},
+            {"SecretId": "agent-dev-rsa-key"},
+        ]
+        assert [
+            (action.action_type, action.description) for action in plan.actions[-2:]
+        ] == [
+            (ActionType.UPDATE, "Update secret agent-dev-api-key"),
+            (ActionType.CREATE, "Create secret agent-dev-rsa-key"),
+        ]
+
     def test_plan_reports_existing_service_registry_and_secret_updates(
         self, driver: AWSAppRunnerDriver
     ) -> None:

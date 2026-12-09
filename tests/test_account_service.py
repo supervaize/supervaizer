@@ -427,3 +427,30 @@ def test_close_httpx_client_sync_is_idempotent(
 
     assert fake_async_client.close_calls == 1
     assert fake_sync_client.close_calls == 2
+
+
+def test_send_event_sync_logs_http_exception_details(
+    account_fixture: Account,
+    event_fixture: Event,
+    server_fixture: Server,
+    mocker: MockerFixture,
+) -> None:
+    response = Response(
+        503,
+        json={"message": "service unavailable"},
+        request=Request("POST", "https://studio.test/events"),
+    )
+    mocker.patch(
+        "supervaizer.account_service._sync_httpx_client.post", return_value=response
+    )
+    logger = mocker.patch("supervaizer.account_service.log")
+
+    with pytest.raises(HTTPStatusError):
+        send_event_sync(account_fixture, server_fixture, event_fixture)
+
+    messages = [str(call.args[0]) for call in logger.error.call_args_list]
+    assert any(
+        "'type': 'HTTPStatusError'" in message
+        and "'message': 'service unavailable'" in message
+        for message in messages
+    )
