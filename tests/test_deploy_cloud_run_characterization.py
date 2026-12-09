@@ -503,6 +503,32 @@ def test_prerequisites_check_uses_gcloud_with_failure_detection(
     )
 
 
+def test_prerequisites_reports_missing_configuration(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    mocker.patch.object(
+        cloud_run.subprocess,
+        "run",
+        side_effect=[
+            _completed("gcloud version"),
+            _completed(" \n"),
+            _completed(" \n"),
+            _completed(""),
+            _completed("secretmanager.googleapis.com"),
+            _completed("artifactregistry.googleapis.com"),
+        ],
+    )
+
+    assert driver.check_prerequisites() == [
+        "No active gcloud authentication found",
+        "No gcloud project configured",
+        "API run.googleapis.com not enabled",
+    ]
+
+
 def test_deploy_sends_resource_scaling_and_traffic_settings(
     mocker: MockerFixture,
 ) -> None:

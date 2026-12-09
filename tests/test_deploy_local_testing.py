@@ -40,6 +40,37 @@ from supervaizer.deploy.commands.local import (
 )
 
 
+def test_start_compose_captures_text_output(mocker: MockerFixture) -> None:
+    mocker.patch("pathlib.Path.exists", return_value=True)
+    run = mocker.patch("subprocess.run")
+    run.return_value.returncode = 0
+
+    _start_docker_compose()
+
+    run.assert_called_once_with(
+        ["docker", "compose", "-f", ".deployment/docker-compose.yml", "up", "-d"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("stderr", ["image build failed", ""])
+def test_start_compose_reports_failure_details(
+    mocker: MockerFixture, stderr: str
+) -> None:
+    mocker.patch("pathlib.Path.exists", return_value=True)
+    run = mocker.patch("subprocess.run")
+    run.return_value.returncode = 1
+    run.return_value.stderr = stderr
+
+    with pytest.raises(RuntimeError) as error:
+        _start_docker_compose()
+
+    detail = stderr if stderr else "Unknown error"
+    assert str(error.value) == f"Failed to start Docker Compose: {detail}"
+
+
 def test_wait_for_service_requests_health_endpoint(mocker: MockerFixture) -> None:
     """Use the health endpoint and a bounded request timeout."""
     get = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
