@@ -62,3 +62,43 @@ def test_agent_card_falls_back_to_author(agent_fixture: Agent) -> None:
     card = create_agent_card(agent, "https://controller.example.com")
 
     assert card["developer"]["name"] == "Example author"
+
+
+def test_agent_card_publishes_registration() -> None:
+    agent = Agent(
+        name="Agent Name",
+        author="Author",
+        version="1.0.0",
+        description="Example agent",
+        registration={
+            "agent": {
+                "id": "agent_name",
+                "slug": "agent-name",
+                "display_name": "Agent Name",
+            },
+            "versions": {
+                "a2ui_version": "v0.8",
+                "a2ui_catalog_version": "test.0",
+                "a2a_version": "0.2.6",
+            },
+            "a2a": {
+                "agent_card_url": "/.well-known/agents/agent-name_agent.json",
+                "controller_url": "/a2a",
+            },
+        },
+    )
+
+    card = create_agent_card(agent, "https://controller.example.com")
+
+    assert card["supervaizer"]["supervaizer_contract_version"] == 2
+    assert card["supervaizer"]["agent"]["id"] == "agent_name"
+    assert card["supervaizer"]["a2a"]["controller_url"] == "/a2a"
+
+
+def test_agent_card_documentation_urls_use_controller_url(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "https://controller.example.com")
+
+    assert card["api_endpoints"][0]["openapi_url"] == (
+        "https://controller.example.com/openapi.json"
+    )
+    assert card["api_endpoints"][0]["docs_url"] == "https://controller.example.com/docs"

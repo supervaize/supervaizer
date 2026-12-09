@@ -790,6 +790,30 @@ def test_scheduled_step_ignores_actions_for_other_methods(
     )
 
 
+def test_scheduled_step_reports_conflicting_action_methods(
+    isolated_scheduled_state: None, account_fixture: Account
+) -> None:
+    del isolated_scheduled_state
+    method = "agent.follow_up"
+    agent = SimpleNamespace(
+        action_ids=["first", "second"],
+        action_method_for_action=lambda _action: SimpleNamespace(method=method),
+        _declared_action_method_paths=lambda: {method},
+    )
+    job = _new_job("conflicting-action-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+
+    with pytest.raises(ValueError) as error:
+        execute_scheduled_step(
+            agent=cast(Agent, agent),
+            job=job,
+            case=case,
+            update=_due_update(method=method),
+        )
+
+    assert all(value in str(error.value) for value in (method, "first", "second"))
+
+
 @pytest.mark.asyncio
 async def test_scheduled_loop_reports_step_execution_failure(
     isolated_scheduled_state: None,
