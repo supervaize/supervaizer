@@ -683,3 +683,27 @@ def test_local_start_displays_the_exact_default_api_key(mocker: MockerFixture) -
 
     assert result.exit_code == 0, result.stdout
     assert "API key for /manage: local-dev" in result.stdout.splitlines()
+
+
+def test_start_runtime_reads_all_environment_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = {
+        "SUPERVAIZER_HOST": "127.0.0.2",
+        "SUPERVAIZER_PORT": "4321",
+        "SUPERVAIZER_ENVIRONMENT": "production",
+        "SUPERVAIZER_PERSISTENCE": "yes",
+        "SUPERVAIZER_LOG_LEVEL": "warning",
+        "SUPERVAIZER_DEBUG": "true",
+    }
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+
+    assert cli._sync_start_runtime_from_environ() == (
+        "127.0.0.2",
+        4321,
+        "production",
+        True,
+        "warning",
+        True,
+    )
