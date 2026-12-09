@@ -55,6 +55,36 @@ def test_start_compose_captures_text_output(mocker: MockerFixture) -> None:
     )
 
 
+def test_local_docker_defaults_build_and_use_default_controller(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    manager = mocker.patch(
+        "supervaizer.deploy.commands.local.DockerManager"
+    ).return_value
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
+    )
+    mocker.patch("supervaizer.deploy.commands.local._display_health_results")
+    mocker.patch("supervaizer.deploy.commands.local._display_service_info")
+
+    local_docker("service", "dev", 8000, False, False, 30, False)
+
+    manager.generate_dockerfile.assert_called_once_with(
+        controller_file="supervaizer_control.py", app_port=8000
+    )
+    manager.build_image.assert_called_once_with("service-dev:local-test", verbose=False)
+
+
 @pytest.mark.parametrize("stderr", ["image build failed", ""])
 def test_start_compose_reports_failure_details(
     mocker: MockerFixture, stderr: str

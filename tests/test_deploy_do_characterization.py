@@ -571,3 +571,38 @@ def test_status_requests_json_and_checks_doctl_failure(mocker: MockerFixture) ->
         text=True,
         check=True,
     )
+
+
+@pytest.mark.parametrize("app_data", [{}, {"spec": {}}])
+def test_plan_allows_existing_app_without_ingress(
+    mocker: MockerFixture, app_data: dict[str, object]
+) -> None:
+    mocker.patch.object(
+        do_app_platform.subprocess, "run", return_value=_completed(json.dumps(app_data))
+    )
+    mocker.patch.object(DOAppPlatformDriver, "_get_registry_name", return_value="acme")
+
+    plan = DOAppPlatformDriver("nyc3", "project").plan_deployment(
+        "agent", "prod", "agent:next"
+    )
+
+    assert plan.current_url is None
+    assert plan.actions[0].action_type is ActionType.UPDATE
+
+
+def test_plan_preserves_secret_values_and_update_resource_name(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        return_value=_completed('{"spec": {"ingress": {}}}'),
+    )
+    mocker.patch.object(DOAppPlatformDriver, "_get_registry_name", return_value="acme")
+
+    plan = DOAppPlatformDriver("nyc3", "project").plan_deployment(
+        "agent", "prod", "agent:next", secrets={"API_KEY": "secret"}
+    )
+
+    assert plan.target_secrets == {"API_KEY": "secret"}
+    assert plan.actions[0].resource_name == "agent-prod"
