@@ -997,3 +997,19 @@ def test_deploy_service_uses_default_port_and_timeout(
     assert result.success is True
     create_spec.assert_called_once_with("agent-prod", "agent:next", 8000, {}, {})
     deploy.assert_called_once_with("agent-prod", spec_path, 300)
+
+
+def test_public_url_update_reports_doctl_failure(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    spec_path = tmp_path / "app.yaml"
+    spec_path.write_text("services:\n- name: web\n")
+    failure = subprocess.CalledProcessError(1, ["doctl", "apps", "update"])
+    mocker.patch.object(do_app_platform.subprocess, "run", side_effect=failure)
+    error = mocker.patch.object(do_app_platform.log, "error")
+
+    DOAppPlatformDriver("nyc3", "project")._set_public_url(
+        "agent-prod", "https://agent.do", spec_path
+    )
+
+    error.assert_called_once_with(f"Failed to set SUPERVAIZER_PUBLIC_URL: {failure}")
