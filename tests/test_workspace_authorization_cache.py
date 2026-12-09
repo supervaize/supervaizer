@@ -57,3 +57,24 @@ def test_ed25519_jwk_rejects_missing_or_non_string_key_material(
 
     assert raised.value.code == "workspace_authorization_invalid_jwk"
     assert str(raised.value) == "Workspace authorization Ed25519 JWK must include x"
+
+
+@pytest.mark.parametrize("payload", [{}, {"keys": []}])
+def test_jwks_without_matching_keys_reports_unknown_key(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+) -> None:
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, object]:
+            return payload
+
+    monkeypatch.setattr(authorization.httpx, "get", lambda *args, **kwargs: Response())
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._load_public_key_from_jwks(
+            header={"kid": "unknown"}, jwks_url="https://empty.example.test/jwks"
+        )
+
+    assert raised.value.code == "workspace_authorization_unknown_kid"
