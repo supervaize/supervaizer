@@ -47,6 +47,23 @@ def test_aws_account_id_does_not_fall_back_when_sts_fails(
         driver._get_account_id()
 
 
+def test_deploy_reports_unhealthy_service(mocker: MockerFixture) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_create_or_update_secrets", return_value={})
+    mocker.patch.object(driver, "_create_or_update_service", return_value="arn:service")
+    mocker.patch.object(
+        driver, "_wait_for_service_ready", return_value="https://app.aws"
+    )
+    mocker.patch.object(driver, "_set_public_url")
+    mocker.patch.object(driver, "verify_health", return_value=False)
+
+    result = driver.deploy_service("agent", "prod", "image:next")
+
+    assert result.success is True
+    assert result.health_status == "unhealthy"
+
+
 class TestAWSAppRunnerCharacterization:
     """Describe the current public AWS driver contract without AWS access."""
 

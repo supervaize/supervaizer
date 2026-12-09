@@ -544,3 +544,10 @@ def test_api_error_excludes_private_and_callable_exception_attributes() -> None:
     error = ApiError(message="error", exception=CustomException())
 
     assert error.dict["exception"]["attributes"] == {"context": {"visible": True}}
+
+
+def test_api_error_serializes_request_payload() -> None:
+    payload = {"action": "submit", "details": {"attempt": 2}}
+    error = ApiError(message="request failed", payload=payload)
+
+    assert json.loads(error.json_return)["payload"] == payload
