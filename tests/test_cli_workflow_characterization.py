@@ -223,6 +223,7 @@ def test_local_start_parses_mocked_configuration_without_overriding_existing_val
         assert os.environ["EXISTING"] == "keep"
         assert os.environ["SPACE"] == "trimmed"
         assert os.environ["HAS_EQUALS"] == "x=y"
+        assert os.environ["SUPERVAIZER_LOCAL_MODE"] == "true"
         assert os.environ["SUPERVAIZER_HOST"] == "127.0.0.1"
         assert os.environ["SUPERVAIZER_PUBLIC_URL"] == "http://127.0.0.1:9011"
 

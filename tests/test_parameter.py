@@ -13,6 +13,9 @@
 
 import os
 
+import pytest
+
+import supervaizer.parameter as parameter_module
 from supervaizer.parameter import Parameter, ParametersSetup
 
 
@@ -86,6 +89,21 @@ def test_parameters_setup_update_values_from_server(
     assert isinstance(parameters_setup_fixture.definitions["parameter2"], Parameter)
     assert parameters_setup_fixture.definitions["parameter1"].value == "new_value1"
     assert parameters_setup_fixture.definitions["parameter2"].value == "new_value2"
+
+
+def test_server_update_reports_unknown_parameter(
+    parameters_setup_fixture: ParametersSetup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    messages: list[str] = []
+    monkeypatch.setattr(parameter_module.log, "error", messages.append)
+    unknown = {"name": "unknown", "value": "value"}
+    expected = f"Parameter {unknown} not found in definitions"
+
+    with pytest.raises(ValueError, match="not found in definitions") as error:
+        parameters_setup_fixture.update_values_from_server([unknown])
+
+    assert str(error.value) == expected
+    assert messages == [expected]
 
 
 def test_parameters_setup_value(parameters_setup_fixture: ParametersSetup) -> None:

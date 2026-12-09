@@ -12,7 +12,7 @@
 
 
 import pytest
-from httpx import ConnectError, Headers, HTTPStatusError, Request, Response
+from httpx import ConnectError, Headers, HTTPStatusError, ReadError, Request, Response
 from pytest_mock import MockerFixture
 
 from supervaizer import Account, ApiSuccess, account_service
@@ -225,6 +225,23 @@ def test_send_event_sync_url_error(
         send_event_sync(
             account=account_fixture, sender=server_fixture, event=event_fixture
         )
+
+
+def test_send_event_sync_preserves_read_error_without_response(
+    account_fixture: Account,
+    event_fixture: Event,
+    server_fixture: Server,
+    mocker: MockerFixture,
+) -> None:
+    error = ReadError("connection lost while reading")
+    mocker.patch(
+        "supervaizer.account_service._sync_httpx_client.post", side_effect=error
+    )
+
+    with pytest.raises(ReadError) as raised:
+        send_event_sync(account_fixture, server_fixture, event_fixture)
+
+    assert raised.value is error
 
 
 @pytest.mark.parametrize("request_id", [None, "r" * 81])
