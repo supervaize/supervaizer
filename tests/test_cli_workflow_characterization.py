@@ -729,3 +729,24 @@ def test_explicit_host_overrides_shell_setting(mocker: MockerFixture) -> None:
             public_url=None,
         )
         assert os.environ["SUPERVAIZER_HOST"] == "127.0.0.2"
+
+
+@pytest.mark.parametrize(
+    ("flag", "env_key", "warning"),
+    [
+        ("--debug", "SUPERVAIZER_DEBUG", "Set debug=True on the Server"),
+        ("--reload", "SUPERVAIZER_RELOAD", "The Server does not support auto-reload"),
+    ],
+)
+def test_deprecated_start_flags_override_environment_and_warn(
+    mocker: MockerFixture, flag: str, env_key: str, warning: str
+) -> None:
+    mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {env_key: "False"}, clear=True):
+        result = CliRunner().invoke(cli.app, ["start", "--local", flag])
+
+        assert result.exit_code == 0, result.stdout
+        assert os.environ[env_key] == "True"
+        assert f"{flag} is deprecated and will be removed" in result.stdout
+        assert warning in " ".join(result.stdout.split())

@@ -335,6 +335,30 @@ def test_data_resource_workspace_authorization_missing_token_blocks_callback(
     assert "Missing X-Supervaize-Workspace-Authorization" in response.json()["detail"]
 
 
+def test_data_resource_callback_without_inspectable_signature(
+    account_fixture: Account,
+    agent_registration_fixture: dict[str, Any],
+    parameters_setup_fixture: ParametersSetup,
+) -> None:
+    class ListCallback:
+        __signature__ = "unavailable"
+
+        def __call__(self) -> list[dict[str, Any]]:
+            return [{"id": "item-1"}]
+
+    resource = DataResource(name="items", on_list=ListCallback(), read_only=True)
+    server, agent = _make_data_resource_server(
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
+    )
+    response = TestClient(server.app).get(
+        f"/api/agents/{agent.slug}/data/items/",
+        headers=_data_resource_headers(server, agent, scope="resource.items.list"),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == [{"id": "item-1"}]
+
+
 def test_data_resource_workspace_authorization_valid_token_sets_context(
     account_fixture: Account,
     agent_registration_fixture: dict[str, Any],

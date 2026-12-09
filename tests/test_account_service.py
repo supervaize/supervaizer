@@ -24,6 +24,34 @@ from supervaizer.server import Server
 from . import AUTH_ERROR_RESPONSE, WAKEUP_EVENT_RESPONSE
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.asyncio
+async def test_event_http_error_logs_usable_redacted_curl_and_url(
+    asynchronous: bool,
+    account_fixture: Account,
+    event_fixture: Event,
+    server_fixture: Server,
+    mocker: MockerFixture,
+) -> None:
+    response = Response(503, request=Request("POST", "https://studio.test/events"))
+    client = "_httpx_client" if asynchronous else "_sync_httpx_client"
+    mocker.patch(f"supervaizer.account_service.{client}.post", return_value=response)
+    logger = mocker.patch("supervaizer.account_service.log")
+
+    with pytest.raises(HTTPStatusError):
+        if asynchronous:
+            await send_event(account_fixture, server_fixture, event_fixture)
+        else:
+            send_event_sync(account_fixture, server_fixture, event_fixture)
+
+    warnings = [str(call.args[0]) for call in logger.warning.call_args_list]
+    errors = [str(call.args[0]) for call in logger.error.call_args_list]
+    assert any(
+        f"curl -X 'POST' '{account_fixture.url_event}'" in msg for msg in warnings
+    )
+    assert any(account_fixture.url_event in msg for msg in errors)
+
+
 @pytest.mark.parametrize(
     "field_name", ["token", "refresh_token", "id_token", "custom-auth-token"]
 )
