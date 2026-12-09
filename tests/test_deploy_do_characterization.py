@@ -744,3 +744,24 @@ def test_deploy_app_forwards_timeout_to_deployment_wait(
         == "https://agent.do"
     )
     wait.assert_called_once_with("agent-prod", 42)
+
+
+def test_destroy_checks_doctl_exit_status(mocker: MockerFixture) -> None:
+    run = mocker.patch.object(do_app_platform.subprocess, "run")
+
+    result = DOAppPlatformDriver("nyc3", "project").destroy_service("agent", "prod")
+
+    assert result.success is True
+    run.assert_called_once_with(
+        ["doctl", "apps", "delete", "agent-prod", "--force"], check=True
+    )
+
+
+def test_destroy_reports_doctl_failure(mocker: MockerFixture) -> None:
+    failure = subprocess.CalledProcessError(1, ["doctl", "apps", "delete"])
+    mocker.patch.object(do_app_platform.subprocess, "run", side_effect=failure)
+
+    result = DOAppPlatformDriver("nyc3", "project").destroy_service("agent", "prod")
+
+    assert result.success is False
+    assert result.error_message == str(failure)

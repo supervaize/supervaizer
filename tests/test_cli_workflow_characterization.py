@@ -573,3 +573,25 @@ def test_control_script_prefers_sibling_module_over_existing_import_path(
     assert result.exit_code == 0, result.stdout
     launch.assert_called_once()
     assert launch.call_args.args[0].public_url == "https://sibling.example.test"
+
+
+@pytest.mark.parametrize(
+    ("is_latest", "latest_version", "warns"),
+    [(False, "9.8.7", True), (True, "9.8.7", False), (False, None, False)],
+)
+def test_commands_warn_only_when_a_new_version_is_available(
+    mocker: MockerFixture,
+    is_latest: bool,
+    latest_version: str | None,
+    warns: bool,
+) -> None:
+    mocker.patch.object(cli, "_check_version", return_value=(is_latest, latest_version))
+
+    result = CliRunner().invoke(cli.app, ["scaffold", "instructions"])
+
+    assert result.exit_code == 0
+    if warns:
+        assert "v9.8.7 is available" in result.stdout
+        assert "pip install --upgrade supervaizer" in result.stdout
+    else:
+        assert "Warning: You are running Supervaizer" not in result.stdout

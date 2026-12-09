@@ -554,3 +554,25 @@ def test_agent_rejects_removed_dynamic_choices_callback() -> None:
         )
 
     assert "resource option_sources or typed A2A actions" in str(exc.value)
+
+
+def test_agent_preserves_runtime_configuration() -> None:
+    registration = build_agent_registration(
+        agent_slug="runtime-agent",
+        display_name="Runtime Agent",
+        a2ui_catalog_version="test-1.0.0",
+    )
+    custom_routes = object()
+    agent = Agent(
+        name="Runtime Agent",
+        registration=registration,
+        server_agent_status="active",
+        server_agent_onboarding_status="configured",
+        max_execution_time=123,
+        custom_routes=custom_routes,
+    )
+
+    assert agent.server_agent_status == "active"
+    assert agent.server_agent_onboarding_status == "configured"
+    assert agent.max_execution_time == 123
+    assert agent.custom_routes is custom_routes
