@@ -1063,3 +1063,25 @@ def test_local_docker_prints_service_url_after_startup(mocker: MockerFixture) ->
     local_docker("service", "dev", 8123, False, False, 30, False)
 
     assert "Service URL: http://localhost:8123" in output.getvalue().splitlines()
+
+
+def test_local_docker_reports_unavailable_docker_and_stops(
+    mocker: MockerFixture,
+) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=False
+    )
+    manager = mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    cleanup = mocker.patch("supervaizer.deploy.commands.local._cleanup_test_resources")
+
+    with pytest.raises(RuntimeError, match="^Docker not available$"):
+        local_docker("service", "staging", 8123, False, False, 30, False)
+
+    assert "Error during local testing: Docker not available" in output.getvalue()
+    manager.assert_not_called()
+    cleanup.assert_called_once_with("service-staging")

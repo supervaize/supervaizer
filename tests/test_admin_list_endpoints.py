@@ -733,3 +733,10 @@ def test_recent_activity_combines_typed_jobs_and_last_five_cases(rig: AdminRig) 
         "created_at": "2024-01-06",
         "job_id": "job-a",
     }
+
+
+def test_console_page_uses_console_template(rig: AdminRig) -> None:
+    page = rig.get("/manage/console")
+
+    assert page.status == 200
+    assert page.template == "console.html"
