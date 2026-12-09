@@ -413,6 +413,7 @@ def test_agent_v2_methods_are_added_to_v2_capabilities() -> None:
         "job.sync",
         AGENT_REFRESH_ACTION,
     ]
+    assert agent.registration.capabilities.actions[-1].mutating is True
 
 
 def test_agent_dispatches_declared_action_with_configured_parameters(

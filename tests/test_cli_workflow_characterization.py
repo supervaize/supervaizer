@@ -455,3 +455,25 @@ def test_resolve_public_url_obeys_explicit_flag(
     assert result == (
         "https://cli.example.test" if explicit else "https://shell.example.test"
     )
+
+
+def test_start_loads_sibling_module_from_control_script_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    directory = tmp_path / "controller"
+    directory.mkdir()
+    (directory / "sibling_controller_settings.py").write_text("PORT = 9123\n")
+    control = directory / "control.py"
+    control.write_text(
+        "from sibling_controller_settings import PORT\n"
+        "from supervaizer.server import Server\n"
+        "server = Server(agents=[], port=PORT)\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = CliRunner().invoke(cli.app, ["start", str(control)])
+
+    assert result.exit_code == 0, result.stdout
+    launch.assert_called_once()

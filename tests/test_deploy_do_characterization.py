@@ -524,3 +524,35 @@ def test_registry_auth_requests_short_lived_write_credentials(
         text=True,
         check=True,
     )
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_deploy_app_sends_complete_doctl_commands(
+    mocker: MockerFixture, tmp_path: Path, existing: bool
+) -> None:
+    driver = DOAppPlatformDriver("nyc3", "project")
+    spec_path = tmp_path / "app.yaml"
+    responses = (
+        [None, None]
+        if existing
+        else [
+            subprocess.CalledProcessError(1, ["doctl", "apps", "get"]),
+            None,
+        ]
+    )
+    run = mocker.patch.object(do_app_platform.subprocess, "run", side_effect=responses)
+    mocker.patch.object(driver, "_wait_for_deployment", return_value="https://agent.do")
+
+    driver._deploy_app("agent-prod", spec_path, 30)
+
+    expected_command = (
+        ["doctl", "apps", "update", "agent-prod", "--spec", str(spec_path)]
+        if existing
+        else ["doctl", "apps", "create", "--spec", str(spec_path)]
+    )
+    assert run.call_args_list == [
+        mocker.call(
+            ["doctl", "apps", "get", "agent-prod"], capture_output=True, check=True
+        ),
+        mocker.call(expected_command, capture_output=True, text=True, check=True),
+    ]
