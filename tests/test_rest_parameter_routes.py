@@ -84,6 +84,25 @@ def test_validation_accepts_agent_without_parameter_setup(
     }
 
 
+def test_validation_accepts_empty_optional_parameters(
+    server_fixture: Server, agent_fixture: Agent
+) -> None:
+    app = FastAPI()
+    app.state.server = server_fixture
+    app.include_router(create_agent_route(server_fixture, agent_fixture))
+    client = TestClient(app, headers={"X-API-Key": server_fixture.api_key or ""})
+
+    response = client.post(f"{agent_fixture.path}/validate-agent-parameters", json={})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "valid": True,
+        "message": "Agent parameters validated successfully",
+        "errors": [],
+        "invalid_parameters": {},
+    }
+
+
 def test_validation_reports_invalid_encrypted_parameters(
     server_fixture: Server, agent_fixture: Agent
 ) -> None:

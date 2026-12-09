@@ -487,3 +487,19 @@ def test_prepare_registry_propagates_ecr_access_denial(mocker: MockerFixture) ->
         driver.prepare_registry("agent-prod:v2")
 
     driver.ecr_client.create_repository.assert_not_called()
+
+
+def test_wait_uses_elapsed_time_and_requests_the_selected_service(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    driver.apprunner_client.describe_service.return_value = {
+        "Service": {"Status": "RUNNING", "ServiceUrl": "https://app.aws"}
+    }
+    mocker.patch.object(aws_app_runner.time, "time", side_effect=[100.0, 101.0])
+
+    assert driver._wait_for_service_ready("arn:service", 5) == "https://app.aws"
+    driver.apprunner_client.describe_service.assert_called_once_with(
+        ServiceArn="arn:service"
+    )
