@@ -863,3 +863,39 @@ def test_local_docker_shows_logs_for_timed_out_service(mocker: MockerFixture) ->
 
     logs.assert_called_once_with("service-staging")
     cleanup.assert_called_once_with("service-staging")
+
+
+def test_files_only_explains_environment_snapshot_and_debug_command(
+    mocker: MockerFixture,
+) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=160),
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local.PASSTHROUGH_ENV_VARS", ["CUSTOM_SETTING"]
+    )
+
+    local_docker("service", "staging", 8123, False, False, 30, False, True)
+
+    rendered = output.getvalue()
+    debug_command = (
+        "docker compose -f .deployment/docker-compose.yml run --rm "
+        "service-staging python debug_env.py"
+    )
+    assert rendered.count(debug_command) == 2
+    assert (
+        "docker-compose.yml holds the values of these host variables at generation time. Re-run after changing them:"
+        in rendered
+    )
+    assert "  • CUSTOM_SETTING" in rendered.splitlines()
+    assert "docker compose -f .deployment/docker-compose.yml down" in rendered
+    assert "supervaizer deploy clean" in rendered

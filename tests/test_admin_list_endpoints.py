@@ -92,6 +92,33 @@ AGENTS: list[dict[str, str]] = [
 ]
 
 
+@pytest.mark.parametrize(
+    ("server", "shows_local_banner"),
+    [
+        (SimpleNamespace(supervisor_account=object()), False),
+        (SimpleNamespace(), True),
+    ],
+)
+def test_agents_page_local_banner_reflects_registration(
+    rig: AdminRig,
+    mocker: MockerFixture,
+    server: SimpleNamespace,
+    shows_local_banner: bool,
+) -> None:
+    mocker.patch(
+        "supervaizer.admin.routes._get_server_info",
+        return_value=SimpleNamespace(agents=[]),
+    )
+    rig.client.app.state.server = server
+
+    response = rig.client.get("/manage/agents")
+
+    assert response.status_code == 200
+    assert (
+        "Local mode — no Studio registration" in response.text
+    ) is shows_local_banner
+
+
 def test_test_log_endpoint_records_timestamped_info(
     rig: AdminRig, mocker: MockerFixture
 ) -> None:
