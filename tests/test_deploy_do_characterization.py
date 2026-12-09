@@ -606,3 +606,19 @@ def test_plan_preserves_secret_values_and_update_resource_name(
 
     assert plan.target_secrets == {"API_KEY": "secret"}
     assert plan.actions[0].resource_name == "agent-prod"
+
+
+def test_registry_lookup_requests_plain_account_name(mocker: MockerFixture) -> None:
+    run = mocker.patch.object(
+        do_app_platform.subprocess, "run", return_value=_completed("acme\n")
+    )
+
+    image = DOAppPlatformDriver("nyc3", "project").prepare_registry("agent:next")
+
+    assert image == "registry.digitalocean.com/acme/agent:next"
+    run.assert_called_once_with(
+        ["doctl", "registry", "get", "--format", "Name", "--no-header"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )

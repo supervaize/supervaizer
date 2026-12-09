@@ -637,3 +637,41 @@ def test_ready_poll_requests_the_named_service(mocker: MockerFixture) -> None:
         "https://agent.example.com"
     )
     run_client.get_service.assert_called_once_with(name="service-path")
+
+
+def test_deploy_sends_image_environment_and_secret_reference(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    run_client = cast(Mock, driver.run_client)
+    run_client.update_service.return_value.result.return_value = _service()
+    mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
+
+    result = driver.deploy_service(
+        "agent",
+        "dev",
+        "image:tag",
+        env_vars={"MODE": "production"},
+        secrets={"SUPERVAIZER_API_KEY": "key"},
+    )
+
+    assert result.success is True
+    request = run_client.update_service.call_args.kwargs["request"]
+    container = request["service"]["template"]["containers"][0]
+    assert container["image"] == "image:tag"
+    assert container["env"] == [
+        {"name": "MODE", "value": "production"},
+        {
+            "name": "SUPERVAIZER_API_KEY",
+            "value_source": {
+                "secret_key_ref": {
+                    "secret": "projects/project-1/secrets/agent-dev-api-key",
+                    "version": "latest",
+                }
+            },
+        },
+    ]

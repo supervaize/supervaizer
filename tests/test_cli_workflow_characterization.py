@@ -341,6 +341,18 @@ def test_local_start_configures_the_server_endpoints_and_address(
     assert server.public_url == "https://controller.example.test"
 
 
+def test_explicit_persist_overrides_disabled_shell_setting(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {"SUPERVAIZER_PERSISTENCE": "false"}, clear=True):
+        result = CliRunner().invoke(cli.app, ["start", "--local", "--persist"])
+
+        assert result.exit_code == 0, result.stdout
+        assert os.environ["SUPERVAIZER_PERSISTENCE"] == "true"
+
+
 def test_scaffold_instructions_warns_when_preserving_existing_file(
     tmp_path: Path,
 ) -> None:
