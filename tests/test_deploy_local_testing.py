@@ -640,3 +640,33 @@ class TestLocalTesting:
 
         # Verify that build_image and other runtime operations are NOT called
         mock_docker_instance.build_image.assert_not_called()
+
+
+def test_local_docker_derives_service_name_from_source_directory(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    manager = mocker.patch(
+        "supervaizer.deploy.commands.local.DockerManager"
+    ).return_value
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+
+    local_docker(
+        None,  # type: ignore[arg-type]
+        "dev",
+        8000,
+        False,
+        False,
+        30,
+        False,
+        docker_files_only=True,
+        source_dir="/projects/My_Agent",
+    )
+
+    assert manager.generate_docker_compose.call_args.kwargs["service_name"] == (
+        "my-agent-dev"
+    )

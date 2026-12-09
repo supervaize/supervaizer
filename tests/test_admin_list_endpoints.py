@@ -445,3 +445,59 @@ def test_agent_details_uses_live_server_when_storage_has_no_server_info(
     assert page.status == 200
     assert page.context["agent"] == AGENTS[0]
     get_live_info.assert_called_once_with(live_server)
+
+
+def test_recent_activity_combines_typed_jobs_and_last_five_cases(rig: AdminRig) -> None:
+    rig.seed(
+        "Case",
+        [
+            {
+                "id": f"case-{index}",
+                "name": f"Case {index}",
+                "status": "completed",
+                "created_at": f"2024-01-0{index}",
+                "job_id": "job-a",
+            }
+            for index in range(1, 7)
+        ],
+    )
+    rig.seed(
+        "Job",
+        [
+            {
+                "id": "job-a",
+                "name": "Alpha",
+                "status": "completed",
+                "created_at": "2024-01-07",
+                "agent_name": "Agent One",
+            }
+        ],
+    )
+
+    page = rig.get("/manage/api/recent-activity")
+
+    assert page.status == 200
+    assert page.ids("activities") == [
+        "job-a",
+        "case-6",
+        "case-5",
+        "case-4",
+        "case-3",
+        "case-2",
+    ]
+    assert page.context["activities"][0] == {
+        "type": "job",
+        "id": "job-a",
+        "name": "Alpha",
+        "status": "completed",
+        "created_at": "2024-01-07",
+        "agent_name": "Agent One",
+    }
+    assert page.context["activities"][1] == {
+        "type": "case",
+        "id": "case-6",
+        "name": "Case 6",
+        "status": "completed",
+        "created_at": "2024-01-06",
+        "job_id": "job-a",
+    }
