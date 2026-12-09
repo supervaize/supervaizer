@@ -576,3 +576,23 @@ def test_agent_preserves_runtime_configuration() -> None:
     assert agent.server_agent_onboarding_status == "configured"
     assert agent.max_execution_time == 123
     assert agent.custom_routes is custom_routes
+
+
+def test_agent_preserves_supplied_metadata() -> None:
+    agent = Agent(
+        name="Metadata Agent",
+        registration=build_agent_registration(
+            agent_slug="metadata-agent",
+            display_name="Metadata Agent",
+            a2ui_catalog_version="test-1.0.0",
+        ),
+        maintainer="maintainer",
+        editor="editor",
+        description="Agent description",
+        tags=["operations", "support"],
+    )
+
+    assert agent.maintainer == "maintainer"
+    assert agent.editor == "editor"
+    assert agent.description == "Agent description"
+    assert agent.tags == ["operations", "support"]

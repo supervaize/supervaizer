@@ -765,3 +765,23 @@ def test_destroy_reports_doctl_failure(mocker: MockerFixture) -> None:
 
     assert result.success is False
     assert result.error_message == str(failure)
+
+
+def test_public_url_update_adds_missing_environment_list(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    spec_path = tmp_path / "app.yaml"
+    spec_path.write_text("services:\n- name: web\n")
+    run = mocker.patch.object(do_app_platform.subprocess, "run")
+
+    DOAppPlatformDriver("nyc3", "project")._set_public_url(
+        "agent-prod", "https://agent.do", spec_path
+    )
+
+    assert yaml.safe_load(spec_path.read_text())["services"][0]["envs"] == [
+        {"key": "SUPERVAIZER_PUBLIC_URL", "value": "https://agent.do"}
+    ]
+    run.assert_called_once_with(
+        ["doctl", "apps", "update", "agent-prod", "--spec", str(spec_path)],
+        check=True,
+    )

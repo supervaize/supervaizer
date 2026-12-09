@@ -595,3 +595,15 @@ def test_commands_warn_only_when_a_new_version_is_available(
         assert "pip install --upgrade supervaizer" in result.stdout
     else:
         assert "Warning: You are running Supervaizer" not in result.stdout
+
+
+def test_local_start_shows_urls_and_configured_api_key(mocker: MockerFixture) -> None:
+    mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {"SUPERVAIZER_API_KEY": "test-key"}, clear=True):
+        result = CliRunner().invoke(cli.app, ["start", "--local", "--port", "9012"])
+
+    assert result.exit_code == 0, result.stdout
+    assert "http://127.0.0.1:9012/docs" in result.stdout
+    assert "http://127.0.0.1:9012/manage/" in result.stdout
+    assert "test-key" in result.stdout
