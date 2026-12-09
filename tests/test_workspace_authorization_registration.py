@@ -107,3 +107,17 @@ def test_wrong_server_error_identifies_the_mismatched_claim() -> None:
     assert str(raised.value) == (
         "Workspace authorization token server_id does not match this server"
     )
+
+
+def test_unsupported_token_algorithm_explains_the_required_algorithm() -> None:
+    with pytest.raises(WorkspaceAuthorizationError) as raised:
+        authorization._verify_signed_token(
+            token="eyJhbGciOiJIUzI1NiJ9.e30.c2ln",
+            settings=authorization.WorkspaceAuthorizationSettings(),
+            expected_audience="audience",
+        )
+
+    assert raised.value.code == "workspace_authorization_unsupported_alg"
+    assert (
+        str(raised.value) == "Workspace authorization token must be signed with EdDSA"
+    )

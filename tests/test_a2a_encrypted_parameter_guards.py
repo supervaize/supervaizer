@@ -35,3 +35,19 @@ def test_encrypted_parameters_require_job_and_verified_workspace(
             None if missing == "workspace" else workspace,
             "envelope",
         )
+
+
+def test_encrypted_parameters_reject_unknown_agent(server_fixture: Server) -> None:
+    request = ActionRequest.model_construct(
+        action="job.start", agent_slug="unknown-agent", job_id="job-1"
+    )
+    workspace = VerifiedWorkspaceContext(
+        grant_id="grant-1",
+        workspace_id="workspace-1",
+        agent_id="agent-1",
+        agent_slug="unknown-agent",
+        server_id="server-1",
+    )
+
+    with pytest.raises(ValueError, match="has not enabled encrypted job parameters"):
+        _load_job_parameters(server_fixture, request, workspace, "envelope")
