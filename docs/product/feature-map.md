@@ -81,6 +81,15 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_cli.py`
 - Known caveats: The scaffold builds an `Account` from `SUPERVAIZE_*` environment variables. Local mode ignores that account. `agent_slug` must equal the slugified agent name.
 
+## Preview and migrate Python source
+
+- Purpose: Update supported legacy Supervaizer symbols and identify removed APIs.
+- Entry point: `supervaizer migrate <path>`; add `--write` to save changes.
+- Access: Local filesystem; writing requires file permissions.
+- Expected result: The preview shows the complete rewritten line for each detected change. Removed APIs require manual changes.
+- Source: `src/supervaizer/migrate.py`
+- Verification: `tests/test_migrate.py`
+
 ## Discover agents
 
 - Purpose: List the agents on a controller and read one Agent Card.

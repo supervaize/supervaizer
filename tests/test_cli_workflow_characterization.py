@@ -663,3 +663,13 @@ def test_local_start_explains_studio_registration_and_default_key(
     assert result.exit_code == 0, result.stdout
     assert "No Studio registration" in result.stdout
     assert "local-dev" in result.stdout
+
+
+def test_local_start_displays_the_exact_default_api_key(mocker: MockerFixture) -> None:
+    mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = CliRunner().invoke(cli.app, ["start", "--local"])
+
+    assert result.exit_code == 0, result.stdout
+    assert "API key for /manage: local-dev" in result.stdout.splitlines()

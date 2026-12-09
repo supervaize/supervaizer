@@ -917,3 +917,19 @@ def test_plan_describes_existing_app_update(mocker: MockerFixture) -> None:
     assert (
         plan.actions[0].description == "Update App Platform app with image agent:next"
     )
+
+
+def test_registry_lookup_explains_how_to_create_missing_registry(
+    mocker: MockerFixture,
+) -> None:
+    failure = subprocess.CalledProcessError(1, ["doctl", "registry", "get"])
+    mocker.patch.object(do_app_platform.subprocess, "run", side_effect=failure)
+
+    with pytest.raises(RuntimeError) as error:
+        DOAppPlatformDriver("nyc3", "project").prepare_registry("agent:next")
+
+    assert str(error.value) == (
+        "No DigitalOcean container registry found. "
+        "Create one with `doctl registry create <name>`."
+    )
+    assert error.value.__cause__ is failure

@@ -396,3 +396,29 @@ def test_migrate_main_reports_written_and_removed_counts(
     output = capsys.readouterr().out
     assert "Wrote 1 symbol(s) across 1 file(s)." in output
     assert "1 removed-API hit(s) need a manual delete" in output
+
+
+def test_migrate_main_diff_shows_all_replacements_on_a_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text("pair = (V2ActionRequest, V2ActionRequest)\n", encoding="utf-8")
+
+    assert main([str(target)]) == 0
+
+    output = capsys.readouterr().out
+    assert output.count("+ pair = (ActionRequest, ActionRequest)\n") == 2
+
+
+def test_migrate_main_explains_removed_api_replacement(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "agent.py"
+    target.write_text("method = AgentMethod\n", encoding="utf-8")
+
+    assert main([str(target)]) == 1
+
+    assert (
+        "@@ line 1 @@ REMOVED AgentMethod: delete and use registration + action/surface\n"
+        "! method = AgentMethod\n"
+    ) in capsys.readouterr().out
