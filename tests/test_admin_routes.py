@@ -914,3 +914,46 @@ def test_debug_queue_reports_counts_and_adds_debug_message(
     assert entry["level"] == "DEBUG"
     assert entry["message"] == "Direct queue test message"
     assert entry["timestamp"]
+
+
+def test_server_status_reports_metrics_and_connection_permission_failure(
+    mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    info = Mock(
+        start_time=1_000.0,
+        agents=[{}, {}],
+        host="controller.example",
+        port=9001,
+        environment="production",
+    )
+    mocker.patch("supervaizer.admin.routes._get_server_info", return_value=info)
+    mocker.patch("supervaizer.admin.routes.time.time", return_value=4_661.0)
+    mocker.patch("psutil.virtual_memory", return_value=Mock(percent=40.5))
+    process = mocker.patch("psutil.Process").return_value
+    process.memory_info.return_value.rss = 157_286_400
+    cpu = mocker.patch("psutil.cpu_percent", return_value=12.5)
+    connections = mocker.patch("psutil.net_connections", side_effect=OSError("denied"))
+    monkeypatch.setenv("DATA_STORAGE_PATH", "/srv/controller")
+
+    status = get_server_status()
+
+    assert status.status == "online"
+    assert (status.uptime, status.uptime_seconds) == ("1h 1m", 3661)
+    assert (status.memory_usage, status.memory_usage_mb) == ("150.0 MB", 150.0)
+    assert (status.memory_percent, status.cpu_percent, status.active_connections) == (
+        40.5,
+        12.5,
+        0,
+    )
+    assert (status.host, status.port, status.environment) == (
+        "controller.example",
+        9001,
+        "production",
+    )
+    assert (status.database_type, status.storage_path, status.agents_count) == (
+        "TinyDB",
+        "/srv/controller",
+        2,
+    )
+    cpu.assert_called_once_with(interval=0.1)
+    connections.assert_called_once_with(kind="inet")
