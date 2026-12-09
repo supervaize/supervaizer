@@ -432,3 +432,27 @@ def test_environment_values_include_workspace_authorization_configuration() -> N
 def test_carriage_return_in_credential_is_refused() -> None:
     with pytest.raises(StudioLoginError, match="not valid"):
         env_values({**CREDENTIALS, "workspace_id": "acme\rEVIL=1"})
+
+
+def test_repeated_slow_down_responses_keep_increasing_poll_interval() -> None:
+    waits: list[float] = []
+    slow_down = httpx.Response(400, json={"error": "slow_down"})
+
+    assert (
+        wait_for_credentials(
+            studio([slow_down, slow_down, APPROVED]), DEVICE, sleep=waits.append
+        )
+        == CREDENTIALS
+    )
+    assert waits == [0.0, 5.0, 10.0]
+
+
+def test_env_file_replaces_existing_value_with_equals_sign(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("SUPERVAIZE_API_KEY=old=value\nOTHER=keep\n", encoding="utf-8")
+
+    write_env_file(env_file, {"SUPERVAIZE_API_KEY": "new"})
+
+    assert env_file.read_text(encoding="utf-8") == (
+        "OTHER=keep\nSUPERVAIZE_API_KEY=new\n"
+    )

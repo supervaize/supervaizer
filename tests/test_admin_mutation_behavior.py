@@ -168,6 +168,25 @@ def test_server_status_reports_storage_and_forwards_request(
     assert status.active_connections == 2
 
 
+def test_server_status_reports_default_storage_path(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DATA_STORAGE_PATH", raising=False)
+    mocker.patch.object(
+        routes,
+        "_get_server_info",
+        return_value=SimpleNamespace(
+            start_time=100.0,
+            agents=[],
+            host="127.0.0.1",
+            port=8000,
+            environment="test",
+        ),
+    )
+
+    assert routes.get_server_status().storage_path == "./data"
+
+
 def test_server_status_reports_missing_server(mocker: MockerFixture) -> None:
     mocker.patch.object(routes, "_get_server_info", return_value=None)
 
