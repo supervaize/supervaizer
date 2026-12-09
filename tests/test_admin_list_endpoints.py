@@ -740,3 +740,15 @@ def test_console_page_uses_console_template(rig: AdminRig) -> None:
 
     assert page.status == 200
     assert page.template == "console.html"
+
+
+def test_dashboard_includes_configured_server_id(
+    rig: AdminRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SUPERVAIZER_SERVER_ID", "controller-42")
+    request = Request({"type": "http", "app": rig.client.app})
+
+    response = asyncio.run(routes.AdminHandlers(rig.storage).admin_dashboard(request))
+
+    assert response.status_code == 200
+    assert rig.spy.call_args.args[2]["server_id"] == "controller-42"

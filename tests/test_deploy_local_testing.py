@@ -1085,3 +1085,21 @@ def test_local_docker_reports_unavailable_docker_and_stops(
     assert "Error during local testing: Docker not available" in output.getvalue()
     manager.assert_not_called()
     cleanup.assert_called_once_with("service-staging")
+
+
+def test_start_compose_is_quiet_by_default(mocker: MockerFixture) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch("pathlib.Path.exists", return_value=True)
+    run = mocker.patch("subprocess.run")
+    run.return_value.returncode = 0
+    run.return_value.stdout = "Container started"
+    run.return_value.stderr = "Compose warning"
+
+    _start_docker_compose()
+
+    assert "Container started" not in output.getvalue()
+    assert "Compose warning" not in output.getvalue()
