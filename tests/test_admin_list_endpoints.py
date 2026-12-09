@@ -768,3 +768,20 @@ def test_server_status_api_uses_request_server(
     request = status.call_args.args[0]
     assert isinstance(request, Request)
     assert request.app is rig.client.app
+
+
+def test_server_status_api_renders_status_cards(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    status = object()
+    mocker.patch.object(routes, "get_server_status", return_value=status)
+    template = mocker.patch.object(
+        routes.templates, "TemplateResponse", return_value=routes.Response()
+    )
+
+    response = rig.client.get("/manage/api/server/status")
+
+    assert response.status_code == 200
+    request, name, context = template.call_args.args
+    assert name == "server_status_cards.html"
+    assert context == {"request": request, "server_status": status}

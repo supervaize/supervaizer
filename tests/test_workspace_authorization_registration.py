@@ -61,3 +61,27 @@ def test_missing_scopes_error_lists_each_missing_scope_in_request_order() -> Non
     assert str(raised.value) == (
         "Workspace authorization token is missing scope(s): write, admin"
     )
+
+
+def test_wrong_agent_slug_error_identifies_the_mismatched_claim() -> None:
+    claims = authorization.WorkspaceAuthorizationClaims(
+        iss="issuer",
+        aud="audience",
+        grant_id="grant",
+        workspace_id="workspace",
+        agent_id="agent-id",
+        agent_slug="other-agent",
+        server_id="server",
+        scopes=["read"],
+        exp=2000000000,
+    )
+
+    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
+        authorization._validate_claim_agent(
+            claims, "agent", SimpleNamespace(server_agent_id="agent-id")
+        )
+
+    assert raised.value.code == "workspace_authorization_wrong_agent"
+    assert str(raised.value) == (
+        "Workspace authorization token agent_slug does not match the request"
+    )
