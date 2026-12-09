@@ -628,3 +628,27 @@ def test_deploy_stops_when_secret_update_is_denied(mocker: MockerFixture) -> Non
     assert result.error_message == str(error)
     driver.secrets_client.create_secret.assert_not_called()
     create_service.assert_not_called()
+
+
+def test_deploy_checks_the_created_service_and_its_health_url(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_create_or_update_secrets", return_value={})
+    mocker.patch.object(driver, "_create_or_update_service", return_value="arn:service")
+    mocker.patch.object(driver, "_set_public_url")
+    mocker.patch.object(
+        driver, "verify_health", side_effect=lambda url: url == "https://app.aws"
+    )
+    driver.apprunner_client.describe_service.return_value = {
+        "Service": {"Status": "RUNNING", "ServiceUrl": "https://app.aws"}
+    }
+
+    result = driver.deploy_service("agent", "prod", "image:next", timeout=42)
+
+    assert result.success is True
+    assert result.health_status == "healthy"
+    driver.apprunner_client.describe_service.assert_called_once_with(
+        ServiceArn="arn:service"
+    )
