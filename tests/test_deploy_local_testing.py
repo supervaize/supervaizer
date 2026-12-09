@@ -792,6 +792,31 @@ def test_local_docker_passes_environment_to_container_configuration(
     }
 
 
+def test_local_docker_files_only_prints_generated_files_and_start_command(
+    mocker: MockerFixture,
+) -> None:
+    output = StringIO()
+    mocker.patch(
+        "supervaizer.deploy.commands.local.console",
+        Console(file=output, color_system=None, width=120),
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
+    )
+
+    local_docker("service", "dev", 8000, False, False, 30, False, True)
+
+    lines = output.getvalue().splitlines()
+    assert "  • .deployment/Dockerfile" in lines
+    assert "  • .deployment/.dockerignore" in lines
+    assert "  • .deployment/docker-compose.yml" in lines
+    assert "docker compose -f .deployment/docker-compose.yml up" in lines
+
+
 def test_local_docker_requires_docker_for_image_build(mocker: MockerFixture) -> None:
     mocker.patch(
         "supervaizer.deploy.commands.local._check_docker_available", return_value=True

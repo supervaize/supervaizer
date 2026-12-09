@@ -181,6 +181,34 @@ def test_agents_page_shows_version_in_local_mode(
     assert "Local mode" in response.text
 
 
+def test_server_page_shows_live_configuration_without_saved_server_info(
+    rig: AdminRig, mocker: MockerFixture
+) -> None:
+    server = SimpleNamespace(supervisor_account=None)
+    rig.client.app.state.server = server
+    info = SimpleNamespace(
+        host="live-server.example",
+        port=8123,
+        api_version="live-api-42",
+        environment="staging",
+        agents=[],
+        start_time=0,
+    )
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+    mocker.patch("supervaizer.server.get_server_info_from_live", return_value=info)
+    mocker.patch("supervaizer.admin.routes.VERSION", "controller-version-42")
+
+    response = rig.client.get("/manage/server")
+
+    assert response.status_code == 200
+    assert "live-server.example" in response.text
+    assert "8123" in response.text
+    assert "live-api-42" in response.text
+    assert "staging" in response.text
+    assert "controller-version-42" in response.text
+    assert "Local mode" in response.text
+
+
 @pytest.mark.parametrize("path", ["jobs", "cases"])
 def test_list_page_shows_version_and_local_mode(
     rig: AdminRig, mocker: MockerFixture, path: str
