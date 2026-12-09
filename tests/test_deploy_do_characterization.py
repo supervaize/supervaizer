@@ -881,3 +881,39 @@ def test_app_spec_preserves_nested_repository_path(
     image = yaml.safe_load(spec_path.read_text())["services"][0]["image"]
     assert image["repository"] == "team/agent"
     assert image["tag"] == "next"
+
+
+def test_status_reports_unhealthy_when_health_check_fails(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(
+        do_app_platform.subprocess,
+        "run",
+        return_value=_completed(
+            json.dumps({"spec": {"ingress": {"default_route": "https://agent.do"}}})
+        ),
+    )
+    health = mocker.patch.object(
+        DOAppPlatformDriver, "verify_health", return_value=False
+    )
+
+    result = DOAppPlatformDriver("nyc3", "project").get_service_status("agent", "prod")
+
+    assert result.success is True
+    assert result.health_status == "unhealthy"
+    health.assert_called_once_with("https://agent.do")
+
+
+def test_plan_describes_existing_app_update(mocker: MockerFixture) -> None:
+    mocker.patch.object(
+        do_app_platform.subprocess, "run", return_value=_completed("{}")
+    )
+    mocker.patch.object(DOAppPlatformDriver, "_get_registry_name", return_value="acme")
+
+    plan = DOAppPlatformDriver("nyc3", "project").plan_deployment(
+        "agent", "prod", "agent:next"
+    )
+
+    assert (
+        plan.actions[0].description == "Update App Platform app with image agent:next"
+    )

@@ -630,3 +630,36 @@ def test_local_fallback_passes_access_and_public_url_configuration(
         api_key=None,
     )
     controller.return_value.launch.assert_called_once_with(log_level="WARNING")
+
+
+def test_explicit_port_and_log_level_override_shell_settings(
+    mocker: MockerFixture,
+) -> None:
+    launch = mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(
+        os.environ,
+        {"SUPERVAIZER_PORT": "8111", "SUPERVAIZER_LOG_LEVEL": "WARNING"},
+        clear=True,
+    ):
+        result = CliRunner().invoke(
+            cli.app, ["start", "--local", "--port", "9222", "--log-level", "DEBUG"]
+        )
+
+    assert result.exit_code == 0, result.stdout
+    server = cast(Server, launch.call_args.args[0])
+    assert server.port == 9222
+    assert launch.call_args.kwargs["log_level"] == "DEBUG"
+
+
+def test_local_start_explains_studio_registration_and_default_key(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {}, clear=True):
+        result = CliRunner().invoke(cli.app, ["start", "--local"])
+
+    assert result.exit_code == 0, result.stdout
+    assert "No Studio registration" in result.stdout
+    assert "local-dev" in result.stdout
