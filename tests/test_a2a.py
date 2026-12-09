@@ -3364,3 +3364,29 @@ def test_invalid_surface_response_preserves_request_id_and_validation_details(
         "does not match mission_id" in error["msg"]
         for error in payload["error"]["data"]["errors"]
     )
+
+
+def test_a2a_surface_load_accepts_nested_request(server_fixture: Server) -> None:
+    agent = server_fixture.agents[0]
+
+    def load_surface(request: SurfaceRequest) -> dict[str, object]:
+        return {"surface": request.surface, "document": {"type": "Form", "fields": []}}
+
+    register_surface_handler(server_fixture, "workspace_binding.create", load_surface)
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_write_headers(server_fixture),
+        json={
+            "jsonrpc": "2.0",
+            "id": "nested-surface",
+            "method": SUPERVAIZER_SURFACE_LOAD_METHOD,
+            "params": {
+                "surface_request": _v2_surface_payload(
+                    surface="workspace_binding.create", agent_slug=agent.slug
+                )
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"]["surface"] == "workspace_binding.create"
