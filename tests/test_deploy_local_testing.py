@@ -746,3 +746,30 @@ def test_local_docker_generates_files_without_rechecking_docker(
     local_docker("service", "dev", 8000, False, False, 30, False, True)
 
     manager.assert_called_once_with(require_docker=False)
+
+
+def test_local_docker_passes_environment_to_container_configuration(
+    mocker: MockerFixture,
+) -> None:
+    mocker.patch(
+        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
+    )
+    manager = mocker.patch(
+        "supervaizer.deploy.commands.local.DockerManager"
+    ).return_value
+    container_env = mocker.patch(
+        "supervaizer.deploy.commands.local.get_container_env",
+        return_value={"MODE": "staging", "SUPERVAIZER_API_KEY": "old-key"},
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.local._generate_test_secrets",
+        return_value={"SUPERVAIZER_API_KEY": "new-key"},
+    )
+
+    local_docker("service", "staging", 8123, True, False, 30, False, True)
+
+    container_env.assert_called_once_with("staging", 8123)
+    assert manager.generate_docker_compose.call_args.kwargs["env_vars"] == {
+        "MODE": "staging",
+        "SUPERVAIZER_API_KEY": "new-key",
+    }

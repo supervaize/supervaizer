@@ -834,3 +834,55 @@ def test_public_url_update_logs_provider_failure(mocker: MockerFixture) -> None:
     driver._set_public_url("service-path", "https://agent.example.com")
 
     error.assert_called_once_with("Failed to set SUPERVAIZER_PUBLIC_URL: denied")
+
+
+def test_destroy_preserves_secrets_when_requested(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+
+    result = driver.destroy_service("agent", "dev", keep_secrets=True)
+
+    assert result.success is True
+    assert result.status == "deleted"
+    cast(Mock, driver.run_client).delete_service.assert_called_once_with(
+        name="projects/project-1/locations/us-central1/services/agent-dev"
+    )
+    cast(Mock, driver.secret_client).delete_secret.assert_not_called()
+
+
+def test_deploy_logs_the_provider_failure(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    cast(Mock, driver.run_client).update_service.side_effect = RuntimeError("denied")
+    error = mocker.patch.object(cloud_run.log, "error")
+
+    result = driver.deploy_service("agent", "dev", "image:tag")
+
+    assert result.success is False
+    assert result.error_message == "denied"
+    error.assert_called_once_with("Deployment failed: denied")
+
+
+def test_destroy_logs_secret_deletion_failure(mocker: MockerFixture) -> None:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    driver = CloudRunDriver("us-central1", "project-1")
+    cast(Mock, driver.secret_client).delete_secret.side_effect = [
+        RuntimeError("denied"),
+        None,
+        None,
+    ]
+    warning = mocker.patch.object(cloud_run.log, "warning")
+
+    result = driver.destroy_service("agent", "dev")
+
+    assert result.success is True
+    warning.assert_called_once_with("Failed to delete secret agent-dev-api-key: denied")

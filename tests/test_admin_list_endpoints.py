@@ -142,6 +142,18 @@ def test_list_page_shows_version_and_local_mode(
     assert "Local mode" in response.text
 
 
+def test_job_agent_filter_excludes_jobs_without_an_agent(rig: AdminRig) -> None:
+    rig.seed(
+        "Job", [{"id": "job-unassigned"}, {"id": "job-assigned", "agent_name": "XXXX"}]
+    )
+
+    page = rig.get("/manage/api/jobs?agent_name=xxxx")
+
+    assert page.status == 200
+    assert page.ids("jobs") == ["job-assigned"]
+    assert page.context["total"] == 1
+
+
 class TestJobsEndpoint:
     @pytest.fixture(autouse=True)
     def _seed(self, rig: AdminRig) -> None:
