@@ -335,6 +335,30 @@ def test_data_resource_workspace_authorization_missing_token_blocks_callback(
     assert "Missing X-Supervaize-Workspace-Authorization" in response.json()["detail"]
 
 
+def test_data_resource_callback_without_inspectable_signature(
+    account_fixture: Account,
+    agent_registration_fixture: dict[str, Any],
+    parameters_setup_fixture: ParametersSetup,
+) -> None:
+    class ListCallback:
+        __signature__ = "unavailable"
+
+        def __call__(self) -> list[dict[str, Any]]:
+            return [{"id": "item-1"}]
+
+    resource = DataResource(name="items", on_list=ListCallback(), read_only=True)
+    server, agent = _make_data_resource_server(
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
+    )
+    response = TestClient(server.app).get(
+        f"/api/agents/{agent.slug}/data/items/",
+        headers=_data_resource_headers(server, agent, scope="resource.items.list"),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == [{"id": "item-1"}]
+
+
 def test_data_resource_workspace_authorization_valid_token_sets_context(
     account_fixture: Account,
     agent_registration_fixture: dict[str, Any],
@@ -579,6 +603,35 @@ def _make_data_resource_server(
         api_key="test-api-key",
     )
     return server, agent
+
+
+def test_data_resource_rejects_missing_verified_workspace(
+    account_fixture: Account,
+    agent_registration_fixture: dict[str, Any],
+    parameters_setup_fixture: ParametersSetup,
+    mocker: Any,
+) -> None:
+    callback = mocker.Mock(return_value=[])
+    resource = DataResource(name="items", fields=[], on_list=callback, read_only=True)
+    server, agent = _make_data_resource_server(
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
+    )
+    verifier = mocker.patch(
+        "supervaizer.data_routes.verify_workspace_authorization_for_request",
+        return_value=None,
+    )
+
+    response = TestClient(server.app).get(
+        f"/api/agents/{agent.slug}/data/items/", headers={"X-API-Key": "test-api-key"}
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "Workspace authorization is required but is not configured "
+        "for this Supervaizer server"
+    )
+    assert verifier.call_args.kwargs["require_configured"] is True
+    callback.assert_not_called()
 
 
 def _enable_workspace_authorization(server: Server) -> ed25519.Ed25519PrivateKey:
@@ -1109,3 +1162,24 @@ def test_data_resource_passes_request_id_to_callback(
 
     assert response.status_code == 200
     assert captured["context"].request_id == "request-123"
+
+
+def test_data_resource_removed_callback_returns_not_implemented(
+    account_fixture: Account,
+    agent_registration_fixture: dict[str, Any],
+    parameters_setup_fixture: ParametersSetup,
+) -> None:
+    resource = DataResource(name="items", on_list=list, read_only=True)
+    server, agent = _make_data_resource_server(
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
+    )
+    client = TestClient(server.app)
+    headers = _data_resource_headers(server, agent, scope="resource.items.list")
+    path = f"/api/agents/{agent.slug}/data/items/"
+
+    assert client.get(path, headers=headers).status_code == 200
+    resource.on_list = None
+    response = client.get(path, headers=headers)
+
+    assert response.status_code == 501
+    assert response.json()["detail"] == "DataResource callback not configured"

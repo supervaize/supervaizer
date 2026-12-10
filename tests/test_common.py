@@ -12,7 +12,9 @@
 
 
 import json
+from datetime import UTC, datetime
 from io import StringIO
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,11 +27,13 @@ from supervaizer.common import (
     ApiError,
     ApiSuccess,
     SvBaseModel,
+    _write_structured_log,
     configure_controller_logging,
     decrypt_value,
     encrypt_value,
     log,
     log_access_denied_api,
+    log_access_denied_tailscale,
     singleton,
 )
 
@@ -231,6 +235,45 @@ def test_configure_controller_logging_outputs_cloud_logging_json(
     assert payload["reason"] == "invalid key"
 
 
+def test_write_structured_log_preserves_standard_metadata_and_extra_values() -> None:
+    """Structured logs retain metadata when event extras use standard field names."""
+    occurred_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    output = StringIO()
+
+    _write_structured_log(
+        {
+            "level": SimpleNamespace(name="INFO"),
+            "message": "event published",
+            "time": occurred_at,
+            "name": "supervaizer.events",
+            "module": "event",
+            "function": "publish",
+            "line": 42,
+            "extra": {
+                "message": "extra must not replace message",
+                "line": 900,
+                "request_id": "request-1",
+                "occurred_at": occurred_at,
+            },
+        },
+        output,
+    )
+
+    assert json.loads(output.getvalue()) == {
+        "severity": "INFO",
+        "message": "event published",
+        "timestamp": "2026-01-02T03:04:05+00:00",
+        "logger": "supervaizer.events",
+        "module": "event",
+        "function": "publish",
+        "line": 42,
+        "extra_message": "extra must not replace message",
+        "extra_line": 900,
+        "request_id": "request-1",
+        "occurred_at": str(occurred_at),
+    }
+
+
 def test_singleton() -> None:
     """Test singleton decorator"""
 
@@ -405,3 +448,106 @@ def test_denied_api_request_logs_absent_key_without_key_material(
         log.remove(sink_id)
 
     assert json.loads(output.getvalue())["key_preview"] == "<none>"
+
+
+def test_singleton_forwards_constructor_arguments() -> None:
+    @singleton
+    class ConfiguredService:
+        def __init__(self, name: str, *, port: int) -> None:
+            self.name = name
+            self.port = port
+
+    service = ConfiguredService("worker", port=8080)
+
+    assert service.name == "worker"
+    assert service.port == 8080
+    assert ConfiguredService("other", port=9000) is service
+
+
+def test_structured_logging_filters_below_configured_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(STRUCTURED_LOG_FORMAT_ENV, "json")
+    output = StringIO()
+    sink_id = configure_controller_logging("ERROR", sink=output)
+    try:
+        log.warning("skip this warning")
+        log.error("keep this error")
+    finally:
+        log.remove(sink_id)
+
+    records = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert [(record["severity"], record["message"]) for record in records] == [
+        ("ERROR", "keep this error")
+    ]
+
+
+def test_text_logging_filters_below_configured_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(STRUCTURED_LOG_FORMAT_ENV, raising=False)
+    output = StringIO()
+    sink_id = configure_controller_logging("ERROR", sink=output)
+    try:
+        log.warning("skip this warning")
+        log.error("keep this error")
+    finally:
+        log.remove(sink_id)
+
+    assert "skip this warning" not in output.getvalue()
+    assert "keep this error" in output.getvalue()
+
+
+def test_api_error_default_code_is_empty() -> None:
+    error = ApiError(message="failed")
+
+    assert error.dict["code"] == ""
+
+
+def test_tailscale_denial_logs_request_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(STRUCTURED_LOG_FORMAT_ENV, "json")
+    output = StringIO()
+    sink_id = configure_controller_logging("INFO", sink=output)
+    try:
+        log_access_denied_tailscale("100.64.0.1", "/manage", "outside network")
+    finally:
+        log.remove(sink_id)
+
+    record = json.loads(output.getvalue())
+    assert record["severity"] == "WARNING"
+    assert record["message"] == (
+        "[access:tailscale] denied ip='100.64.0.1' path='/manage' reason='outside network'"
+    )
+    assert record["access_type"] == "tailscale"
+    assert record["ip"] == "100.64.0.1"
+    assert record["path"] == "/manage"
+    assert record["reason"] == "outside network"
+
+
+def test_api_error_excludes_private_and_callable_exception_attributes() -> None:
+    class JsonCallable:
+        def __call__(self) -> None:
+            pass
+
+        def __str__(self) -> str:
+            return '{"secret": true}'
+
+    class CustomException(Exception):
+        def __init__(self) -> None:
+            super().__init__("failure")
+            self.__private__ = '{"secret": true}'
+            self.handler = JsonCallable()
+            self.context = '{"visible": true}'
+
+    error = ApiError(message="error", exception=CustomException())
+
+    assert error.dict["exception"]["attributes"] == {"context": {"visible": True}}
+
+
+def test_api_error_serializes_request_payload() -> None:
+    payload = {"action": "submit", "details": {"attempt": 2}}
+    error = ApiError(message="request failed", payload=payload)
+
+    assert json.loads(error.json_return)["payload"] == payload

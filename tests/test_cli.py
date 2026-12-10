@@ -26,8 +26,23 @@ from pytest_mock import MockerFixture
 from rich.console import Console
 from typer.testing import CliRunner
 
-from supervaizer.cli import app
+from supervaizer.cli import _check_version, app
 from supervaizer.server import Server
+
+
+def test_version_check_caches_success_fallback_after_error(
+    mocker: MockerFixture,
+) -> None:
+    """An unavailable update service must not report the version as outdated."""
+    mocker.patch("supervaizer.cli._version_status", None)
+    check = mocker.patch(
+        "supervaizer.cli.check_is_latest_version",
+        new_callable=mocker.AsyncMock,
+        side_effect=RuntimeError("network unavailable"),
+    )
+    assert _check_version() == (True, None)
+    assert _check_version() == (True, None)
+    check.assert_awaited_once()
 
 
 @pytest.fixture(autouse=True)

@@ -19,6 +19,20 @@ from supervaizer.admin import routes
 from tests.admin_rig import AdminRig
 
 
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (59, "0m"),
+        (60, "1m"),
+        (3600, "1h 0m"),
+        (86400, "1d 0h 0m"),
+        (90000, "1d 1h 0m"),
+    ],
+)
+def test_format_uptime_at_unit_boundaries(seconds: int, expected: str) -> None:
+    assert routes.format_uptime(seconds) == expected
+
+
 def test_dashboard_without_a_live_server_is_not_local(rig: AdminRig) -> None:
     page = rig.get("/manage/")
 
@@ -116,3 +130,71 @@ async def test_stream_skips_invalid_backlog_and_keeps_unicode(
         assert queue.empty()
     finally:
         await stream.aclose()
+
+
+def test_server_status_reports_storage_and_forwards_request(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = mocker.Mock()
+    get_server_info = mocker.patch.object(
+        routes,
+        "_get_server_info",
+        return_value=SimpleNamespace(
+            start_time=100.0,
+            agents=[],
+            host="127.0.0.1",
+            port=8000,
+            environment="test",
+        ),
+    )
+    mocker.patch.object(routes.time, "time", return_value=101.0)
+    mocker.patch.object(
+        routes.psutil, "virtual_memory", return_value=SimpleNamespace(percent=25.0)
+    )
+    mocker.patch.object(
+        routes.psutil, "Process"
+    ).return_value.memory_info.return_value = SimpleNamespace(rss=1024 * 1024)
+    cpu_percent = mocker.patch.object(routes.psutil, "cpu_percent", return_value=3.5)
+    mocker.patch.object(routes.psutil, "net_connections", return_value=[1, 2])
+    monkeypatch.setenv("DATA_STORAGE_PATH", "/configured/data")
+
+    status = routes.get_server_status(request)
+
+    get_server_info.assert_called_once_with(request)
+    cpu_percent.assert_called_once_with(interval=0.1)
+    assert status.status == "online"
+    assert status.database_type == "TinyDB"
+    assert status.storage_path == "/configured/data"
+    assert status.active_connections == 2
+
+
+def test_server_status_reports_default_storage_path(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DATA_STORAGE_PATH", raising=False)
+    mocker.patch.object(
+        routes,
+        "_get_server_info",
+        return_value=SimpleNamespace(
+            start_time=100.0,
+            agents=[],
+            host="127.0.0.1",
+            port=8000,
+            environment="test",
+        ),
+    )
+
+    assert routes.get_server_status().storage_path == "./data"
+
+
+def test_server_status_reports_missing_server(mocker: MockerFixture) -> None:
+    mocker.patch.object(routes, "_get_server_info", return_value=None)
+
+    with pytest.raises(routes.HTTPException) as error:
+        routes.get_server_status()
+
+    assert error.value.status_code == 503
+    assert error.value.detail == (
+        "Server information not available in storage. "
+        "Server may not be properly initialized."
+    )

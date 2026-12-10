@@ -276,3 +276,16 @@ def test_context_open_helper_uses_default_content_limit(
     context.open(account=account_fixture, ref="context-ref")
 
     assert post.call_args.kwargs["json"] == {"ref": "context-ref", "max_chars": 3000}
+
+
+def test_context_search_helper_uses_default_result_limit(
+    account_fixture: Account, mocker: Any
+) -> None:
+    post = mocker.patch(
+        "supervaizer.context._sync_httpx_client.post",
+        return_value=_Response({"query": "policy", "results": []}),
+    )
+
+    context.search(account=account_fixture, query="policy")
+
+    assert post.call_args.kwargs["json"] == {"query": "policy", "limit": 5}

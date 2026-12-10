@@ -54,6 +54,28 @@ def mock_async_client(
     return client_class, client
 
 
+def test_failed_health_result_identifies_endpoint_and_zero_response_time(
+    mocker: MockerFixture,
+) -> None:
+    mock_sync_client(mocker, httpx.Response(503))
+    config = HealthCheckConfig(max_retries=1, endpoints=["/ready"])
+
+    result = HealthVerifier(config).verify_health("https://service.test")
+
+    assert result.endpoint == "/ready"
+    assert result.response_time == 0.0
+
+
+@pytest.mark.asyncio
+async def test_async_timeout_reports_configured_timeout(mocker: MockerFixture) -> None:
+    mock_async_client(mocker, httpx.TimeoutException("timed out"))
+    config = HealthCheckConfig(timeout=17, max_retries=1, endpoints=["/ready"])
+
+    result = await HealthVerifier(config)._verify_health_async("https://service.test")
+
+    assert result.error_message == "Request timeout after 17s"
+
+
 def test_sync_success_threshold_counts_successes_across_failures(
     mocker: MockerFixture,
     fake_clock: MagicMock,

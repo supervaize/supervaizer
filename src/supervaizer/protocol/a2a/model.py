@@ -55,7 +55,10 @@ def _agent_card_authentication() -> dict[str, str]:
         "in": "header",
         "name": "X-API-Key",
         "description": (
-            "Required on /api/* and /a2a. /.well-known/* discovery is public."
+            "Required on /api/* and /a2a. Most /a2a actions and surfaces also "
+            "require X-Supervaize-Workspace-Authorization: Bearer <token>; "
+            "bootstrap and local-mode exceptions apply. /.well-known/* discovery "
+            "is public."
         ),
     }
 

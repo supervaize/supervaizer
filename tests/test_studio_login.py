@@ -6,6 +6,8 @@
 
 """Tests for `supervaizer login` and for what the start does with its result."""
 
+import json
+import platform
 import stat
 from pathlib import Path
 from typing import Any
@@ -343,3 +345,131 @@ def test_handshake_logs_the_studio_page_of_each_agent(
 
     assert len(lines) == 1
     assert "https://studio.test/w/acme/agents/1" in lines[0]
+
+
+@pytest.mark.parametrize(
+    ("hostname", "expected"), [("workstation", "workstation"), ("", "unknown host")]
+)
+def test_device_request_identifies_the_host(
+    hostname: str, expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(platform, "node", lambda: hostname)
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(201, json=DEVICE)
+
+    with httpx.Client(
+        base_url="https://app.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        assert request_device_code(client) == DEVICE
+
+    assert len(requests) == 1
+    assert json.loads(requests[0].content) == {
+        "client_name": f"supervaizer on {expected}"
+    }
+
+
+def test_device_request_explains_rate_limiting() -> None:
+    with pytest.raises(StudioLoginError, match="Too many login requests.*try again"):
+        request_device_code(studio([], device=httpx.Response(429)))
+
+
+def test_token_request_sends_device_code_to_token_endpoint() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return APPROVED
+
+    with httpx.Client(
+        base_url="https://app.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        wait_for_credentials(client, DEVICE, sleep=lambda _: None)
+
+    assert len(requests) == 1
+    assert requests[0].url.path == "/api/v1/cli/device/token/"
+    assert json.loads(requests[0].content) == {"device_code": "device-secret"}
+
+
+def test_polling_stops_at_expiration_boundary() -> None:
+    ticks = iter([0.0, 900.0])
+    with pytest.raises(StudioLoginError, match="expired"):
+        wait_for_credentials(
+            studio([]), DEVICE, sleep=lambda _: None, clock=lambda: next(ticks)
+        )
+
+
+def test_rate_limited_poll_increases_wait() -> None:
+    waits: list[float] = []
+    limited = httpx.Response(429, json={"error": "rate_limited"})
+
+    assert (
+        wait_for_credentials(studio([limited, APPROVED]), DEVICE, sleep=waits.append)
+        == CREDENTIALS
+    )
+    assert waits == [0.0, 5.0]
+
+
+def test_expired_token_response_stops_polling() -> None:
+    expired = httpx.Response(400, json={"error": "expired_token"})
+    with pytest.raises(StudioLoginError, match="expired"):
+        wait_for_credentials(studio([expired]), DEVICE, sleep=lambda _: None)
+
+
+def test_non_object_token_error_reports_a_login_error() -> None:
+    malformed = httpx.Response(400, json=["access_denied"])
+
+    with pytest.raises(StudioLoginError, match="status 400, error unknown"):
+        wait_for_credentials(studio([malformed]), DEVICE, sleep=lambda _: None)
+
+
+def test_environment_values_include_workspace_authorization_configuration() -> None:
+    assert env_values(CREDENTIALS) == {
+        "SUPERVAIZE_API_KEY": API_KEY,
+        "SUPERVAIZE_WORKSPACE_ID": "acme",
+        "SUPERVAIZE_API_URL": "https://app.test",
+        "SUPERVAIZER_WORKSPACE_AUTH_REQUIRED": "true",
+        "SUPERVAIZER_WORKSPACE_AUTH_ISSUER": "https://studio.test",
+        "SUPERVAIZER_WORKSPACE_AUTH_JWKS_URL": "https://app.test/w/acme/api/v1/workspace-agent-grants/jwks/",
+    }
+
+
+def test_carriage_return_in_credential_is_refused() -> None:
+    with pytest.raises(StudioLoginError, match="not valid"):
+        env_values({**CREDENTIALS, "workspace_id": "acme\rEVIL=1"})
+
+
+def test_repeated_slow_down_responses_keep_increasing_poll_interval() -> None:
+    waits: list[float] = []
+    slow_down = httpx.Response(400, json={"error": "slow_down"})
+
+    assert (
+        wait_for_credentials(
+            studio([slow_down, slow_down, APPROVED]), DEVICE, sleep=waits.append
+        )
+        == CREDENTIALS
+    )
+    assert waits == [0.0, 5.0, 10.0]
+
+
+def test_env_file_replaces_existing_value_with_equals_sign(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("SUPERVAIZE_API_KEY=old=value\nOTHER=keep\n", encoding="utf-8")
+
+    write_env_file(env_file, {"SUPERVAIZE_API_KEY": "new"})
+
+    assert env_file.read_text(encoding="utf-8") == (
+        "OTHER=keep\nSUPERVAIZE_API_KEY=new\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "response", [httpx.Response(400, text="invalid json"), httpx.Response(400, json={})]
+)
+def test_token_error_without_error_code_reports_unknown(
+    response: httpx.Response,
+) -> None:
+    with pytest.raises(StudioLoginError, match="status 400, error unknown"):
+        wait_for_credentials(studio([response]), DEVICE, sleep=lambda _: None)

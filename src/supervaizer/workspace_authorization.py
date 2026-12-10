@@ -315,7 +315,7 @@ def _validate_claim_times(
     leeway_seconds: int,
     now: int,
 ) -> None:
-    if claims.exp + leeway_seconds < now:
+    if claims.exp + leeway_seconds <= now:
         raise WorkspaceAuthorizationError(
             "workspace_authorization_expired",
             "Workspace authorization token is expired",

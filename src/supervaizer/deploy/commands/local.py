@@ -62,7 +62,7 @@ def local_docker(
 
     # Determine service name
     if name is None:
-        name = Path(source_dir).name.lower().replace("_", "-")
+        name = Path(source_dir).absolute().name.lower().replace("_", "-")
 
     service_name = f"{name}-{env}"
 
@@ -149,7 +149,7 @@ def local_docker(
 
         # Step 8: Display service information
         console.print("\n[bold]Step 8:[/] Service Information")
-        _display_service_info(service_name, service_url, port, secrets)
+        _display_service_info(service_name, service_url, port, secrets, env=env)
 
         console.print("\n[bold green]✓ Local testing completed successfully![/]")
         console.print(f"[bold]Service URL:[/] {service_url}")
@@ -324,7 +324,7 @@ def _display_health_results(results: dict) -> None:
 
 
 def _display_service_info(
-    service_name: str, url: str, port: int, secrets: dict
+    service_name: str, url: str, port: int, secrets: dict, env: str = "dev"
 ) -> None:
     """Display service information."""
     info_table = Table(title="Service Information")
@@ -336,7 +336,7 @@ def _display_service_info(
     info_table.add_row("Port", str(port))
     api_key = secrets["SUPERVAIZER_API_KEY"]
     info_table.add_row("API Key", api_key[:8] + "..." if len(api_key) > 8 else api_key)
-    info_table.add_row("Environment", "dev")
+    info_table.add_row("Environment", env)
 
     console.print(info_table)
 

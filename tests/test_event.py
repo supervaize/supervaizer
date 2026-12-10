@@ -40,16 +40,13 @@ def test_event(event_fixture: Event) -> None:
     assert event_fixture.type == EventType.AGENT_WAKEUP
     assert event_fixture.source == {"test": "value"}
     assert event_fixture.details == {"test": "value"}
-    assert (
-        list(event_fixture.payload.keys()).sort()
-        == [
-            "name",
-            "source",
-            "workspace_id",
-            "event_type",
-            "details",
-        ].sort()
-    )
+    assert set(event_fixture.payload) == {
+        "source",
+        "workspace",
+        "event_type",
+        "object_type",
+        "details",
+    }
 
 
 def test_agent_register_event(agent_fixture: Agent, account_fixture: Account) -> None:
@@ -58,11 +55,21 @@ def test_agent_register_event(agent_fixture: Agent, account_fixture: Account) ->
         account=account_fixture,
         polling=False,
     )
+    default_agent_register_event = AgentRegisterEvent(
+        agent=agent_fixture,
+        account=account_fixture,
+    )
+
     assert isinstance(agent_register_event, AgentRegisterEvent)
     assert agent_register_event.type == EventType.AGENT_REGISTER
     assert agent_register_event.source == {"agent": agent_fixture.slug}
     assert agent_register_event.details["name"] == "agentName"
     assert agent_register_event.details["polling"] is False
+    assert default_agent_register_event.details["polling"] is True
+    assert agent_register_event.payload["source"] == {"agent": agent_fixture.slug}
+    assert agent_register_event.payload["workspace"] == account_fixture.workspace_id
+    assert agent_register_event.payload["event_type"] == EventType.AGENT_REGISTER.value
+    assert agent_register_event.payload["object_type"] == "agent"
 
 
 def test_server_register_event(
@@ -78,6 +85,14 @@ def test_server_register_event(
     assert server_register_event.details == server_fixture.registration_info
 
 
+def test_server_register_payload_object_type(
+    server_fixture: Server, account_fixture: Account
+) -> None:
+    event = ServerRegisterEvent(server=server_fixture, account=account_fixture)
+
+    assert event.payload["object_type"] == "server"
+
+
 def test_case_start_event(case_fixture: Case, account_fixture: Account) -> None:
     case_start_event = CaseStartEvent(
         case=case_fixture,
@@ -90,6 +105,7 @@ def test_case_start_event(case_fixture: Case, account_fixture: Account) -> None:
         "case": case_fixture.id,
     }
     assert case_start_event.details == case_fixture.registration_info
+    assert case_start_event.payload["object_type"] == "case"
 
 
 def test_case_update_event(
@@ -109,6 +125,8 @@ def test_case_update_event(
         "case": case_fixture.id,
     }
     assert case_update_event.details == case_node_update_fixture.registration_info
+    assert case_update_event.payload["workspace"] == account_fixture.workspace_id
+    assert case_update_event.payload["object_type"] == "case"
 
 
 def test_job_start_confirmation_event(
@@ -122,6 +140,7 @@ def test_job_start_confirmation_event(
     assert job_start_confirmation_event.type == EventType.JOB_START_CONFIRMATION
     assert job_start_confirmation_event.source == {"job": job_fixture.id}
     assert job_start_confirmation_event.details == job_fixture.registration_info
+    assert job_start_confirmation_event.payload["object_type"] == "job"
 
 
 def test_job_finished_event(job_fixture: Job, account_fixture: Account) -> None:
@@ -177,6 +196,11 @@ def test_event_payload_json_encodable_with_metadata_datetime(
             [EntityStatus.COMPLETED, EntityStatus.FAILED],
             EventType.JOB_ERROR,
         ),
+        (
+            EntityStatus.COMPLETED,
+            [EntityStatus.COMPLETED, EntityStatus.FAILED, EntityStatus.COMPLETED],
+            EventType.JOB_END,
+        ),
     ],
 )
 def test_job_finished_event_uses_latest_response_status(
@@ -196,4 +220,5 @@ def test_job_finished_event_uses_latest_response_status(
 
     assert event.type == expected_type
     assert event.source == {"job": job_fixture.id}
+    assert event.payload["object_type"] == "job"
     assert event.details == job_fixture.registration_info
