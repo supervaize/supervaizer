@@ -18,7 +18,7 @@ import supervaizer.workspace_authorization as authorization
     ("expiry", "issued_at", "error_code"),
     [
         (94, None, "workspace_authorization_expired"),
-        (95, None, None),
+        (95, None, "workspace_authorization_expired"),
         (96, None, None),
         (200, 104, None),
         (200, 105, None),

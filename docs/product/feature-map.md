@@ -270,7 +270,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Studio sends the token with the controller call.
   2. The controller verifies issuer, signature, and claims before the handler runs.
 - Expected result: The handler receives a verified workspace context. Bootstrap binding calls skip the token.
-- Important states: Token missing or verifier not configured: `-32030`. A configured verifier still checks tokens in local mode, and those tokens need `agent.server_agent_id`, which exists only after Studio registration, so they cannot succeed in local mode.
+- Important states: Token missing or verifier not configured: `-32030`. The verifier rejects a token when the current time reaches `exp` plus the configured leeway. A configured verifier still checks tokens in local mode, and those tokens need `agent.server_agent_id`, which exists only after Studio registration, so they cannot succeed in local mode.
 - Source: `src/supervaizer/workspace_authorization.py`, `docs/2026_05_WORKSPACE_AGENT_GRANTS.md`
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_routes.py`
 - Known caveats: Workspace and tenant slugs are routing hints, not authorization.
