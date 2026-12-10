@@ -102,7 +102,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. Fetch `/.well-known/agents.json`.
   2. Fetch the card URL for one slug.
-- Expected result: The list names every agent. A card includes the `supervaizer` extension with the registration object. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page.
+- Expected result: The list names every agent. A card includes the `supervaizer` extension with the registration object. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page. The authentication description identifies the API key and workspace-token requirements.
 - Important states: `version_info.changelog_url` is present only when the agent sets `release_notes_url`. There is no logo route and no `/changelog/{slug}` route.
 - Source: `src/supervaizer/protocol/a2a/routes.py`, `src/supervaizer/protocol/a2a/model.py`
 - Verification: `tests/test_a2a.py`, `tests/test_registration_only_agents.py`
