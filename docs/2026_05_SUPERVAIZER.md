@@ -400,7 +400,9 @@ controller = Controller(agents=[agent], account=account, server_id=server_id)
 async def start(request: ActionRequest) -> ActionResult: ...
 
 
-response = await dispatch_json_rpc(controller, body, workspace_authorization_token=token)
+response = await dispatch_json_rpc(
+    controller, body, workspace_authorization_token=token
+)
 ```
 
 Surface handlers return A2UI documents. Action handlers perform business logic and return typed effects, optionally with a full `job_state` snapshot for sync convergence.

@@ -42,7 +42,9 @@ controller = Controller(agents=[agent], account=account, server_id="my-server")
 async def start(request: ActionRequest) -> ActionResult: ...
 
 
-response = await dispatch_json_rpc(controller, body, workspace_authorization_token=token)
+response = await dispatch_json_rpc(
+    controller, body, workspace_authorization_token=token
+)
 ```
 
 | Field | Role |
