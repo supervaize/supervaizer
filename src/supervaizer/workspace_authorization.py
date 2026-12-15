@@ -154,7 +154,7 @@ def build_local_mode_workspace_context(
         workspace_slug=request_workspace.slug,
         agent_id=str(agent.id),
         agent_slug=agent_slug,
-        server_id=str(server.server_id),
+        server_id=_server_id(server),
         scopes=list(required_scopes),
     )
 
@@ -196,7 +196,8 @@ def verify_workspace_authorization_for_request(
     claims = _verify_signed_token(
         token=token,
         settings=settings,
-        expected_audience=settings.audience or f"supervaizer-server:{server.server_id}",
+        expected_audience=settings.audience
+        or f"supervaizer-server:{_server_id(server)}",
     )
     _validate_claims_against_request(
         claims=claims,
@@ -394,7 +395,18 @@ def _expected_server_id(server: Any, settings: WorkspaceAuthorizationSettings) -
     audience_prefix = "supervaizer-server:"
     if settings.audience and settings.audience.startswith(audience_prefix):
         return settings.audience[len(audience_prefix) :]
-    return str(server.server_id)
+    return _server_id(server)
+
+
+def _server_id(server: Any) -> str:
+    server_id = server.server_id
+    if server_id is None:
+        raise WorkspaceAuthorizationError(
+            "workspace_authorization_server_id_missing",
+            "Workspace authorization needs a server_id: pass server_id= to "
+            "Controller, or set the audience to 'supervaizer-server:<server_id>'",
+        )
+    return str(server_id)
 
 
 def _expected_agent_id(agent: Any) -> str:

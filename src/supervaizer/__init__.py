@@ -23,6 +23,7 @@ install_loguru_backend()
 _EXPORTS: dict[str, tuple[str, str | None]] = {
     "protocol": ("supervaizer.protocol", None),
     "Account": ("supervaizer.account", "Account"),
+    "Controller": ("supervaizer.controller_registry", "Controller"),
     "Agent": ("supervaizer.agent", "Agent"),
     "AgentResponse": ("supervaizer.agent", "AgentResponse"),
     "ApiError": ("supervaizer.common", "ApiError"),
