@@ -13,6 +13,14 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
+
+from supervaizer.account import Account
+from supervaizer.account_service import send_event_sync
+from supervaizer.event import Event
+from supervaizer.server import Server
+
+from . import WAKEUP_EVENT_RESPONSE
 
 PACKAGE_DIR = Path(__file__).parent.parent / "src" / "supervaizer"
 MANIFEST = tomllib.loads((PACKAGE_DIR / "core_manifest.toml").read_text())
@@ -193,3 +201,27 @@ def test_core_account_client_runs_without_server_dependencies(tmp_path: Path) ->
     _copy_core(tmp_path / "vendored_core")
     result = _run(_SMOKE_SCRIPT, str(tmp_path))
     assert result.returncode == 0, result.stderr
+
+
+def test_event_send_success_needs_demjson3(
+    account_fixture: Account,
+    event_fixture: Event,
+    server_fixture: Server,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Known gap: a successful send decodes ``response.text`` with demjson3.
+
+    The embedded core imports without demjson3, but this path then raises. Flip
+    this test when the decoding of ``ApiSuccess`` string details is decided.
+    """
+    monkeypatch.setitem(sys.modules, "demjson3", None)
+    mock_post = mocker.patch("supervaizer.account_service._sync_httpx_client.post")
+    mock_post.return_value.status_code = 200
+    mock_post.return_value.text = str(WAKEUP_EVENT_RESPONSE)
+    mock_post.return_value.raise_for_status = mocker.Mock()
+
+    with pytest.raises(ImportError, match="demjson3 is required"):
+        send_event_sync(
+            account=account_fixture, sender=server_fixture, event=event_fixture
+        )
