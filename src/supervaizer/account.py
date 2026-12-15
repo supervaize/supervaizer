@@ -17,24 +17,24 @@ from typing import TYPE_CHECKING, Any, ClassVar, Union, cast
 import httpx
 from pydantic import ConfigDict, Field, field_validator
 
-from supervaizer.__version__ import VERSION
-from supervaizer.common import ApiError, ApiResult, ApiSuccess, SvBaseModel
-from supervaizer.context import ContextClient
-from supervaizer.contracts import (
+from .__version__ import VERSION
+from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel
+from .context import ContextClient
+from .contracts import (
     BillableConsumption,
     CaseSnapshot,
     ConsumptionReceipt,
 )
-from supervaizer.event import JobRefreshRequestedEvent, JobUpdatedEvent
-from supervaizer.telemetry import Telemetry
+from .event import JobRefreshRequestedEvent, JobUpdatedEvent
+from .telemetry import Telemetry
 
 if TYPE_CHECKING:
-    from supervaizer.agent import Agent
-    from supervaizer.case import Case, CaseNodeUpdate
-    from supervaizer.event import Event
-    from supervaizer.job import Job
-    from supervaizer.server import Server
-from supervaizer.common import log
+    from .agent import Agent
+    from .case import Case, CaseNodeUpdate
+    from .event import Event
+    from .job import Job
+    from .server import Server
+from .common import log
 
 
 class AccountAbstract(SvBaseModel):
@@ -201,7 +201,7 @@ class Account(AccountAbstract):
             Request exception if the request fails.
         """
         # Import here to avoid circular imports
-        from supervaizer.account_service import send_event as service_send_event
+        from .account_service import send_event as service_send_event
 
         return await service_send_event(self, sender, event)
 
@@ -211,7 +211,7 @@ class Account(AccountAbstract):
         event: "Event",
     ) -> ApiResult:
         """Send an event from sync-only contexts."""
-        from supervaizer.account_service import send_event_sync as service_send_event
+        from .account_service import send_event_sync as service_send_event
 
         return service_send_event(self, sender, event)
 
@@ -355,7 +355,7 @@ class Account(AccountAbstract):
         Tested in tests/test_report_consumption.py
         """
         # Import here so importing Account does not build the shared HTTP clients.
-        from supervaizer import account_service
+        from . import account_service
 
         return await account_service.report_consumption(
             self, agent_slug, records, workspace_id
@@ -379,7 +379,7 @@ class Account(AccountAbstract):
             pydantic.ValidationError: invalid record, or 0 or more than 200.
         """
         # Import here so importing Account does not build the shared HTTP clients.
-        from supervaizer import account_service
+        from . import account_service
 
         return account_service.report_consumption_sync(
             self, agent_slug, records, workspace_id
@@ -399,7 +399,7 @@ class Account(AccountAbstract):
             - Sends a ServerRegisterEvent to the Supervaize Control API
         """
         # Import here to avoid circular imports
-        from supervaizer.event import ServerRegisterEvent
+        from .event import ServerRegisterEvent
 
         event = ServerRegisterEvent(server=server, account=self)
         result = await self.send_event(sender=server, event=event)
@@ -407,7 +407,7 @@ class Account(AccountAbstract):
 
     def register_server_sync(self, server: "Server") -> ApiResult:
         """Register a server from sync-only startup code."""
-        from supervaizer.event import ServerRegisterEvent
+        from .event import ServerRegisterEvent
 
         event = ServerRegisterEvent(server=server, account=self)
         result = self.send_event_sync(sender=server, event=event)
@@ -483,27 +483,27 @@ class Account(AccountAbstract):
                       ApiError with error details if request fails
         """
         # Import here to avoid circular imports
-        from supervaizer.event import AgentRegisterEvent
+        from .event import AgentRegisterEvent
 
         event = AgentRegisterEvent(agent=agent, account=self, polling=polling)
         return await self.send_event(agent, event)
 
     def register_agent_sync(self, agent: "Agent", polling: bool = True) -> ApiResult:
         """Send a registration event from sync-only contexts."""
-        from supervaizer.event import AgentRegisterEvent
+        from .event import AgentRegisterEvent
 
         event = AgentRegisterEvent(agent=agent, account=self, polling=polling)
         return self.send_event_sync(agent, event)
 
     async def send_start_case(self, case: "Case") -> ApiResult:
         # Import here to avoid circular imports
-        from supervaizer.event import CaseStartEvent
+        from .event import CaseStartEvent
 
         event = CaseStartEvent(case=case, account=self)
         return await self.send_event(case, event)
 
     def send_start_case_sync(self, case: "Case") -> ApiResult:
-        from supervaizer.event import CaseStartEvent
+        from .event import CaseStartEvent
 
         event = CaseStartEvent(case=case, account=self)
         return self.send_event_sync(case, event)
@@ -515,7 +515,7 @@ class Account(AccountAbstract):
         log.debug(f"[send_update_case] CaseRef {case} with update {update}")
         log.debug(f"[send_update_case] {type(case)}")
         log.debug(f"[send_update_case] {type(update)}")
-        from supervaizer.event import CaseUpdateEvent
+        from .event import CaseUpdateEvent
 
         event = CaseUpdateEvent(case=case, update=update, account=self)
         return await self.send_event(update, event)
@@ -526,7 +526,7 @@ class Account(AccountAbstract):
         log.debug(f"[send_update_case] CaseRef {case} with update {update}")
         log.debug(f"[send_update_case] {type(case)}")
         log.debug(f"[send_update_case] {type(update)}")
-        from supervaizer.event import CaseUpdateEvent
+        from .event import CaseUpdateEvent
 
         event = CaseUpdateEvent(case=case, update=update, account=self)
         return self.send_event_sync(update, event)

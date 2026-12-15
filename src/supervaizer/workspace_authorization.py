@@ -24,8 +24,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from pydantic import Field, ValidationError, field_validator
 
-from supervaizer.common import is_local_mode
-from supervaizer.contracts import (
+from .common import is_local_mode
+from .contracts import (
     ContractModel,
     VerifiedWorkspaceContext,
     WorkspaceAuthorizationSettings,

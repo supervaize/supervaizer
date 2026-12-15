@@ -21,14 +21,12 @@ import traceback
 from collections.abc import Callable
 from typing import Any, TextIO, TypeVar, cast
 
-import demjson3
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from loguru import logger
 from pydantic import BaseModel
 
-log = logger.bind(module="supervaize")
+from .logging_interface import log
 
 T = TypeVar("T")
 STRUCTURED_LOG_FORMAT_ENV = "SUPERVAIZER_LOG_FORMAT"
@@ -181,6 +179,15 @@ class ApiSuccess(ApiResult):
     ) -> None:
         log_message = "✅ "
         if isinstance(detail, str):
+            # Optional dependency: the embeddable core does not import demjson3 at
+            # import time, so a missing install fails here with a clear error.
+            try:
+                import demjson3
+            except ImportError as exc:
+                raise ImportError(
+                    "demjson3 is required to decode a string ApiSuccess detail; "
+                    "install demjson3 or pass a dict detail"
+                ) from exc
             result = demjson3.decode(detail, return_errors=True)
             detail = {"object": result.object}
             id = result.object.get("id") or None

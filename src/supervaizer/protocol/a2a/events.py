@@ -11,12 +11,17 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from fastapi import Request
+    from ...server import Server
 
-    from supervaizer.server import Server
+
+class DisconnectAware(Protocol):
+    """The part of a web request that ``stream_events`` uses (FastAPI ``Request``)."""
+
+    async def is_disconnected(self) -> bool: ...
+
 
 A2A_EFFECT_EVENT = "supervaizer.effect"
 DEFAULT_QUEUE_SIZE = 100
@@ -47,7 +52,7 @@ def publish_event(server: Server, event: str, data: dict[str, Any]) -> None:
 async def stream_events(
     server: Server,
     *,
-    request: Request | None = None,
+    request: DisconnectAware | None = None,
 ) -> AsyncIterator[dict[str, str]]:
     queue = subscribe_events(server)
     try:

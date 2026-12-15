@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Embeddable core manifest** (PR #PRNUM). `src/supervaizer/core_manifest.toml` lists the modules that import with only `pydantic`, `httpx`, `cryptography` and `websockets`, with relative imports, so another package can vendor them. `tests/test_core_manifest.py` imports them in a subprocess without FastAPI, loguru, demjson3 and the other server libraries. See [`docs/2026_12_EMBEDDABLE_CORE.md`](2026_12_EMBEDDABLE_CORE.md).
+- **Core logging interface** (PR #PRNUM). `supervaizer.logging_interface` holds `CoreLogger`, `StdlibLogger` and `set_log_backend`. Core modules log through it. `supervaizer.common.log` is unchanged for callers.
+
+### Changed
+
+- **No new behaviour for server installs** (PR #PRNUM). Importing `supervaizer` installs the loguru backend, so log output is the same. `supervaizer.protocol.a2a` loads `create_routes`, `create_controller_routes` and the agent card helpers on first access. Importing `supervaizer.protocol.a2a.controller` no longer loads the routes. `demjson3` loads when `ApiSuccess` decodes a string detail, and a missing install raises an `ImportError` that names it. `stream_events` accepts any object with `is_disconnected()`, such as a FastAPI `Request`.
+
 ## [2.0.1] - 2026-12-08
 
 ### Changed

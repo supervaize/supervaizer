@@ -13,16 +13,16 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from supervaizer.__version__ import VERSION
-from supervaizer.common import SvBaseModel
-from supervaizer.contracts import CaseSnapshot, EventType
-from supervaizer.lifecycle import EntityStatus
+from .__version__ import VERSION
+from .common import SvBaseModel
+from .contracts import CaseSnapshot, EventType
+from .lifecycle import EntityStatus
 
 if TYPE_CHECKING:
-    from supervaizer.agent import Agent
-    from supervaizer.case import Case, CaseNodeUpdate
-    from supervaizer.job import Job
-    from supervaizer.server import Server
+    from .agent import Agent
+    from .case import Case, CaseNodeUpdate
+    from .job import Job
+    from .server import Server
 
 
 class AbstractEvent(SvBaseModel):
