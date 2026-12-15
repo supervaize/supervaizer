@@ -387,6 +387,22 @@ def start_job(request: ActionRequest) -> ActionResult:
     )
 ```
 
+`Server` keeps its handlers in a `Controller` (`server.controller`). `@server.action`, `@server.surface`, `register_action` and `register_surface` delegate to it. A program that has no FastAPI app, such as a controller that dials out to Studio, builds a `Controller` itself and registers the same handlers; see [Embeddable core](2026_12_EMBEDDABLE_CORE.md#controller-without-fastapi).
+
+```python
+from supervaizer import Controller
+from supervaizer.protocol.a2a.controller import dispatch_json_rpc
+
+controller = Controller(agents=[agent], account=account, server_id=server_id)
+
+
+@controller.action("job.start", agent_slug=agent.slug)
+async def start(request: ActionRequest) -> ActionResult: ...
+
+
+response = await dispatch_json_rpc(controller, body, workspace_authorization_token=token)
+```
+
 Surface handlers return A2UI documents. Action handlers perform business logic and return typed effects, optionally with a full `job_state` snapshot for sync convergence.
 
 A handler can return the typed model or a plain dict; the SDK validates both. A surface result needs `surface` and `document`; `a2ui_version` and `a2ui_catalog_version` are optional. An action result needs `status` (`ok` or `error`).

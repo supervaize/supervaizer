@@ -29,3 +29,51 @@ Core modules log through `supervaizer.logging_interface.log`. The default backen
 ## A2A package
 
 `supervaizer.protocol.a2a` resolves `create_routes`, `create_controller_routes`, `create_agent_card`, `create_agents_list` and `create_health_data` on first access. Importing `supervaizer.protocol.a2a.controller` does not load the routes.
+
+## Controller without FastAPI
+
+`supervaizer.Controller` (module `controller_registry`, in the manifest) holds what `dispatch_json_rpc` reads. It imports no web framework.
+
+```python
+controller = Controller(agents=[agent], account=account, server_id="my-server")
+
+
+@controller.action("job.start", agent_slug=agent.slug)
+async def start(request: ActionRequest) -> ActionResult: ...
+
+
+response = await dispatch_json_rpc(controller, body, workspace_authorization_token=token)
+```
+
+| Field | Role |
+| --- | --- |
+| `agents` | The agents it serves. Any object with `slug`, `id`, `server_agent_id`, `registration` and `parameters_setup` fits (`ControllerAgent`); `Agent` is not in the core. |
+| `account` | The Studio account. Also read as `supervisor_account`. With an account, the local-mode bypass of workspace tokens is off. |
+| `server_id` | Builds the default token audience `supervaizer-server:<id>` and local-mode contexts. When authorization needs it and it is missing, dispatch answers `workspace_authorization_server_id_missing` (JSON-RPC `-32030`). |
+| `private_key` | RSA key that decrypts job parameters. Without it, a request with encrypted parameters logs an error that names `private_key` and answers `invalid_encrypted_agent_parameters`. |
+| `workspace_authorization` | `WorkspaceAuthorizationSettings` (issuer, audience, public key or JWKS URL). `Controller` rejects invalid settings. It does not read the environment. |
+| `event_sink` | Receives dispatch events (see below). |
+| `action_handlers`, `surface_handlers` | The registries, keyed by `(agent_slug, id)`. |
+
+`register_action`, `register_surface`, `@controller.action` and `@controller.surface` behave as on `Server`. `dispatch_json_rpc`, `register_action_handler` and `register_surface_handler` accept a `Controller` or a `Server`.
+
+`Server` builds a `Controller` and keeps it in step: assigning `server.agents`, `supervisor_account`, `private_key`, `server_id` or `workspace_authorization` updates `server.controller`. `Server` alone holds the web app (routes, middleware, host, port, `public_url`, API key, A2A and admin switches), the RSA public key, the Studio registration and handshake, the scheduled-step loop, and the agent method handlers it registers on the controller at start.
+
+### Events
+
+Dispatch publishes one `supervaizer.effect` event after each action. A `Controller` sends it to `event_sink`, any object with `publish(event, data)`.
+
+- `Server` uses a `SubscriberEventSink` that feeds the `/a2a/events` SSE stream. `app.state.event_subscribers` is the same set.
+- A `Controller` with **no sink** drops the event, adds one to `controller.dropped_event_count` and logs one WARNING at the first drop. Nothing is silent, and nothing fails: the action result already carries the same `effects`. A sink that raises makes the action answer `Action handler failed`, as before.
+- `SubscriberEventSink` also works without FastAPI: pass it as `event_sink`, then use `subscribe_events(controller)` or `stream_events(controller)`.
+
+## No side effects at import
+
+The listed modules change no global state at import:
+
+- `account_service` and `context` build their shared `httpx` clients on first use and register the `atexit` close hook then. `account_service._httpx_client`, `account_service._sync_httpx_client` and `context._sync_httpx_client` stay module attributes: the first access builds the client.
+- `account_service` no longer sets the `httpx` logger to `DEBUG`. `supervaizer.server` sets it at import, so server installs keep the same logs.
+
+## Not in the core yet
+
+A controller can register handlers and dispatch with the core only. It still lacks the Studio side of a dial-out: an outbound channel client, a pairing client, and a `ControllerAgent` implementation (the core has no `Agent`, so the host supplies one). The agent card helpers (`create_agent_card`) and `Agent` itself are outside the core.
