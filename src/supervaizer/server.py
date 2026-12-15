@@ -11,7 +11,6 @@
 # https://mozilla.org/MPL/2.0/.
 
 import asyncio
-import logging
 import os
 import secrets
 import time
@@ -101,10 +100,6 @@ from supervaizer.workspace_authorization import (
 )
 
 insp = inspect
-
-# Server installs keep transport-level httpx debug logging. The embeddable core
-# never sets it: `account_service` is a manifest module with no import side effects.
-logging.getLogger("httpx").setLevel(logging.DEBUG)
 
 # Server attributes that the controller mirrors, mapped to the controller name.
 _CONTROLLER_MIRRORED_ATTRIBUTES = {

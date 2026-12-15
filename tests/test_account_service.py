@@ -12,7 +12,9 @@
 
 
 import json
+import threading
 
+import httpx
 import pytest
 from httpx import ConnectError, Headers, HTTPStatusError, Request, Response
 from pytest_mock import MockerFixture
@@ -349,3 +351,26 @@ def test_close_httpx_client_sync_is_idempotent(
 
     assert fake_async_client.close_calls == 1
     assert fake_sync_client.close_calls == 2
+
+
+def test_the_shared_sync_client_is_built_once_across_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(account_service, "_sync_httpx_client", raising=False)
+    barrier = threading.Barrier(8)
+    clients: list[httpx.Client] = []
+
+    def build() -> None:
+        barrier.wait()
+        clients.append(account_service._sync_client())
+
+    threads = [threading.Thread(target=build) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    try:
+        assert len({id(client) for client in clients}) == 1
+    finally:
+        clients[0].close()

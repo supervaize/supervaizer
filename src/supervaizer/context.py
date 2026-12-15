@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import threading
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 
 ContextScope = Literal["workspace", "mission"]
 
+_CLIENT_LOCK = threading.Lock()
+
 
 def _sync_client() -> httpx.Client:
     """Build the shared client on first use, so that import has no side effect.
@@ -27,16 +30,17 @@ def _sync_client() -> httpx.Client:
     ``_sync_httpx_client`` is a module attribute that resolves through
     ``__getattr__`` and then lives in the module namespace.
     """
-    client = globals().get("_sync_httpx_client")
-    if client is None:
-        client = httpx.Client(
-            transport=httpx.HTTPTransport(
-                retries=int(os.getenv("SUPERVAIZE_HTTP_MAX_RETRIES", "2"))
+    with _CLIENT_LOCK:
+        client = globals().get("_sync_httpx_client")
+        if client is None:
+            client = httpx.Client(
+                transport=httpx.HTTPTransport(
+                    retries=int(os.getenv("SUPERVAIZE_HTTP_MAX_RETRIES", "2"))
+                )
             )
-        )
-        globals()["_sync_httpx_client"] = client
-        atexit.register(close_httpx_client_sync)
-    return client
+            globals()["_sync_httpx_client"] = client
+            atexit.register(close_httpx_client_sync)
+        return client
 
 
 def __getattr__(name: str) -> Any:

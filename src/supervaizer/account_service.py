@@ -16,7 +16,9 @@
 
 import asyncio
 import atexit
+import logging
 import os
+import threading
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, NoReturn, Union
 
@@ -36,11 +38,19 @@ from .contracts import (
     ConsumptionReport,
     ConsumptionReportResponse,
 )
+from .logging_interface import is_server_install
+
+logger = logging.getLogger("httpx")
+if is_server_install():
+    # Server installs keep transport-level httpx debug logs. An embedded copy of
+    # this module never sets the level: `is_server_install()` is False there.
+    logger.setLevel(logging.DEBUG)
 
 # The shared clients are built on first use, not at import: an embedded copy of
-# this module sets no logger level, builds no client and registers no exit hook
-# at import. `_httpx_client` and `_sync_httpx_client` are module attributes
-# that resolve through `__getattr__` and then live in the module namespace.
+# this module builds no client and registers no exit hook at import.
+# `_httpx_client` and `_sync_httpx_client` are module attributes that resolve
+# through `__getattr__` and then live in the module namespace.
+_CLIENT_LOCK = threading.Lock()
 
 
 def _max_retries() -> int:
@@ -48,23 +58,25 @@ def _max_retries() -> int:
 
 
 def _async_client() -> httpx.AsyncClient:
-    client = globals().get("_httpx_client")
-    if client is None:
-        client = httpx.AsyncClient(
-            transport=httpx.AsyncHTTPTransport(retries=_max_retries())
-        )
-        globals()["_httpx_client"] = client
-        _register_exit_hook()
-    return client
+    with _CLIENT_LOCK:
+        client = globals().get("_httpx_client")
+        if client is None:
+            client = httpx.AsyncClient(
+                transport=httpx.AsyncHTTPTransport(retries=_max_retries())
+            )
+            globals()["_httpx_client"] = client
+            _register_exit_hook()
+        return client
 
 
 def _sync_client() -> httpx.Client:
-    client = globals().get("_sync_httpx_client")
-    if client is None:
-        client = httpx.Client(transport=httpx.HTTPTransport(retries=_max_retries()))
-        globals()["_sync_httpx_client"] = client
-        _register_exit_hook()
-    return client
+    with _CLIENT_LOCK:
+        client = globals().get("_sync_httpx_client")
+        if client is None:
+            client = httpx.Client(transport=httpx.HTTPTransport(retries=_max_retries()))
+            globals()["_sync_httpx_client"] = client
+            _register_exit_hook()
+        return client
 
 
 def _register_exit_hook() -> None:

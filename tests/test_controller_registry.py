@@ -420,3 +420,37 @@ def test_server_keeps_its_controller_in_step_with_reassigned_attributes(
     setattr(server_fixture, name, value)
 
     assert getattr(server_fixture.controller, controller_name) is value
+
+
+def test_names_that_lived_in_the_a2a_controller_module_still_import() -> None:
+    from supervaizer.protocol.a2a.controller import (
+        ActionHandler,
+        ActionHandlerKey,
+        SurfaceHandler,
+        SurfaceHandlerKey,
+        dispatch_json_rpc,
+        register_action_handler,
+        register_surface_handler,
+    )
+    from supervaizer.protocol.a2a.events import (
+        publish_event,
+        stream_events,
+        subscribe_events,
+        unsubscribe_events,
+    )
+
+    assert ActionHandlerKey == SurfaceHandlerKey == tuple[str, str]
+    assert all(
+        callable(item)
+        for item in (
+            ActionHandler,
+            SurfaceHandler,
+            dispatch_json_rpc,
+            register_action_handler,
+            register_surface_handler,
+            publish_event,
+            stream_events,
+            subscribe_events,
+            unsubscribe_events,
+        )
+    )

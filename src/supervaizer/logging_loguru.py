@@ -15,11 +15,12 @@ from __future__ import annotations
 
 from loguru import logger
 
-from supervaizer.logging_interface import set_log_backend
+from supervaizer.logging_interface import mark_server_install, set_log_backend
 
 log = logger.bind(module="supervaize")
 
 
 def install_loguru_backend() -> None:
     """Route every core module's ``log`` calls to loguru."""
+    mark_server_install()
     set_log_backend(log)

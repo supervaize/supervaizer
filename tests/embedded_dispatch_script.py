@@ -42,6 +42,7 @@ for module in sys.argv[3:]:
 atexit.register = real_register  # type: ignore[assignment]
 
 assert logging.getLogger("httpx").level == httpx_level, "import changed the httpx level"
+assert not sys.modules["vendored_core.logging_interface"].is_server_install()
 assert not exit_hooks, f"import registered exit hooks: {exit_hooks}"
 for module_name, client_name in (
     ("vendored_core.account_service", "_httpx_client"),

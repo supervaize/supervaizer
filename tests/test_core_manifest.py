@@ -233,8 +233,12 @@ def _httpx_level_after(statement: str) -> str:
     return result.stdout.strip()
 
 
-def test_server_install_keeps_the_httpx_debug_level() -> None:
-    assert _httpx_level_after("import supervaizer.server") == str(logging.DEBUG)
+@pytest.mark.parametrize(
+    "module",
+    ["supervaizer.account_service", "supervaizer.rule_controls", "supervaizer.server"],
+)
+def test_server_install_keeps_the_httpx_debug_level(module: str) -> None:
+    assert _httpx_level_after(f"import {module}") == str(logging.DEBUG)
 
 
 def test_contract_imports_leave_the_httpx_level_alone() -> None:

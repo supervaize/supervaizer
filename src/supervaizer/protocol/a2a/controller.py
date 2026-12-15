@@ -29,8 +29,10 @@ from ...contracts import (
 )
 from ...controller_registry import (
     ActionHandler,
+    ActionHandlerKey,  # noqa: F401 - public name of this module since 2.0
     Controller,
     SurfaceHandler,
+    SurfaceHandlerKey,  # noqa: F401 - public name of this module since 2.0
     resolve_controller,
 )
 from ...workspace_authorization import (
