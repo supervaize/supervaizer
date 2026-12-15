@@ -22,9 +22,9 @@ Core modules log through `supervaizer.logging_interface.log`. The default backen
 
 `configure_controller_logging` and the `log.add` and `log.remove` calls need the loguru backend.
 
-## `demjson3`
+## JSON decoding
 
-`ApiSuccess` decodes a string `detail` with `demjson3`. The core imports it inside that function, so a missing install fails with an `ImportError` that names `demjson3`. `account_service.send_event` and `Account.send_telemetry` pass `response.text`, a string, so a program that sends events needs `demjson3` installed.
+`ApiSuccess` decodes a string `detail` with the standard library `json.loads`. The SDK no longer depends on `demjson3`. Numbers follow standard JSON, so `0.30000000000000004` is a `float`. A string that is not valid JSON raises `json.JSONDecodeError`.
 
 ## A2A package
 

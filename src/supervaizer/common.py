@@ -166,8 +166,10 @@ class ApiSuccess(ApiResult):
     ApiSuccess is a class that extends ApiResult.
     It is used to return a success response from the API.
 
-    If the detail is a string, it is decoded as a JSON object: Expects a JSON object with a
-    key "object" and a value of the JSON object to return.
+    If the detail is a string, it is decoded with the standard library ``json.loads``
+    and returned as ``{"object": <decoded JSON object>}``. Numbers follow standard
+    JSON: ``0.1`` is a ``float``. A string that is not a valid JSON object raises
+    ``json.JSONDecodeError`` (or ``AttributeError`` for JSON that is not an object).
     If the detail is a dictionary, it is used as is.
 
 
@@ -179,18 +181,9 @@ class ApiSuccess(ApiResult):
     ) -> None:
         log_message = "✅ "
         if isinstance(detail, str):
-            # Optional dependency: the embeddable core does not import demjson3 at
-            # import time, so a missing install fails here with a clear error.
-            try:
-                import demjson3
-            except ImportError as exc:
-                raise ImportError(
-                    "demjson3 is required to decode a string ApiSuccess detail; "
-                    "install demjson3 or pass a dict detail"
-                ) from exc
-            result = demjson3.decode(detail, return_errors=True)
-            detail = {"object": result.object}
-            id = result.object.get("id") or None
+            decoded = json.loads(detail)
+            detail = {"object": decoded}
+            id = decoded.get("id") or None
             if id is not None:
                 log_message += f"{message} : {id}"
             else:

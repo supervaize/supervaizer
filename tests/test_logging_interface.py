@@ -7,6 +7,7 @@
 """Logging interface and lazy imports of the embeddable core."""
 
 import importlib
+import json
 import logging
 import subprocess
 import sys
@@ -95,21 +96,29 @@ def test_stdlib_logger_satisfies_the_core_interface() -> None:
     assert logging_interface.log is log
 
 
-def test_api_success_string_detail_names_missing_demjson3(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "demjson3", None)
+def test_api_success_string_detail_uses_standard_json_numbers() -> None:
+    success = ApiSuccess(
+        message="ok", detail='{"id": "1", "price": 0.30000000000000004, "n": 1e2}'
+    )
 
-    with pytest.raises(ImportError, match="demjson3 is required"):
-        ApiSuccess(message="ok", detail='{"id": "1"}')
+    assert success.id == "1"
+    assert success.detail == {
+        "object": {"id": "1", "price": 0.30000000000000004, "n": 100.0}
+    }
+    assert type(success.detail["object"]["price"]) is float
 
 
-def test_api_success_dict_detail_does_not_need_demjson3(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "demjson3", None)
+@pytest.mark.parametrize(
+    "detail", ["not json", "", "{'a': 1}", "{a: 1}", '{"a": 1,}', '{"a": 1} extra']
+)
+def test_api_success_rejects_what_standard_json_rejects(detail: str) -> None:
+    with pytest.raises(json.JSONDecodeError):
+        ApiSuccess(message="ok", detail=detail)
 
-    assert ApiSuccess(message="ok", detail={"id": "1"}).detail == {"id": "1"}
+
+def test_api_success_json_that_is_not_an_object_has_no_id() -> None:
+    with pytest.raises(AttributeError):
+        ApiSuccess(message="ok", detail="[1, 2]")
 
 
 def test_a2a_package_keeps_its_exports_and_loads_routes_lazily() -> None:

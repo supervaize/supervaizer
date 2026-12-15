@@ -7,6 +7,7 @@
 """The embeddable core imports with only pydantic, httpx, cryptography, websockets."""
 
 import ast
+import json
 import subprocess
 import sys
 import tomllib
@@ -69,12 +70,7 @@ account = Account(workspace_id="w1", api_key="k", api_url="https://example.com")
 assert account.url_event == "https://example.com/w/w1/api/v1/ctrl-events/"
 assert ApiSuccess(message="ok", detail={{"id": "1"}}).detail == {{"id": "1"}}
 log.bind(key="value").warning("embedded {{}}", "log")
-try:
-    ApiSuccess(message="ok", detail='{{"id": "1"}}')
-except ImportError as error:
-    assert "demjson3" in str(error)
-else:
-    raise AssertionError("expected an ImportError that names demjson3")
+assert ApiSuccess(message="ok", detail='{{"id": "1"}}').id == "1"
 """
 
 
@@ -203,25 +199,21 @@ def test_core_account_client_runs_without_server_dependencies(tmp_path: Path) ->
     assert result.returncode == 0, result.stderr
 
 
-def test_event_send_success_needs_demjson3(
+def test_event_send_success_does_not_need_demjson3(
     account_fixture: Account,
     event_fixture: Event,
     server_fixture: Server,
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Known gap: a successful send decodes ``response.text`` with demjson3.
-
-    The embedded core imports without demjson3, but this path then raises. Flip
-    this test when the decoding of ``ApiSuccess`` string details is decided.
-    """
     monkeypatch.setitem(sys.modules, "demjson3", None)
     mock_post = mocker.patch("supervaizer.account_service._sync_httpx_client.post")
     mock_post.return_value.status_code = 200
-    mock_post.return_value.text = str(WAKEUP_EVENT_RESPONSE)
+    mock_post.return_value.text = json.dumps(WAKEUP_EVENT_RESPONSE)
     mock_post.return_value.raise_for_status = mocker.Mock()
 
-    with pytest.raises(ImportError, match="demjson3 is required"):
-        send_event_sync(
-            account=account_fixture, sender=server_fixture, event=event_fixture
-        )
+    result = send_event_sync(
+        account=account_fixture, sender=server_fixture, event=event_fixture
+    )
+
+    assert result.id == WAKEUP_EVENT_RESPONSE["id"]
