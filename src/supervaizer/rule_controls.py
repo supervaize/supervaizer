@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 import httpx
 
-from supervaizer.account_service import _httpx_client
+from supervaizer.account_service import _async_client
 from supervaizer.contracts import (
     ActionRequest,
     JobStartRequest,
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from supervaizer.case import Case
 
 T = TypeVar("T")
+# Server code, not the embeddable core: build the shared client at import, as before.
+_httpx_client = _async_client()
 _PENDING_GATES: dict[str, RuleCheckpointGate] = {}
 _DELIVERED_DECISIONS: dict[str, RuleCheckpointResume] = {}
 # Early decisions wait milliseconds for their waiter, so past this many newer

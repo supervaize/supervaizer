@@ -20,10 +20,29 @@ if TYPE_CHECKING:
 
 ContextScope = Literal["workspace", "mission"]
 
-_sync_httpx_transport = httpx.HTTPTransport(
-    retries=int(os.getenv("SUPERVAIZE_HTTP_MAX_RETRIES", "2"))
-)
-_sync_httpx_client = httpx.Client(transport=_sync_httpx_transport)
+
+def _sync_client() -> httpx.Client:
+    """Build the shared client on first use, so that import has no side effect.
+
+    ``_sync_httpx_client`` is a module attribute that resolves through
+    ``__getattr__`` and then lives in the module namespace.
+    """
+    client = globals().get("_sync_httpx_client")
+    if client is None:
+        client = httpx.Client(
+            transport=httpx.HTTPTransport(
+                retries=int(os.getenv("SUPERVAIZE_HTTP_MAX_RETRIES", "2"))
+            )
+        )
+        globals()["_sync_httpx_client"] = client
+        atexit.register(close_httpx_client_sync)
+    return client
+
+
+def __getattr__(name: str) -> Any:
+    if name == "_sync_httpx_client":
+        return _sync_client()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class ContextCitation(SvBaseModel):
@@ -83,7 +102,7 @@ class ContextClient:
             payload["scope"] = scope
         if tags:
             payload["tags"] = tags
-        response = _sync_httpx_client.post(
+        response = _sync_client().post(
             self._url("search"), headers=self.account.api_headers, json=payload
         )
         response.raise_for_status()
@@ -103,7 +122,7 @@ class ContextClient:
         self._add_mission_id(payload, mission_id)
         if query:
             payload["query"] = query
-        response = _sync_httpx_client.post(
+        response = _sync_client().post(
             self._url("open"), headers=self.account.api_headers, json=payload
         )
         response.raise_for_status()
@@ -166,7 +185,6 @@ def open(
 
 
 def close_httpx_client_sync() -> None:
-    _sync_httpx_client.close()
-
-
-atexit.register(close_httpx_client_sync)
+    client = globals().get("_sync_httpx_client")
+    if client is not None:
+        client.close()

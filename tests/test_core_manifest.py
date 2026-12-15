@@ -8,6 +8,7 @@
 
 import ast
 import json
+import logging
 import subprocess
 import sys
 import tomllib
@@ -197,6 +198,47 @@ def test_core_account_client_runs_without_server_dependencies(tmp_path: Path) ->
     _copy_core(tmp_path / "vendored_core")
     result = _run(_SMOKE_SCRIPT, str(tmp_path))
     assert result.returncode == 0, result.stderr
+
+
+def test_embedded_controller_dispatches_without_server_dependencies(
+    tmp_path: Path,
+) -> None:
+    _copy_core(tmp_path / "vendored_core")
+    modules = [
+        f"vendored_core.{_dotted(path)}" for path in MODULES if path != "__version__.py"
+    ]
+    modules.append("vendored_core.__version__")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(Path(__file__).parent / "embedded_dispatch_script.py"),
+            str(tmp_path),
+            json.dumps([*FORBIDDEN_PACKAGES, "supervaizer"]),
+            *modules,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+
+
+def _httpx_level_after(statement: str) -> str:
+    code = f"import logging; {statement}; print(logging.getLogger('httpx').level)"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    return result.stdout.strip()
+
+
+def test_server_install_keeps_the_httpx_debug_level() -> None:
+    assert _httpx_level_after("import supervaizer.server") == str(logging.DEBUG)
+
+
+def test_contract_imports_leave_the_httpx_level_alone() -> None:
+    assert _httpx_level_after("import supervaizer.contracts") == str(logging.NOTSET)
 
 
 def test_event_send_success_does_not_need_demjson3(
