@@ -48,6 +48,27 @@ for module in sys.argv[2:]:
     importlib.import_module(module)
 """
 
+_SMOKE_SCRIPT = """
+import sys
+
+sys.path.insert(0, sys.argv[1])
+for name in {forbidden!r}:
+    sys.modules[name] = None
+from vendored_core.account import Account
+from vendored_core.common import ApiSuccess, log
+
+account = Account(workspace_id="w1", api_key="k", api_url="https://example.com")
+assert account.url_event == "https://example.com/w/w1/api/v1/ctrl-events/"
+assert ApiSuccess(message="ok", detail={{"id": "1"}}).detail == {{"id": "1"}}
+log.bind(key="value").warning("embedded {{}}", "log")
+try:
+    ApiSuccess(message="ok", detail='{{"id": "1"}}')
+except ImportError as error:
+    assert "demjson3" in str(error)
+else:
+    raise AssertionError("expected an ImportError that names demjson3")
+"""
+
 
 def _dotted(path: str) -> str:
     parts = path.removesuffix(".py").split("/")
@@ -110,6 +131,21 @@ def test_manifest_lists_existing_files_once() -> None:
         assert (PACKAGE_DIR / relative).is_file(), relative
 
 
+def _run(script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            script.format(forbidden=[*FORBIDDEN_PACKAGES, "supervaizer"]),
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def test_manifest_modules_import_without_server_dependencies(tmp_path: Path) -> None:
     vendored = tmp_path / "vendored_core"
     _copy_core(vendored)
@@ -117,37 +153,13 @@ def test_manifest_modules_import_without_server_dependencies(tmp_path: Path) -> 
         f"vendored_core.{_dotted(path)}" for path in MODULES if path != "__version__.py"
     ]
     modules.append("vendored_core.__version__")
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            "-c",
-            _IMPORT_SCRIPT.format(forbidden=FORBIDDEN_PACKAGES),
-            str(tmp_path),
-            *modules,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run(_IMPORT_SCRIPT, str(tmp_path), *modules)
     assert result.returncode == 0, result.stderr
 
 
 def test_import_blocking_catches_a_forbidden_import(tmp_path: Path) -> None:
     (tmp_path / "bad.py").write_text("import loguru\n")
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            "-c",
-            _IMPORT_SCRIPT.format(forbidden=FORBIDDEN_PACKAGES),
-            str(tmp_path),
-            "bad",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run(_IMPORT_SCRIPT, str(tmp_path), "bad")
     assert result.returncode != 0
     assert "loguru" in result.stderr
 
@@ -175,3 +187,9 @@ def test_manifest_module_imports_follow_the_rules(relative: str) -> None:
             assert root in sys.stdlib_module_names or root in ALLOWED_THIRD_PARTY, (
                 f"{relative}:{node.lineno} imports {root}"
             )
+
+
+def test_core_account_client_runs_without_server_dependencies(tmp_path: Path) -> None:
+    _copy_core(tmp_path / "vendored_core")
+    result = _run(_SMOKE_SCRIPT, str(tmp_path))
+    assert result.returncode == 0, result.stderr
