@@ -21,7 +21,9 @@ from ..common import log
 from ..controller_registry import Controller
 from ..protocol.a2a.controller import (
     SUPERVAIZER_ACTION_INVOKE_METHOD,
-    dispatch_json_rpc,
+    JsonRpcResponse,
+    PreparedCall,
+    prepare_json_rpc,
 )
 from .dedupe import (
     JOB_START_TTL_SECONDS,
@@ -120,23 +122,10 @@ class CallRunner:
 
     async def _answer(self, frame: RequestFrame, deadline: float) -> None:
         rpc_id = frame.body.get("id")
-        request_key = json.dumps(["request", frame.id])
-        try:
-            cached = await self._lookup(request_key)
-            if cached is not None:
-                await self._deliver(frame.id, cached, deadline)
-                return
-        except Exception:
-            # Without the store the channel cannot know whether this request ran.
-            log.exception("[Channel] Dedupe store read failed. id={}", frame.id)
-            await self._deliver(frame.id, _store_failure(rpc_id), deadline)
-            return
-
-        job_key = _job_start_key(frame.body)
-        execution = self._execution(frame, job_key or request_key, job_key)
+        work = self._spawn(self._resolve(frame))
         margin = min(_DEADLINE_MARGIN_SECONDS, frame.deadline_ms / 10_000)
         remaining = deadline - margin - asyncio.get_running_loop().time()
-        done, _ = await asyncio.wait({execution}, timeout=max(remaining, 0))
+        done, _ = await asyncio.wait({work}, timeout=max(remaining, 0))
         if not done:
             log.warning("[Channel] Request passed its deadline. id={}", frame.id)
             await self._deliver(
@@ -145,24 +134,66 @@ class CallRunner:
                 deadline,
             )
             # The handler goes on: keep its real answer for a repeat of this id.
-            await self._remember(request_key, {**await execution, "id": rpc_id})
+            body, key = await work
+            if key is not None:
+                await self._remember(key, body)
             return
-        await self._finish(
-            frame.id, request_key, {**execution.result(), "id": rpc_id}, deadline
-        )
+        body, key = work.result()
+        if key is None:
+            await self._deliver(frame.id, body, deadline)
+        else:
+            await self._finish(frame.id, key, body, deadline)
+
+    async def _resolve(self, frame: RequestFrame) -> tuple[dict[str, Any], str | None]:
+        """Return the answer of one request, and the key that must keep it.
+
+        The workspace check comes first: a refused request reads no stored answer,
+        joins no running call, and leaves nothing behind.
+        """
+        rpc_id = frame.body.get("id")
+        # The check needs the audience and agent ids of the registration.
+        await self._ready.wait()
+        try:
+            prepared = await prepare_json_rpc(
+                self._controller,
+                frame.body,
+                workspace_authorization_token=frame.workspace_authorization,
+            )
+            if isinstance(prepared, JsonRpcResponse):
+                return _response_body(prepared), None
+        except Exception:
+            log.exception("[Channel] Dispatch failed. id={}", frame.id)
+            return _dispatch_failure(rpc_id), None
+        # A kept answer belongs to the workspace, agent and action that made it.
+        request_key = json.dumps(["request", frame.id, *prepared.scope])
+        try:
+            cached = await self._lookup(request_key)
+        except Exception:
+            # Without the store the channel cannot know whether this request ran.
+            log.exception("[Channel] Dedupe store read failed. id={}", frame.id)
+            return _store_failure(rpc_id), None
+        if cached is not None:
+            return cached, None
+        job_key = _job_start_key(frame.body)
+        execution = self._execution(frame, prepared, job_key or request_key, job_key)
+        return {**await execution, "id": rpc_id}, request_key
 
     def _execution(
-        self, frame: RequestFrame, key: str, job_key: str | None
+        self,
+        frame: RequestFrame,
+        prepared: PreparedCall,
+        key: str,
+        job_key: str | None,
     ) -> asyncio.Task[dict[str, Any]]:
         running = self._running.get(key)
         if running is None:
-            running = self._spawn(self._execute(frame, job_key))
+            running = self._spawn(self._execute(frame, prepared, job_key))
             self._running[key] = running
             running.add_done_callback(lambda _: self._running.pop(key, None))
         return running
 
     async def _execute(
-        self, frame: RequestFrame, job_key: str | None
+        self, frame: RequestFrame, prepared: PreparedCall, job_key: str | None
     ) -> dict[str, Any]:
         if job_key is not None:
             try:
@@ -172,20 +203,11 @@ class CallRunner:
                 return _store_failure(frame.body.get("id"))
             if cached is not None:
                 return cached
-        await self._ready.wait()
         try:
-            response = await dispatch_json_rpc(
-                self._controller,
-                frame.body,
-                workspace_authorization_token=frame.workspace_authorization,
-            )
-            body = response.model_dump(mode="json")
+            body = _response_body(await prepared.run())
         except Exception:
             log.exception("[Channel] Dispatch failed. id={}", frame.id)
-            return error_body(
-                frame.body.get("id"), "Dispatch failed", code="dispatch_failed"
-            )
-        body = {k: v for k, v in body.items() if v is not None or k == "id"}
+            return _dispatch_failure(frame.body.get("id"))
         # A failed job.start is not kept: Studio may try the same key again.
         if job_key is not None and body.get("result", {}).get("status") == "ok":
             await self._remember(job_key, body, JOB_START_TTL_SECONDS)
@@ -219,6 +241,16 @@ class CallRunner:
     ) -> None:
         self._outbox[request_id] = (body, deadline)
         await self.flush()
+
+
+def _response_body(response: JsonRpcResponse) -> dict[str, Any]:
+    """Return the response as it goes into a frame: no null member but ``id``."""
+    body = response.model_dump(mode="json")
+    return {k: v for k, v in body.items() if v is not None or k == "id"}
+
+
+def _dispatch_failure(rpc_id: Any) -> dict[str, Any]:
+    return error_body(rpc_id, "Dispatch failed", code="dispatch_failed")
 
 
 def _store_failure(rpc_id: Any) -> dict[str, Any]:

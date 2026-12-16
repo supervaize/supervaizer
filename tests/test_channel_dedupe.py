@@ -14,6 +14,7 @@ import pytest
 import respx
 
 from supervaizer.channel import MemoryDedupeStore, calls
+from supervaizer.protocol.a2a.controller import PreparedCall
 
 from .fake_controller import HandlerLog, action_body, build_controller
 from .fake_studio import FakeStudio, Running, mock_events, until
@@ -21,7 +22,10 @@ from .fake_studio import FakeStudio, Running, mock_events, until
 pytestmark = pytest.mark.asyncio
 
 # Literal on purpose: a durable store holds these keys across SDK upgrades.
-REQUEST_KEY = '["request", "req-1"]'
+REQUEST_KEY = (
+    '["request", "req-1", "supervaizer/action.invoke", "workspace-1", '
+    '"embedded-agent", "job.start"]'
+)
 JOB_KEY = '["job.start", "workspace-1", "embedded-agent", "job:7:start"]'
 
 
@@ -177,12 +181,22 @@ async def test_a_failed_job_key_read_runs_nothing_and_keeps_the_ids() -> None:
     assert handler.calls == []
 
 
-async def test_a_failed_dispatch_is_answered_and_can_be_tried_again(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def broken(*args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError("dispatch broke")
+async def broken_preparation(*args: Any, **kwargs: Any) -> Any:
+    raise RuntimeError("check broke")
 
+
+async def prepared_with_a_broken_run(*args: Any, **kwargs: Any) -> Any:
+    async def run() -> Any:
+        raise RuntimeError("run broke")
+
+    scope = ("supervaizer/action.invoke", "workspace-1", "embedded-agent", "job.start")
+    return PreparedCall(scope=scope, run=run)
+
+
+@pytest.mark.parametrize("broken", [broken_preparation, prepared_with_a_broken_run])
+async def test_a_failed_dispatch_is_answered_and_can_be_tried_again(
+    monkeypatch: pytest.MonkeyPatch, broken: Any
+) -> None:
     handler = HandlerLog()
     body = action_body(idempotency_key="job:7:start")
     async with (
@@ -191,7 +205,7 @@ async def test_a_failed_dispatch_is_answered_and_can_be_tried_again(
     ):
         connection = await running.connection()
         with monkeypatch.context() as patch:
-            patch.setattr(calls, "dispatch_json_rpc", broken)
+            patch.setattr(calls, "prepare_json_rpc", broken)
             await connection.request("req-a", body)
             failed = await connection.response()
         await connection.request("req-b", body)

@@ -8,6 +8,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from functools import partial
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -89,6 +92,15 @@ class JsonRpcResponse(ContractModel):
     error: JsonRpcError | None = None
 
 
+@dataclass(frozen=True)
+class PreparedCall:
+    """A request that passed validation and the workspace check. Nothing ran yet."""
+
+    # (method, workspace id, agent slug, action or surface)
+    scope: tuple[str, str, str, str]
+    run: Callable[[], Awaitable[JsonRpcResponse]]
+
+
 def register_action_handler(
     server: Controller | Server,
     action: str,
@@ -127,6 +139,25 @@ async def dispatch_json_rpc(
 
     The first argument keeps its pre-``Controller`` name, ``server``.
     """
+    prepared = await prepare_json_rpc(
+        server, body, workspace_authorization_token=workspace_authorization_token
+    )
+    if isinstance(prepared, JsonRpcResponse):
+        return prepared
+    return await prepared.run()
+
+
+async def prepare_json_rpc(
+    server: Controller | Server,
+    body: dict[str, Any],
+    *,
+    workspace_authorization_token: str | None = None,
+) -> PreparedCall | JsonRpcResponse:
+    """Validate and authorize one request, without running it.
+
+    Returns the error response of a refused request. A caller that keeps answers
+    calls this before it gives a kept answer back.
+    """
     controller = resolve_controller(server)
     try:
         request = JsonRpcRequest.model_validate(body)
@@ -139,7 +170,7 @@ async def dispatch_json_rpc(
         )
 
     if request.method == SUPERVAIZER_ACTION_INVOKE_METHOD:
-        return await _dispatch_action(
+        return await _prepare_action(
             controller,
             request,
             workspace_authorization_token=workspace_authorization_token,
@@ -154,7 +185,7 @@ async def dispatch_json_rpc(
     ):
         return _invalid_encrypted_agent_parameters(request.id)
     if request.method == SUPERVAIZER_SURFACE_LOAD_METHOD:
-        return await _dispatch_surface(
+        return await _prepare_surface(
             controller,
             request,
             workspace_authorization_token=workspace_authorization_token,
@@ -167,12 +198,12 @@ async def dispatch_json_rpc(
     )
 
 
-async def _dispatch_action(
+async def _prepare_action(
     controller: Controller,
     request: JsonRpcRequest,
     *,
     workspace_authorization_token: str | None = None,
-) -> JsonRpcResponse:
+) -> PreparedCall | JsonRpcResponse:
     try:
         action_request = _validate_action_request(request.params)
     except ValidationError as exc:
@@ -207,6 +238,25 @@ async def _dispatch_action(
     action_request = action_request.model_copy(
         update={"workspace_authorization": verified_workspace}
     )
+    return PreparedCall(
+        scope=(
+            request.method,
+            action_request.workspace.id,
+            action_request.agent_slug,
+            action_request.action,
+        ),
+        run=partial(
+            _run_action, controller, request, action_request, verified_workspace
+        ),
+    )
+
+
+async def _run_action(
+    controller: Controller,
+    request: JsonRpcRequest,
+    action_request: ActionRequest,
+    verified_workspace: VerifiedWorkspaceContext | None,
+) -> JsonRpcResponse:
     envelope = action_request.encrypted_agent_parameters
     if envelope is not None:
         try:
@@ -323,12 +373,12 @@ def _invalid_encrypted_agent_parameters(
     )
 
 
-async def _dispatch_surface(
+async def _prepare_surface(
     controller: Controller,
     request: JsonRpcRequest,
     *,
     workspace_authorization_token: str | None = None,
-) -> JsonRpcResponse:
+) -> PreparedCall | JsonRpcResponse:
     try:
         surface_request = _validate_surface_request(request.params)
     except ValidationError as exc:
@@ -365,6 +415,22 @@ async def _dispatch_surface(
     surface_request = surface_request.model_copy(
         update={"workspace_authorization": verified_workspace}
     )
+    return PreparedCall(
+        scope=(
+            request.method,
+            surface_request.workspace.id,
+            surface_request.agent_slug,
+            surface_request.surface,
+        ),
+        run=partial(_run_surface, controller, request, surface_request),
+    )
+
+
+async def _run_surface(
+    controller: Controller,
+    request: JsonRpcRequest,
+    surface_request: SurfaceRequest,
+) -> JsonRpcResponse:
 
     handler = controller.surface_handlers.get((
         surface_request.agent_slug,

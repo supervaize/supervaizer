@@ -85,7 +85,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 | `request.id` | every request | 150 s |
 | `idempotency_key`, with workspace and agent | `job.start` only | 24 h, when the result has `status: ok` |
 
-`job.sync` and generic actions are never deduplicated by `idempotency_key`. A `job.start` that fails, or that answers `status: error`, is not kept, so Studio can try the same key again. A repeated request is answered from the store without a new token check: only Studio can send on the channel.
+`job.sync` and generic actions are never deduplicated by `idempotency_key`. A `job.start` that fails, or that answers `status: error`, is not kept, so Studio can try the same key again. The SDK checks the workspace token of each request before it reads the store or joins a running call, so a repeat needs a valid token too. A refused request gets the refusal, and nothing is stored for it. A stored answer is bound to the request id, method, workspace id, agent slug and action or surface.
 
 The default `MemoryDedupeStore` is lost when the process stops. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs. When it raises on `put`, the SDK logs the error and keeps that answer in the process memory until it expires or the process stops.
 
