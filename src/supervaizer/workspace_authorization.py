@@ -551,15 +551,15 @@ def _load_public_key_from_jwks(
             int(JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS),
         )
         return public_key
-    public_key = _find_jwks_key(jwks, key_id)
-    if public_key is None:
+    found = _find_jwks_key(jwks, key_id)
+    if found is None:
         _drop_jwks_key(jwks_url, key_id)
         raise WorkspaceAuthorizationError(
             "workspace_authorization_unknown_kid",
             "Workspace authorization JWKS has no key matching token kid",
         )
-    _cache_jwks_key(jwks_url, key_id, public_key)
-    return public_key
+    _cache_jwks_key(jwks_url, key_id, found)
+    return found
 
 
 def _stale_jwks_key(cached: _CachedKey) -> WorkspaceAuthorizationPublicKey:

@@ -102,9 +102,7 @@ def test_load_public_key_reports_missing_configuration() -> None:
 def test_jwks_cache_evicts_the_least_recently_used_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cache: OrderedDict[
-        tuple[str, str], authorization.WorkspaceAuthorizationPublicKey
-    ] = OrderedDict()
+    cache: OrderedDict[tuple[str, str], authorization._CachedKey] = OrderedDict()
     monkeypatch.setattr(authorization, "_JWKS_KEY_CACHE", cache)
     monkeypatch.setattr(authorization, "JWKS_KEY_CACHE_MAX_SIZE", 2)
     url = "https://studio.example.test/jwks"
@@ -114,13 +112,18 @@ def test_jwks_cache_evicts_the_least_recently_used_key(
 
     authorization._cache_jwks_key(url, "first", first)
     authorization._cache_jwks_key(url, "second", second)
-    assert authorization._get_cached_jwks_key(url, "first") is first
+
+    def cached(key_id: str) -> object:
+        entry = authorization._get_cached_jwks_key(url, key_id)
+        return None if entry is None else entry.public_key
+
+    assert cached("first") is first
     authorization._cache_jwks_key(url, "third", third)
 
     assert len(cache) == 2
-    assert authorization._get_cached_jwks_key(url, "second") is None
-    assert authorization._get_cached_jwks_key(url, "first") is first
-    assert authorization._get_cached_jwks_key(url, "third") is third
+    assert cached("second") is None
+    assert cached("first") is first
+    assert cached("third") is third
 
 
 @pytest.mark.parametrize("key_material", [None, "", 42])

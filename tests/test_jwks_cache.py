@@ -16,6 +16,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
+from pytest_mock import MockerFixture
 
 from supervaizer import workspace_authorization as authorization
 from supervaizer.workspace_authorization import WorkspaceAuthorizationError
@@ -75,9 +76,13 @@ def studio(monkeypatch: pytest.MonkeyPatch) -> Iterator[Studio]:
 
 
 @pytest.fixture
-def warnings(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+def warnings(mocker: MockerFixture) -> list[tuple[Any, ...]]:
+    # ``mocker``, not ``monkeypatch``: ``log`` is a proxy, and monkeypatch would
+    # leave the current backend's method on it for every later test.
     logged: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(authorization.log, "warning", lambda *args: logged.append(args))
+    mocker.patch.object(
+        authorization.log, "warning", side_effect=lambda *args: logged.append(args)
+    )
     return logged
 
 
