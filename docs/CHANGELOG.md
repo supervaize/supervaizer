@@ -26,7 +26,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **Errors in a copy of the embeddable core** (PR #TBD). In a copy that holds only the manifest modules, `protocol.a2a.create_routes` and the other names whose module is not copied now raise `ModuleNotFoundError` that names the module and says that it is not part of the embeddable core. `configure_controller_logging` is server only: with the standard library backend it raises `RuntimeError` instead of `AttributeError`, and changes nothing. Server installs behave as before.
+- **Errors in a copy of the embeddable core** (PR #228). In a copy that holds only the manifest modules, `protocol.a2a.create_routes` and the other names whose module is not copied now raise `ModuleNotFoundError` that names the module and says that it is not part of the embeddable core. `configure_controller_logging` is server only: with the standard library backend it raises `RuntimeError` instead of `AttributeError`, and changes nothing. Server installs behave as before.
 
 ## [2.0.1] - 2026-12-08
 
