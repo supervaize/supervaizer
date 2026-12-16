@@ -20,7 +20,7 @@ Core modules log through `supervaizer.logging_interface.log`. The default backen
 
 `import supervaizer` installs the loguru backend (`supervaizer.logging_loguru`). Server installs log exactly as before. A program that embeds the core calls `set_log_backend` to use its own logger.
 
-`configure_controller_logging` and the `log.add` and `log.remove` calls need the loguru backend.
+`configure_controller_logging` is server only: it replaces the sinks of the loguru backend. With the standard library backend it raises `RuntimeError` and changes nothing. `log.add` and `log.remove` also exist only on the loguru backend.
 
 ## JSON decoding
 
@@ -29,6 +29,8 @@ Core modules log through `supervaizer.logging_interface.log`. The default backen
 ## A2A package
 
 `supervaizer.protocol.a2a` resolves `create_routes`, `create_controller_routes`, `create_agent_card`, `create_agents_list` and `create_health_data` on first access. Importing `supervaizer.protocol.a2a.controller` does not load the routes.
+
+The modules that hold these five names are not in the manifest. In a copy, access to one of them raises `ModuleNotFoundError`, which names the missing module and says that it is not part of the embeddable core.
 
 ## Controller without FastAPI
 

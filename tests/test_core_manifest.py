@@ -265,6 +265,74 @@ def test_embedded_controller_dispatches_without_server_dependencies(
     assert result.stdout.strip() == "ok"
 
 
+_A2A_NAMES_SCRIPT = """
+import sys
+
+sys.path.insert(0, sys.argv[1])
+for name in {forbidden!r}:
+    sys.modules[name] = None
+import vendored_core.protocol.a2a as a2a
+
+modules = {{}}
+for name in a2a.__all__:
+    try:
+        getattr(a2a, name)
+    except ImportError as error:
+        assert "not part of the embeddable core" in str(error), str(error)
+        assert error.name in str(error), str(error)
+        modules[name] = error.name.removeprefix("vendored_core.protocol.a2a.")
+    else:
+        raise AssertionError(name + " resolved without its module")
+assert modules["create_routes"] == "routes", modules
+assert modules["create_agent_card"] == "model", modules
+assert not hasattr(a2a, "no_such_name")
+"""
+
+
+def test_core_a2a_names_outside_the_manifest_fail_clearly(tmp_path: Path) -> None:
+    _copy_core(tmp_path / "vendored_core")
+    result = _run(_A2A_NAMES_SCRIPT, str(tmp_path))
+    assert result.returncode == 0, result.stderr
+
+
+def test_core_a2a_names_keep_a_missing_dependency_error(tmp_path: Path) -> None:
+    _copy_core(tmp_path / "vendored_core")
+    routes = tmp_path / "vendored_core" / "protocol" / "a2a" / "routes.py"
+    routes.write_text("import fastapi\n")
+    script = _IMPORT_SCRIPT + "sys.modules['vendored_core.protocol.a2a'].create_routes"
+    result = _run(script, str(tmp_path), "vendored_core.protocol.a2a")
+    assert result.returncode != 0
+    assert "import of fastapi halted" in result.stderr
+    assert "embeddable core" not in result.stderr
+
+
+_CONTROLLER_LOGGING_SCRIPT = """
+import logging
+import sys
+
+sys.path.insert(0, sys.argv[1])
+for name in {forbidden!r}:
+    sys.modules[name] = None
+from vendored_core.common import configure_controller_logging
+
+host = logging.StreamHandler()
+logging.getLogger("supervaizer").addHandler(host)
+try:
+    configure_controller_logging("INFO")
+except RuntimeError as error:
+    assert "server" in str(error) and "loguru" in str(error), str(error)
+else:
+    raise AssertionError("configured logging without the server backend")
+assert logging.getLogger("supervaizer").handlers == [host]
+"""
+
+
+def test_core_controller_logging_refuses_the_stdlib_backend(tmp_path: Path) -> None:
+    _copy_core(tmp_path / "vendored_core")
+    result = _run(_CONTROLLER_LOGGING_SCRIPT, str(tmp_path))
+    assert result.returncode == 0, result.stderr
+
+
 def _httpx_level_after(statement: str) -> str:
     code = f"import logging; {statement}; print(logging.getLogger('httpx').level)"
     result = subprocess.run(
