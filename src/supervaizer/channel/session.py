@@ -67,6 +67,7 @@ class Session:
         self.welcome: WelcomeFrame | None = None
         self.close_reason = ""
         self._socket: Any = None
+        self._waiters: set[asyncio.Future[None]] = set()
         self._state: tuple[str, str | None] = ("ready", None)
         self._state_changed = asyncio.Event()
         self._registered_digest: str | None = None
@@ -74,6 +75,26 @@ class Session:
     @property
     def connected(self) -> bool:
         return self._socket is not None
+
+    async def wait_connected(self) -> None:
+        if self.connected:
+            return
+        waiter = asyncio.get_running_loop().create_future()
+        self._waiters.add(waiter)
+        try:
+            await waiter
+        finally:
+            self._waiters.discard(waiter)
+
+    def wake_waiters(self, error: ChannelError | None = None) -> None:
+        """End every ``wait_connected``: welcomed, or ``error``."""
+        for waiter in self._waiters:
+            if waiter.done():
+                continue
+            if error is None:
+                waiter.set_result(None)
+            else:
+                waiter.set_exception(error)
 
     def set_state(self, state: str, reason: str | None) -> None:
         self._state = (state, reason)
@@ -153,6 +174,7 @@ class Session:
         self.welcome = welcome
         self.calls.max_frame_bytes = welcome.max_frame_bytes
         self._socket = socket
+        self.wake_waiters()
         log.info("[Channel] Connected. session_id={}", welcome.session_id)
         # Responses that wait go first: their callers have a deadline.
         await self.calls.flush()

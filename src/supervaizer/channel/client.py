@@ -22,6 +22,7 @@ from .calls import CallRunner
 from .dedupe import DedupeStore, MemoryDedupeStore
 from .errors import (
     ChannelCredentialRejected,
+    ChannelError,
     ChannelVersionRejected,
     require_secure_url,
 )
@@ -167,6 +168,18 @@ class OutboundChannel:
         """True between ``welcome`` and the end of the connection."""
         return self._session.connected
 
+    async def wait_connected(self) -> None:
+        """Return when the channel is connected: at once, or at the next ``welcome``.
+
+        It also waits through reconnects. After ``run()`` has ended it waits for
+        a new ``run()``, so give it a timeout or watch the ``run()`` task too.
+        Call it from the event loop of ``run()``.
+
+        Raises:
+            ChannelError: ``run()`` ended during the wait.
+        """
+        await self._session.wait_connected()
+
     def set_state(
         self, state: Literal["ready", "degraded"], reason: str | None = None
     ) -> None:
@@ -196,12 +209,17 @@ class OutboundChannel:
         """
         if self._running:
             raise RuntimeError("This OutboundChannel is already running")
-        load_websockets()
-        self._running = True
         try:
-            return await self._reconnect_loop()
+            load_websockets()
+            self._running = True
+            try:
+                return await self._reconnect_loop()
+            finally:
+                await self._close()
         finally:
-            await self._close()
+            self._session.wake_waiters(
+                ChannelError("run() ended before the channel connected")
+            )
 
     async def _reconnect_loop(self) -> ChannelStopReason:
         while not self._stopping.is_set():

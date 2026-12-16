@@ -101,6 +101,17 @@ The default `MemoryDedupeStore` is lost when the process stops. A host that must
 - The controller registers at its first connection, and after a reconnect only when `registration_digest` changed since the last successful registration. Requests wait for that answer.
 - A `job.start` handler answers `status: ok` before the deadline, with `job_state.job.status` `in_progress`. The work goes on after the answer. The result type has no `in_progress` status.
 
+## Know that the channel is connected
+
+`channel.connected` is `True` between the `welcome` of Studio and the end of the connection. `await channel.wait_connected()` returns at once when it is `True`, and else at the next `welcome`. It raises `ChannelError` when `run()` ends during the wait. After `run()` has ended it waits for a new `run()`, so use a timeout:
+
+```python
+run = asyncio.create_task(channel.run())
+await asyncio.wait_for(channel.wait_connected(), 30)
+```
+
+Registration follows the `welcome`. A request that arrives before the registration answer waits for it.
+
 ## How `run()` ends
 
 | Cause | Result |
