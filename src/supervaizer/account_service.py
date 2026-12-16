@@ -38,6 +38,7 @@ from .contracts import (
     ConsumptionReport,
     ConsumptionReportResponse,
 )
+from .job_push import rejected_job_push
 from .logging_interface import is_server_install
 
 logger = logging.getLogger("httpx")
@@ -241,6 +242,8 @@ async def send_event(
         log.error(f"❌ Error sending event {event.type.name}: {e!s}")
         raise
     except httpx.HTTPError as e:
+        if stale := rejected_job_push(event, url_event, e):
+            return stale
         _handle_event_http_error(event, url_event, curl_cmd, e)
 
 
@@ -269,6 +272,8 @@ def send_event_sync(
         log.error(f"❌ Error sending event {event.type.name}: {e!s}")
         raise
     except httpx.HTTPError as e:
+        if stale := rejected_job_push(event, url_event, e):
+            return stale
         _handle_event_http_error(event, url_event, curl_cmd, e)
 
 

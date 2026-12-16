@@ -947,6 +947,31 @@ Rules for a live job page:
 
 Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `cancelling`, `completed`, `failed`, `cancelled`. Studio ignores an unknown job or case status. Studio refuses the v1 event names (`agent.job.status`, `agent.case.update`, ...) for a v2 job.
 
+### A job push that must not be sent again
+
+Studio can answer a job push with HTTP 409 and a `code`. The SDK reads `code` and ignores fields that it does not know. It never sends that push again.
+
+| `code` | SDK | The host |
+| --- | --- | --- |
+| `job_final` | Raises `JobFinalError` (`job_id`, `final_status`, `revision`). | Stops the run of that job, closes the job locally and drops its queued pushes. |
+| `stale_revision` | Returns `StaleRevisionResult` (`job_id`, `revision`, `current_revision`) and logs one warning. | Drops that push and continues. |
+
+```python
+from supervaizer import JobFinalError, StaleRevisionResult
+
+try:
+    result = await account.push_job_update(job_id, job=patch, revision=revision)
+except JobFinalError as final:
+    stop_run(final.job_id)  # your code
+    close_job_locally(final.job_id, final.final_status)  # your code
+    drop_queued_pushes(final.job_id)  # your code
+else:
+    if isinstance(result, StaleRevisionResult):
+        pass  # this push is dropped; the next one uses a higher revision
+```
+
+`JobFinalError` is not an `httpx.HTTPError`, so a handler of network errors does not catch it. `final_status` is the status that Studio holds (today `completed`, `failed`, `cancelled`, `stopped` or `deleted`), or `None`. `StaleRevisionResult` is an `ApiError`. Every other answer raises `httpx.HTTPStatusError` as before.
+
 ## Sync and Offline Semantics
 
 Studio owns operator-facing job lifecycle, but the agent owns actual business state. `job.sync` is the reconciliation point between the two.

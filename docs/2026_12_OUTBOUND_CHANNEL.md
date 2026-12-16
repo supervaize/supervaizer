@@ -133,6 +133,8 @@ Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..
 
 The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. The host owns the counter and stores it with the job, so that it goes on after a restart. The SDK has no default: an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
 
+Studio can refuse a push for good: `job_final` raises `JobFinalError`, and `stale_revision` returns `StaleRevisionResult`. See [A job push that must not be sent again](2026_05_SUPERVAIZER.md#a-job-push-that-must-not-be-sent-again).
+
 ## Secrets
 
 The SDK logs neither the pairing code nor the credential. `PairingResult.token` is a `SecretStr`. The `websockets` debug log prints request headers, so the channel gives it a logger without DEBUG. The credential travels only over `wss` and `https`; plain `ws` and `http` are accepted for localhost. `pair`, `OutboundChannel` and `StudioEventSink` refuse other URLs, also the URLs that Studio returns.

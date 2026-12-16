@@ -1,0 +1,129 @@
+# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
+#
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+# If a copy of the MPL was not distributed with this file, you can obtain one at
+# https://mozilla.org/MPL/2.0/.
+
+"""The two answers of Studio that mean a job push must not be sent again.
+
+Studio answers HTTP 409 with ``code``: ``job_final`` when the job has ended, or
+``stale_revision`` when it holds a newer push. Every other answer is a plain
+HTTP error. A controller reads ``code`` and ignores fields that it does not know.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from .common import ApiError, log
+from .contracts import EventType
+from .event import Event
+
+
+class JobFinalError(RuntimeError):
+    """Studio holds a final status for this job: stop its run.
+
+    Not an ``httpx.HTTPError``, so that a handler of network errors cannot keep
+    a finished job running.
+
+    Attributes:
+        job_id: Studio job id.
+        final_status: Status that Studio holds, as received, or None.
+        revision: The revision that was pushed, or None.
+    """
+
+    def __init__(
+        self, job_id: str, final_status: str | None, revision: int | None
+    ) -> None:
+        super().__init__(
+            f"Job push rejected: code=job_final job_id={job_id} "
+            f"final_status={final_status} revision={revision}"
+        )
+        self.job_id = job_id
+        self.final_status = final_status
+        self.revision = revision
+
+
+class StaleRevisionResult(ApiError):
+    """Studio dropped this push because it holds a newer one. The run goes on.
+
+    An ``ApiError``, so that code which reads ``ApiError`` fields after a push
+    that did not succeed works. ``payload`` is None: the request body does not
+    go into the text of the result.
+
+    Attributes:
+        job_id: Studio job id.
+        revision: The revision that was pushed, or None.
+        current_revision: The revision that Studio holds, or None.
+    """
+
+    def __init__(
+        self,
+        job_id: str,
+        revision: int | None,
+        current_revision: int | None,
+        *,
+        url: str,
+        exception: httpx.HTTPStatusError,
+    ) -> None:
+        super().__init__(
+            message="Job push dropped: Studio holds a newer revision",
+            code="409",
+            detail={
+                "code": "stale_revision",
+                "job_id": job_id,
+                "revision": revision,
+                "current_revision": current_revision,
+            },
+            exception=exception,
+            url=url,
+        )
+        self.job_id = job_id
+        self.revision = revision
+        self.current_revision = current_revision
+
+
+def rejected_job_push(
+    event: Event, url: str, error: httpx.HTTPError
+) -> StaleRevisionResult | None:
+    """Read the answer of a failed send.
+
+    Returns:
+        The result of a stale push, or None when the failure is any other one.
+
+    Raises:
+        JobFinalError: when Studio says that the job has ended.
+    """
+    if event.type != EventType.JOB_UPDATED:
+        return None
+    if not isinstance(error, httpx.HTTPStatusError) or error.response.status_code != 409:
+        return None
+    body = _json_object(error.response)
+    code = body.get("code")
+    job_id = event.source["job"]
+    revision = event.details.get("revision")
+    if code == "job_final":
+        final = JobFinalError(job_id, body.get("final_status"), revision)
+        log.info(f"[Job push] {final}")
+        # The HTTP error adds nothing, and its text would end up in tracebacks.
+        raise final from None
+    if code != "stale_revision":
+        return None
+    current = body.get("current_revision")
+    if type(current) is not int:
+        current = None
+    log.warning(
+        f"[Job push] Dropped: code=stale_revision job_id={job_id} "
+        f"revision={revision} current_revision={current}"
+    )
+    return StaleRevisionResult(job_id, revision, current, url=url, exception=error)
+
+
+def _json_object(response: httpx.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}

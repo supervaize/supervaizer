@@ -42,6 +42,8 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "ApiError": ("supervaizer.common", "ApiError"),
     "ApiResult": ("supervaizer.common", "ApiResult"),
     "ApiSuccess": ("supervaizer.common", "ApiSuccess"),
+    "JobFinalError": ("supervaizer.job_push", "JobFinalError"),
+    "StaleRevisionResult": ("supervaizer.job_push", "StaleRevisionResult"),
     "Case": ("supervaizer.case", "Case"),
     "CaseNode": ("supervaizer.case", "CaseNode"),
     "CaseNodes": ("supervaizer.case", "CaseNodes"),
