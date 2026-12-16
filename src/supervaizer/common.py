@@ -21,14 +21,12 @@ import traceback
 from collections.abc import Callable
 from typing import Any, TextIO, TypeVar, cast
 
-import demjson3
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from loguru import logger
 from pydantic import BaseModel
 
-log = logger.bind(module="supervaize")
+from .logging_interface import log
 
 T = TypeVar("T")
 STRUCTURED_LOG_FORMAT_ENV = "SUPERVAIZER_LOG_FORMAT"
@@ -168,8 +166,10 @@ class ApiSuccess(ApiResult):
     ApiSuccess is a class that extends ApiResult.
     It is used to return a success response from the API.
 
-    If the detail is a string, it is decoded as a JSON object: Expects a JSON object with a
-    key "object" and a value of the JSON object to return.
+    If the detail is a string, it is decoded with the standard library ``json.loads``
+    and returned as ``{"object": <decoded JSON object>}``. Numbers follow standard
+    JSON: ``0.1`` is a ``float``. A string that is not a valid JSON object raises
+    ``json.JSONDecodeError`` (or ``AttributeError`` for JSON that is not an object).
     If the detail is a dictionary, it is used as is.
 
 
@@ -181,9 +181,9 @@ class ApiSuccess(ApiResult):
     ) -> None:
         log_message = "✅ "
         if isinstance(detail, str):
-            result = demjson3.decode(detail, return_errors=True)
-            detail = {"object": result.object}
-            id = result.object.get("id") or None
+            decoded = json.loads(detail)
+            detail = {"object": decoded}
+            id = decoded.get("id") or None
             if id is not None:
                 log_message += f"{message} : {id}"
             else:

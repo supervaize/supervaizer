@@ -15,6 +15,11 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
+from supervaizer.logging_loguru import install_loguru_backend
+
+# Server installs log through loguru; the embeddable core defaults to stdlib logging.
+install_loguru_backend()
+
 _EXPORTS: dict[str, tuple[str, str | None]] = {
     "protocol": ("supervaizer.protocol", None),
     "Account": ("supervaizer.account", "Account"),

@@ -1,0 +1,35 @@
+# Embeddable core of the Supervaizer SDK.
+#
+# A copy script reads this file and copies each listed file into another
+# package, for example a `_vendor` package. Rules for every listed module:
+#
+# - It imports only the standard library, the `allowed_third_party` packages
+#   and other listed modules.
+# - It imports listed modules with relative imports, never `supervaizer.*`, so
+#   the copy works under any package name.
+# - It imports no logging library. Logging goes through `logging_interface`.
+#
+# `tests/test_core_manifest.py` enforces these rules in the normal test suite.
+# Paths are relative to `src/supervaizer/`. Add a file here only when a listed
+# module needs it at import time.
+
+allowed_third_party = ["pydantic", "httpx", "cryptography", "websockets"]
+
+modules = [
+    "__version__.py",
+    "common.py",
+    "context.py",
+    "contracts.py",
+    "event.py",
+    "lifecycle.py",
+    "logging_interface.py",
+    "telemetry.py",
+    "account.py",
+    "account_service.py",
+    "workspace_authorization.py",
+    "protocol/__init__.py",
+    "protocol/a2a/__init__.py",
+    "protocol/a2a/controller.py",
+    "protocol/a2a/events.py",
+    "protocol/a2a/job_parameters.py",
+]

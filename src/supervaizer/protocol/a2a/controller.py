@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from cryptography.exceptions import InvalidTag
 from pydantic import Field, SecretStr, ValidationError
 
-from supervaizer.common import log
-from supervaizer.contracts import (
+from ...common import log
+from ...contracts import (
     WORKSPACE_BINDING_CREATE_ACTION,
     WORKSPACE_BINDING_CREATE_SURFACE,
     WORKSPACE_BINDING_OPTIONS_ACTION,
@@ -28,18 +28,18 @@ from supervaizer.contracts import (
     VerifiedWorkspaceContext,
     WorkspaceContext,
 )
-from supervaizer.protocol.a2a.events import A2A_EFFECT_EVENT, publish_event
-from supervaizer.protocol.a2a.job_parameters import decrypt_job_parameters
-from supervaizer.workspace_authorization import (
+from ...workspace_authorization import (
     LOCAL_MODE_WORKSPACE_GRANT_ID,
     WorkspaceAuthorizationError,
     build_local_mode_workspace_context,
     local_mode_workspace_authorization_bypassed,
     verify_workspace_authorization_for_request_async,
 )
+from .events import A2A_EFFECT_EVENT, publish_event
+from .job_parameters import decrypt_job_parameters
 
 if TYPE_CHECKING:
-    from supervaizer.server import Server
+    from ...server import Server
 
 SUPERVAIZER_ACTION_INVOKE_METHOD = "supervaizer/action.invoke"
 SUPERVAIZER_SURFACE_LOAD_METHOD = "supervaizer/surface.load"

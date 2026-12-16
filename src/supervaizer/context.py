@@ -13,10 +13,10 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 from pydantic import Field
 
-from supervaizer.common import SvBaseModel
+from .common import SvBaseModel
 
 if TYPE_CHECKING:
-    from supervaizer.account import Account
+    from .account import Account
 
 ContextScope = Literal["workspace", "mission"]
 

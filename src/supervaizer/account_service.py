@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, Union
 
 import httpx
 
-from supervaizer.common import (
+from .common import (
     ApiError,
     ApiResult,
     ApiSuccess,
@@ -31,7 +31,7 @@ from supervaizer.common import (
     is_local_mode,
     log,
 )
-from supervaizer.contracts import (
+from .contracts import (
     BillableConsumption,
     ConsumptionReceipt,
     ConsumptionReport,
@@ -52,12 +52,12 @@ _sync_httpx_transport = httpx.HTTPTransport(
 _sync_httpx_client = httpx.Client(transport=_sync_httpx_transport)
 
 if TYPE_CHECKING:
-    from supervaizer.account import Account
-    from supervaizer.agent import Agent
-    from supervaizer.case import Case, CaseNodeUpdate
-    from supervaizer.event import Event
-    from supervaizer.job import Job
-    from supervaizer.server import Server
+    from .account import Account
+    from .agent import Agent
+    from .case import Case, CaseNodeUpdate
+    from .event import Event
+    from .job import Job
+    from .server import Server
 
 
 def _event_request(

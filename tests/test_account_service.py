@@ -11,6 +11,8 @@
 # https://mozilla.org/MPL/2.0/.
 
 
+import json
+
 import pytest
 from httpx import ConnectError, Headers, HTTPStatusError, Request, Response
 from pytest_mock import MockerFixture
@@ -80,7 +82,7 @@ async def test_send_event_success(
         new=mocker.AsyncMock(),
     )
     mock_post.return_value.status_code = 200
-    mock_post.return_value.text = str(WAKEUP_EVENT_RESPONSE)
+    mock_post.return_value.text = json.dumps(WAKEUP_EVENT_RESPONSE)
     mock_post.return_value.raise_for_status = mocker.Mock()
 
     result = await send_event(
@@ -160,7 +162,7 @@ def test_send_event_sync_success(
 ) -> None:
     mock_post = mocker.patch("supervaizer.account_service._sync_httpx_client.post")
     mock_post.return_value.status_code = 200
-    mock_post.return_value.text = str(WAKEUP_EVENT_RESPONSE)
+    mock_post.return_value.text = json.dumps(WAKEUP_EVENT_RESPONSE)
     mock_post.return_value.raise_for_status = mocker.Mock()
 
     result = send_event_sync(

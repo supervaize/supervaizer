@@ -477,12 +477,6 @@ wheels = [
 ]
 
 [[package]]
-name = "demjson3"
-version = "3.0.6"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f7/d2/6a81a9b5311d50542e11218b470dafd8adbaf1b3e51fc1fddd8a57eed691/demjson3-3.0.6.tar.gz", hash = "sha256:37c83b0c6eb08d25defc88df0a2a4875d58a7809a9650bd6eee7afd8053cdbac", size = 131477, upload-time = "2022-10-22T19:09:05.379Z" }
-
-[[package]]
 name = "deprecated"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2231,7 +2225,6 @@ source = { editable = "." }
 dependencies = [
     { name = "art" },
     { name = "cryptography" },
-    { name = "demjson3" },
     { name = "deprecated" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -2292,7 +2285,6 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'deploy'", specifier = ">=1.43.108" },
     { name = "boto3", marker = "extra == 'dev'", specifier = ">=1.42.73" },
     { name = "cryptography", specifier = ">=49.0.0" },
-    { name = "demjson3", specifier = ">=3.0.0" },
     { name = "deprecated", specifier = ">=1.3.0" },
     { name = "docker", marker = "extra == 'deploy'", specifier = ">=7.2.0" },
     { name = "docker", marker = "extra == 'dev'", specifier = ">=7.0.0" },
