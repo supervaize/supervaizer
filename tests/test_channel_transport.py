@@ -24,6 +24,7 @@ from supervaizer.channel import (
     OutboundChannel,
 )
 from supervaizer.channel.calls import CallRunner
+from supervaizer.channel.transport import load_websockets
 
 from .fake_controller import HandlerLog, action_body, build_controller, signed_token
 from .fake_studio import FakeConnection, FakeStudio, Running, mock_events, until, within
@@ -118,8 +119,16 @@ async def test_an_old_websockets_is_refused_by_version(
     channel = OutboundChannel(
         build_controller(HandlerLog()), ws_url="ws://localhost:1/ws/controllers/"
     )
-    with pytest.raises(ChannelDependencyError, match=r"15\.0 or later.*14\.2"):
+    with pytest.raises(ChannelDependencyError, match=r"15\.0 or later, found 14\.2"):
         await within(channel.run())
+
+
+@pytest.mark.parametrize("version", ["15.0", "15.0.1"])
+def test_websockets_15_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    monkeypatch.setattr(websockets, "__version__", version)
+    assert load_websockets() is websockets
 
 
 async def test_a_redirect_is_not_followed() -> None:
