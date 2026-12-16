@@ -90,8 +90,14 @@ class CallRunner:
                 )
                 continue
             frame = encode_response(request_id, body, self.max_frame_bytes)
-            if not await self._send(frame):
-                self._outbox[request_id] = entry
+            sent = False
+            try:
+                sent = await self._send(frame)
+            finally:
+                # Also on cancellation: the connection can end during a send.
+                if not sent:
+                    self._outbox.setdefault(request_id, entry)
+            if not sent:
                 return
 
     async def drain(self, grace_seconds: float) -> None:
