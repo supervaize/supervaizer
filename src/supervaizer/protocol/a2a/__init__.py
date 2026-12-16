@@ -47,6 +47,16 @@ def __getattr__(name: str) -> Any:
     submodule = _EXPORTS.get(name)
     if submodule is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(import_module(f".{submodule}", __name__), name)
+    try:
+        module = import_module(f".{submodule}", __name__)
+    except ModuleNotFoundError as error:
+        if error.name != f"{__name__}.{submodule}":
+            raise
+        raise ModuleNotFoundError(
+            f"{name} needs the module {error.name}, which is not part of the "
+            "embeddable core. Use a full `supervaizer` install.",
+            name=error.name,
+        ) from error
+    value = getattr(module, name)
     globals()[name] = value
     return value

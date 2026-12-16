@@ -24,6 +24,10 @@ All notable changes to this project will be documented in this file.
 - **`ApiSuccess` decodes a string detail with standard JSON** (PR #222). Number types in `ApiSuccess.detail` now follow standard JSON: a value such as `0.30000000000000004` is a `float` and no longer a `Decimal`, and `1e2` is `100.0` and no longer `100`. A string that is not strict JSON, such as a body with single quotes, unquoted keys, a trailing comma or a comment, now raises `json.JSONDecodeError`. Before, `demjson3` accepted it. The SDK no longer depends on `demjson3`; remove it from your environment if only the SDK needed it.
 - **No new behaviour for server installs** (PR #222). Importing `supervaizer` installs the loguru backend, so log output is the same. `supervaizer.protocol.a2a` loads `create_routes`, `create_controller_routes` and the agent card helpers on first access. Importing `supervaizer.protocol.a2a.controller` no longer loads the routes. `stream_events` accepts any object with `is_disconnected()`, such as a FastAPI `Request`.
 
+### Fixed
+
+- **Errors in a copy of the embeddable core** (PR #TBD). In a copy that holds only the manifest modules, `protocol.a2a.create_routes` and the other names whose module is not copied now raise `ModuleNotFoundError` that names the module and says that it is not part of the embeddable core. `configure_controller_logging` is server only: with the standard library backend it raises `RuntimeError` instead of `AttributeError`, and changes nothing. Server installs behave as before.
+
 ## [2.0.1] - 2026-12-08
 
 ### Changed

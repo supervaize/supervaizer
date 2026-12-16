@@ -50,7 +50,17 @@ def configure_controller_logging(
     *,
     sink: TextIO = sys.stderr,
 ) -> int:
-    """Configure Supervaizer controller logs for local text or Cloud Logging JSON."""
+    """Configure Supervaizer controller logs for local text or Cloud Logging JSON.
+
+    Server only: it replaces the sinks of the loguru backend. An embedded copy of
+    the core keeps the logging setup of its host.
+    """
+    if not (hasattr(log, "add") and hasattr(log, "remove")):
+        raise RuntimeError(
+            "configure_controller_logging is server-only: it needs the loguru "
+            "backend of the server install (`import supervaizer`). In an embedded "
+            "copy, configure the standard library `supervaizer` logger instead."
+        )
     log.remove()
     if structured_logging_enabled():
         return log.add(
