@@ -140,6 +140,7 @@ class FakeStudio:
         self.attempts = 0
         self.reject_status: int | None = None
         self.close_before_welcome: int | None = None
+        self.redirect_to: str | None = None
 
     async def __aenter__(self) -> Self:
         # A server logs the received credential at DEBUG. This one is not under test.
@@ -162,6 +163,10 @@ class FakeStudio:
 
     def _handshake(self, socket: ServerConnection, request: Any) -> Any:
         self.attempts += 1
+        if self.redirect_to is not None:
+            response = socket.respond(302, "moved\n")
+            response.headers["Location"] = self.redirect_to
+            return response
         if self.reject_status is not None:
             return socket.respond(self.reject_status, "no\n")
         if request.headers.get("Authorization") != f"Bearer {CREDENTIAL}":

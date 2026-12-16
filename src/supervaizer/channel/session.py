@@ -20,8 +20,9 @@ from ..common import log
 from ..contracts import CONTROLLER_CONTRACT_VERSION
 from ..controller_registry import Controller
 from .calls import CallRunner
-from .errors import ChannelCredentialRejected
+from .errors import ChannelCredentialRejected, ChannelError
 from .frames import (
+    MAX_RECEIVE_BYTES,
     PROTOCOL_VERSION,
     RequestFrame,
     WelcomeFrame,
@@ -143,8 +144,13 @@ class Session:
         welcome = WelcomeFrame.model_validate_json(
             await asyncio.wait_for(socket.recv(), WELCOME_TIMEOUT_SECONDS)
         )
+        if welcome.max_frame_bytes > MAX_RECEIVE_BYTES:
+            raise ChannelError(
+                f"Studio announced max_frame_bytes={welcome.max_frame_bytes}, and "
+                f"this SDK receives at most {MAX_RECEIVE_BYTES}. Update supervaizer, "
+                "or lower the limit in Studio."
+            )
         self.welcome = welcome
-        socket.protocol.max_message_size = welcome.max_frame_bytes
         self.calls.max_frame_bytes = welcome.max_frame_bytes
         self._socket = socket
         log.info("[Channel] Connected. session_id={}", welcome.session_id)
@@ -229,6 +235,17 @@ class Session:
             return
         if not isinstance(data, dict) or data.get("type") != "request":
             log.warning("[Channel] Unknown frame ignored.")
+            return
+        size = len(message.encode() if isinstance(message, str) else message)
+        if size > self.calls.max_frame_bytes:
+            log.error(
+                "[Channel] Request is larger than max_frame_bytes. id={} bytes={}",
+                str(data.get("id"))[:100],
+                size,
+            )
+            await self._refuse(
+                data, "Request is larger than max_frame_bytes", "request_too_large"
+            )
             return
         try:
             frame = RequestFrame.model_validate(data)

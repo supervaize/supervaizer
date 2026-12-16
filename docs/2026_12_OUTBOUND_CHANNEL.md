@@ -6,13 +6,15 @@ This is version 1 of the controller channel contract. Studio does not serve the 
 
 ## Install
 
-`OutboundChannel` needs `websockets`, which is an optional extra:
+`OutboundChannel` needs `websockets` 15.0 or later, which is an optional extra:
 
 ```bash
 uv add 'supervaizer[channel]'
 ```
 
-Pairing and `StudioEventSink` do not need it. Without it, `run()` raises `ChannelDependencyError`.
+Pairing and `StudioEventSink` do not need it. Without it, or with an older version, `run()` raises `ChannelDependencyError`, which names the version that it found. A host environment that already holds `websockets` 15.0 or later needs no extra.
+
+The channel does not follow HTTP redirects: `websockets` 15 sends the credential to the host that a redirect names. A 3xx answer is logged and the channel retries.
 
 ## Pair, then run
 
@@ -86,13 +88,17 @@ reason = await channel.run()  # until channel.stop() or a final close code
 
 The default `MemoryDedupeStore` is lost when the process stops. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs. When it raises on `put`, the SDK logs the error and keeps that answer in the process memory until it expires or the process stops.
 
-## Deadline, size and reconnect
+## Frames, deadline and reconnect
 
-- `deadline_ms` is a time budget from receipt, at most 600000. The channel answers `deadline_exceeded` shortly before it ends. The handler goes on, and a repeat of the same request gets its real result.
+- `hello.agents` is a list of agent slugs. `hello.capabilities` is a list of strings. `request.id` is a string.
+- The socket receives at most 16 MiB (`MAX_RECEIVE_BYTES`), twice the 8 MiB of the contract. A larger message closes the connection with `1009`. A `welcome` with a larger `max_frame_bytes` ends `run()` with `ChannelError`.
+- A request larger than `max_frame_bytes` gets a `request_too_large` JSON-RPC error, and no handler runs.
+- `deadline_ms` is a time budget in milliseconds from the receipt of the frame, at most 600000. The channel answers `deadline_exceeded` shortly before it ends. The handler goes on, and a repeat of the same request gets its real result.
 - A response frame larger than `max_frame_bytes` becomes a `response_too_large` JSON-RPC error.
 - A response that cannot be sent leaves on the next connection, unless its deadline is more than 5 s past. There is no acknowledgement frame, so a response that the socket accepted and then lost is not sent again.
 - The reconnect delay grows from 1-2 s to 15-30 s, with jitter. After close code `1012` it is under 1 s.
-- After `welcome`, the controller registers when its declaration changed since the last successful registration. Requests wait for that answer.
+- The controller registers at its first connection, and after a reconnect only when `registration_digest` changed since the last successful registration. Requests wait for that answer.
+- A `job.start` handler answers `status: ok` before the deadline, with `job_state.job.status` `in_progress`. The work goes on after the answer. The result type has no `in_progress` status.
 
 ## How `run()` ends
 
@@ -102,6 +108,7 @@ The default `MemoryDedupeStore` is lost when the process stops. A host that must
 | close `4409` | returns `ChannelStopReason.REPLACED`; no reconnect |
 | close `4401`, or HTTP 401/403 on the handshake | raises `ChannelCredentialRejected` |
 | close `4426` | raises `ChannelVersionRejected`, with the versions of the last `welcome` |
+| `welcome.max_frame_bytes` above 16 MiB | raises `ChannelError` |
 | Studio refuses the registration (a 4xx that a retry cannot solve) | raises `ChannelRegistrationError` |
 
 Every other close or network failure leads to a reconnect.

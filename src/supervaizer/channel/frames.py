@@ -23,6 +23,10 @@ CLOSE_REPLACED = 4409
 CLOSE_UNSUPPORTED_VERSION = 4426
 
 DEFAULT_MAX_FRAME_BYTES = 8 * 1024 * 1024
+# The most that the socket receives, whatever ``welcome`` says. It is twice the
+# 8 MiB of the contract, so Studio can raise its limit once without a new SDK,
+# and it bounds the memory that one message can take.
+MAX_RECEIVE_BYTES = 16 * 1024 * 1024
 # ``deadline_ms`` is a time budget from receipt. A larger value is refused: it is
 # most likely an epoch timestamp, and the controller would never meet it.
 MAX_DEADLINE_MS = 600_000

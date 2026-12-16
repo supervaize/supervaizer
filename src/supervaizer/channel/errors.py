@@ -18,7 +18,7 @@ class ChannelError(RuntimeError):
 
 
 class ChannelDependencyError(ChannelError, ImportError):
-    """The ``websockets`` library is not installed."""
+    """The ``websockets`` library is not installed, or cannot be used."""
 
 
 class ChannelCredentialRejected(ChannelError):
