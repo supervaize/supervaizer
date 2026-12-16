@@ -193,8 +193,13 @@ class JobUpdatedEvent(Event):
         cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
+        revision: int | None = None,
     ) -> None:
         details: dict[str, Any] = {}
+        if revision is not None:
+            if type(revision) is not int or revision < 0:
+                raise ValueError("revision must be an integer of 0 or more")
+            details["revision"] = revision
         if job is not None:
             details["job"] = job
         if cases is not None:

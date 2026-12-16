@@ -236,9 +236,9 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. Call `push_job_update` at each phase with the job patch and the changed cases.
   3. Send `awaiting` when a human must act.
 - Expected result: Studio applies the patch and updates the open job page. After `request_job_refresh`, Studio calls `job.sync`.
-- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started".
+- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`.
 - Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`
-- Verification: `tests/test_job_events.py`
+- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
 
 ## Report billable consumption to Studio

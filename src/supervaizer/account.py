@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Union, cast
 
 import httpx
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from .__version__ import VERSION
 from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel
@@ -95,6 +95,9 @@ class AccountAbstract(SvBaseModel):
 
 
 class Account(AccountAbstract):
+    # Set for a controller that dials out: Studio orders its job pushes by revision.
+    _job_revision_required: bool = PrivateAttr(default=False)
+
     # URL patterns dictionary
     _URL_PATTERNS = {
         "team": "{api_url}/w/{workspace_id}",
@@ -223,6 +226,7 @@ class Account(AccountAbstract):
         cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
+        revision: int | None = None,
     ) -> ApiResult:
         """Push a Supervaizer v2 job progress patch to Studio.
 
@@ -238,20 +242,24 @@ class Account(AccountAbstract):
                 sent with the fields you set; omit ``steps`` to keep the steps.
             removed_cases: ``{"id": ..., "reason": ...}`` for each removed case.
             reason: Short text for the Studio event log.
+            revision: Integer that increases with each push of this job. Studio
+                drops a push whose revision is not newer. The caller owns the
+                counter. Required for an outbound controller.
 
         Raises:
-            ValueError: when ``job_id`` is blank.
+            ValueError: when ``job_id`` is blank, when ``revision`` is not an
+                integer of 0 or more, or when an outbound controller omits it.
             httpx.HTTPError: when the request fails, like ``send_event``.
 
         Tested in tests/test_job_events.py
         """
-        event = JobUpdatedEvent(
-            job_id=job_id,
-            account=self,
+        event = self._job_updated_event(
+            job_id,
             job=job,
             cases=cases,
             removed_cases=removed_cases,
             reason=reason,
+            revision=revision,
         )
         return await self.send_event(sender=None, event=event)
 
@@ -263,20 +271,50 @@ class Account(AccountAbstract):
         cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
+        revision: int | None = None,
     ) -> ApiResult:
         """Push a v2 job progress patch from sync-only contexts.
 
         Same arguments, return value and errors as ``push_job_update``.
         """
-        event = JobUpdatedEvent(
+        event = self._job_updated_event(
+            job_id,
+            job=job,
+            cases=cases,
+            removed_cases=removed_cases,
+            reason=reason,
+            revision=revision,
+        )
+        return self.send_event_sync(sender=None, event=event)
+
+    def require_job_revision(self) -> None:
+        """Refuse a job push without ``revision``. For a controller that dials out."""
+        self._job_revision_required = True
+
+    def _job_updated_event(
+        self,
+        job_id: str,
+        *,
+        job: dict[str, Any] | None,
+        cases: Sequence[CaseSnapshot | dict[str, Any]] | None,
+        removed_cases: Sequence[dict[str, Any]] | None,
+        reason: str | None,
+        revision: int | None,
+    ) -> JobUpdatedEvent:
+        if revision is None and self._job_revision_required:
+            raise ValueError(
+                "This account belongs to an outbound controller: pass revision= "
+                "to the job push, an integer that increases with each push of a job."
+            )
+        return JobUpdatedEvent(
             job_id=job_id,
             account=self,
             job=job,
             cases=cases,
             removed_cases=removed_cases,
             reason=reason,
+            revision=revision,
         )
-        return self.send_event_sync(sender=None, event=event)
 
     async def request_job_refresh(
         self,

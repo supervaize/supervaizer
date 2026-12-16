@@ -72,6 +72,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 | Agents | Any object with `slug`, `id`, `registration`, `parameters_setup`, `registration_info` (a `dict` with at least `slug`, `name`, `api_path`) and an assignable `server_agent_id`. `supervaizer.Agent` fits. |
 | Handlers | Use `async def`. A blocking handler stops the heartbeat and the deadlines. |
 | Dedupe store | `DedupeStore` has `async get(key)` and `async put(key, response, ttl_seconds)`. Keys are strings and responses hold JSON types only. |
+| Job revision | A counter per job, stored with the job. Pass it as `revision` to each job push. |
 | State | `channel.set_state("degraded", "reason")` and `channel.set_state("ready")`. Studio refuses `job.start` while degraded. |
 | Private key | Pass `private_key=` to `Controller` for encrypted job parameters. The registration then carries the public key. |
 
@@ -117,7 +118,9 @@ Every other close or network failure leads to a reconnect.
 
 `StudioEventSink` posts each dispatch event to `ctrl-events` with the controller credential, in order, without delaying the action result. A failed or dropped event is logged and counted in `failed_event_count`. It is not an outbox: nothing is retried. Studio currently stores `supervaizer.effect` events and does not act on them; the action response carries the same effects.
 
-Job progress is not sent by the channel. Use `account.push_job_update(job_id, ...)`.
+Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`.
+
+The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. The host owns the counter and stores it with the job, so that it goes on after a restart. The SDK has no default: an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
 
 ## Secrets
 
