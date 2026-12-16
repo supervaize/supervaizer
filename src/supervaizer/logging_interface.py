@@ -107,12 +107,32 @@ class StdlibLogger:
 
 
 _backend: CoreLogger = StdlibLogger(logging.getLogger("supervaizer"))
+_server_install = False
 
 
 def set_log_backend(backend: CoreLogger) -> None:
     """Replace the logging backend used by every core module."""
     global _backend
     _backend = backend
+
+
+def mark_server_install() -> None:
+    """Record that the ``supervaizer`` package itself runs in this process.
+
+    ``import supervaizer`` calls it. A vendored copy of the core never does, so
+    ``is_server_install`` is False there.
+    """
+    global _server_install
+    _server_install = True
+
+
+def is_server_install() -> bool:
+    """True in a server install, False in an embedded copy of the core.
+
+    Core modules keep process-wide side effects, such as the ``httpx`` log
+    level, behind this flag so that an embedded copy has none.
+    """
+    return _server_install
 
 
 class _LogProxy:

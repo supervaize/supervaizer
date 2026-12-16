@@ -19,6 +19,7 @@ modules = [
     "__version__.py",
     "common.py",
     "context.py",
+    "controller_registry.py",
     "contracts.py",
     "event.py",
     "lifecycle.py",
