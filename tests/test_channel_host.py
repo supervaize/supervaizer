@@ -16,6 +16,7 @@ import pytest
 import respx
 from pydantic import SecretStr
 
+from supervaizer.account import Account
 from supervaizer.channel import (
     OutboundChannel,
     PairingError,
@@ -124,6 +125,49 @@ async def test_pairing_failures_hold_no_secret(
     assert CODE not in text
     assert CREDENTIAL not in text
     assert error.value.__suppress_context__ or response.status_code >= 400
+
+
+@pytest.mark.parametrize(
+    ("field", "url"),
+    [
+        ("api_url", "http://studio.example.test"),
+        ("jwks_url", "http://studio.example.test/jwks/"),
+        ("ws_url", "ws://studio.example.test/ws/controllers/"),
+    ],
+)
+async def test_pairing_refuses_a_plain_url_from_studio(
+    field: str, url: str, router: respx.MockRouter
+) -> None:
+    router.post(PAIR_URL).respond(201, json=ANSWER | {field: url})
+    with pytest.raises(PairingError, match=field):
+        await pair_now()
+
+
+async def test_pairing_accepts_plain_urls_on_localhost(
+    router: respx.MockRouter,
+) -> None:
+    local = {
+        "api_url": "http://localhost:8000",
+        "jwks_url": "http://127.0.0.1:8000/jwks/",
+        "ws_url": "ws://localhost:8000/ws/controllers/",
+    }
+    router.post(PAIR_URL).respond(201, json=ANSWER | local)
+    assert (await pair_now()).api_url == local["api_url"]
+
+
+async def test_the_credential_never_goes_to_a_plain_api_url() -> None:
+    account = Account(
+        workspace_id="ws1",
+        api_key=CREDENTIAL,
+        api_url="http://studio.example.test",
+    )
+    with pytest.raises(ValueError, match="api_url"):
+        StudioEventSink(account)
+    with pytest.raises(ValueError, match="api_url"):
+        OutboundChannel(
+            controller_without(account=account),
+            ws_url="wss://studio.example.test/ws/controllers/",
+        )
 
 
 async def test_pairing_error_holds_no_part_of_a_cut_code(

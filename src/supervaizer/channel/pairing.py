@@ -13,7 +13,7 @@ holds the credential. The host stores the result.
 from __future__ import annotations
 
 import httpx
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, field_validator
 
 from ..account import Account
 from ..contracts import ContractModel, WorkspaceAuthorizationSettings
@@ -40,6 +40,17 @@ class PairingResult(ContractModel):
     ws_url: str = Field(min_length=1)
     jwt_issuer: str = Field(min_length=1)
     jwks_url: str = Field(min_length=1)
+
+    # These URLs carry the credential or the keys that verify Studio tokens.
+    @field_validator("api_url", "jwks_url")
+    @classmethod
+    def _https(cls, url: str) -> str:
+        return require_secure_url(url, scheme="https", plain_scheme="http", name="URL")
+
+    @field_validator("ws_url")
+    @classmethod
+    def _wss(cls, url: str) -> str:
+        return require_secure_url(url, scheme="wss", plain_scheme="ws", name="ws_url")
 
     def account(self) -> Account:
         """The ``Account`` that makes HTTPS calls with the controller credential."""

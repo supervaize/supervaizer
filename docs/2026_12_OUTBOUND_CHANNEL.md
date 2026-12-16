@@ -77,7 +77,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 
 `job.sync` and generic actions are never deduplicated by `idempotency_key`. A `job.start` that fails, or that answers `status: error`, is not kept, so Studio can try the same key again. A repeated request is answered from the store without a new token check: only Studio can send on the channel.
 
-The default `MemoryDedupeStore` is lost when the process stops. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs.
+The default `MemoryDedupeStore` is lost when the process stops. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs. When it raises on `put`, the SDK logs the error and keeps that answer in the process memory until it expires or the process stops.
 
 ## Deadline, size and reconnect
 
@@ -107,4 +107,4 @@ Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..
 
 ## Secrets
 
-The SDK logs neither the pairing code nor the credential. `PairingResult.token` is a `SecretStr`. The `websockets` debug log prints request headers, so the channel gives it a logger without DEBUG. The credential travels only over `wss` and `https`; plain `ws` and `http` are accepted for localhost.
+The SDK logs neither the pairing code nor the credential. `PairingResult.token` is a `SecretStr`. The `websockets` debug log prints request headers, so the channel gives it a logger without DEBUG. The credential travels only over `wss` and `https`; plain `ws` and `http` are accepted for localhost. `pair`, `OutboundChannel` and `StudioEventSink` refuse other URLs, also the URLs that Studio returns.

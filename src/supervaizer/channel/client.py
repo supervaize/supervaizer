@@ -120,6 +120,12 @@ class OutboundChannel:
                 "OutboundChannel needs at least one agent, and each agent needs "
                 "registration_info"
             )
+        require_secure_url(
+            account.api_url,
+            scheme="https",
+            plain_scheme="http",
+            name="account.api_url",
+        )
         parts = urlsplit(account.api_url)
         scheme = "ws" if parts.scheme == "http" else "wss"
         self.ws_url = require_secure_url(

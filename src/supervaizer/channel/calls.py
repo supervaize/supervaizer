@@ -23,7 +23,12 @@ from ..protocol.a2a.controller import (
     SUPERVAIZER_ACTION_INVOKE_METHOD,
     dispatch_json_rpc,
 )
-from .dedupe import JOB_START_TTL_SECONDS, REQUEST_TTL_SECONDS, DedupeStore
+from .dedupe import (
+    JOB_START_TTL_SECONDS,
+    REQUEST_TTL_SECONDS,
+    DedupeStore,
+    MemoryDedupeStore,
+)
 from .frames import (
     DEFAULT_MAX_FRAME_BYTES,
     RequestFrame,
@@ -50,6 +55,8 @@ class CallRunner:
     ) -> None:
         self._controller = controller
         self._store = store
+        # Answers that the store refused to write. Without them a job could run twice.
+        self._unwritten = MemoryDedupeStore()
         self._send = send
         self._ready = ready  # set once registration applied Studio's handshake
         self.max_frame_bytes = DEFAULT_MAX_FRAME_BYTES
@@ -109,7 +116,7 @@ class CallRunner:
         rpc_id = frame.body.get("id")
         request_key = json.dumps(["request", frame.id])
         try:
-            cached = await self._store.get(request_key)
+            cached = await self._lookup(request_key)
             if cached is not None:
                 await self._deliver(frame.id, cached, deadline)
                 return
@@ -153,7 +160,7 @@ class CallRunner:
     ) -> dict[str, Any]:
         if job_key is not None:
             try:
-                cached = await self._store.get(job_key)
+                cached = await self._lookup(job_key)
             except Exception:
                 log.exception("[Channel] Dedupe store read failed. id={}", frame.id)
                 return _store_failure(frame.body.get("id"))
@@ -178,13 +185,22 @@ class CallRunner:
             await self._remember(job_key, body, JOB_START_TTL_SECONDS)
         return body
 
+    async def _lookup(self, key: str) -> dict[str, Any] | None:
+        kept = await self._unwritten.get(key)
+        return kept if kept is not None else await self._store.get(key)
+
     async def _remember(
         self, key: str, body: dict[str, Any], ttl: float = REQUEST_TTL_SECONDS
     ) -> None:
         try:
             await self._store.put(key, body, ttl)
         except Exception:
-            log.exception("[Channel] Dedupe store write failed. key={}", key)
+            log.exception(
+                "[Channel] Dedupe store write failed. The answer is kept in this "
+                "process only. key={}",
+                key,
+            )
+            await self._unwritten.put(key, body, ttl)
 
     async def _finish(
         self, request_id: str, key: str, body: dict[str, Any], deadline: float

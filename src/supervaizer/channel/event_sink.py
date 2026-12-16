@@ -15,6 +15,7 @@ from ..account import Account
 from ..common import log
 from ..contracts import EventType
 from ..event import Event
+from .errors import require_secure_url
 
 DEFAULT_MAX_PENDING = 1000
 
@@ -35,6 +36,12 @@ class StudioEventSink:
     def __init__(
         self, account: Account, *, max_pending: int = DEFAULT_MAX_PENDING
     ) -> None:
+        require_secure_url(
+            account.api_url,
+            scheme="https",
+            plain_scheme="http",
+            name="account.api_url",
+        )
         self.account = account
         self.max_pending = max_pending
         self.failed_event_count = 0
