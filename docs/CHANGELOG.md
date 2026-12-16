@@ -29,6 +29,7 @@ All notable changes to this project will be documented in this file.
 
 - **Errors in a copy of the embeddable core** (PR #228). In a copy that holds only the manifest modules, `protocol.a2a.create_routes` and the other names whose module is not copied now raise `ModuleNotFoundError` that names the module and says that it is not part of the embeddable core. `configure_controller_logging` is server only: with the standard library backend it raises `RuntimeError` instead of `AttributeError`, and changes nothing. Server installs behave as before.
 - **Channel: the token check comes before stored answers**. The channel checks the workspace token of each request before it reads the dedupe store or joins a running call. Before, a repeat of a known request id or `job.start` idempotency key got the answer without a check. A stored answer is now bound to the request id, method, workspace id, agent slug and action or surface, so the store key of a request changed. `prepare_json_rpc` is new: it validates and authorizes a request without running it.
+- **A cached JWKS key has an age limit**. The SDK fetches it again after 5 minutes, so a key that Studio removes stops working without a restart. When the fetch fails, the old key serves for 15 minutes more, with a warning for each failed attempt and at most one attempt every 30 seconds. Then the token is refused. Before, a cached key served until the process stopped.
 
 ## [2.0.1] - 2026-12-08
 
