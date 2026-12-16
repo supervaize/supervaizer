@@ -39,7 +39,8 @@ JWKS_KEY_CACHE_MAX_SIZE = 16
 # A cached JWKS key is fetched again after this age, so a key that Studio removes
 # stops working without a restart. Tokens live 5 to 15 minutes.
 JWKS_KEY_MAX_AGE_SECONDS = 300.0
-# While the fetch fails, the old key serves this much longer. Then it is refused.
+# While the fetch fails or its answer cannot be read, the old key serves this
+# much longer. Then it is refused.
 JWKS_KEY_STALE_GRACE_SECONDS = 900.0
 # After a failed fetch, the next one waits this long.
 JWKS_RETRY_SECONDS = 30.0
@@ -538,8 +539,9 @@ def _load_public_key_from_jwks(
         if now < cached.retry_at:
             return _stale_jwks_key(cached)
     try:
-        jwks = _fetch_jwks(jwks_url)
+        found = _find_jwks_key(_fetch_jwks(jwks_url), key_id)
     except WorkspaceAuthorizationError:
+        # No answer, or one that cannot be read: it says nothing about the key.
         if cached is None:
             raise
         cached.retry_at = _clock() + JWKS_RETRY_SECONDS
@@ -551,7 +553,6 @@ def _load_public_key_from_jwks(
             int(JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS),
         )
         return public_key
-    found = _find_jwks_key(jwks, key_id)
     if found is None:
         _drop_jwks_key(jwks_url, key_id)
         raise WorkspaceAuthorizationError(

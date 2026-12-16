@@ -99,7 +99,7 @@ For production Studio, `SUPERVAIZER_WORKSPACE_AUTH_ISSUER` is `https://studio.su
 
 When A2A endpoints are enabled and the controller registers with Studio, `Server.launch()` refuses to start unless `REQUIRED=true`, `ISSUER`, and one key source are set. Local mode (`supervaizer start --local`) skips this check. The agent does not need to store grants locally.
 
-With a JWKS URL, the SDK keeps each key for 5 minutes and then fetches it again. A new key id is fetched at once. A key that Studio removes stops working within 5 minutes, with no restart. When the fetch fails, the old key serves for 15 minutes more and each failed fetch logs a warning. The next fetch waits 30 seconds. After 20 minutes without a successful fetch, the SDK refuses the token with `workspace_authorization_jwks_unavailable`.
+With a JWKS URL, the SDK keeps each key for 5 minutes and then fetches it again. A new key id is fetched at once. A key that Studio removes stops working within 5 minutes, with no restart. When the fetch fails or its answer cannot be read, the old key serves for 15 minutes more and each failed fetch logs a warning. The next fetch waits 30 seconds. After 20 minutes without a successful fetch, the SDK refuses the token with `workspace_authorization_jwks_unavailable`.
 
 ## Token Shape
 

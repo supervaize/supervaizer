@@ -194,3 +194,26 @@ def test_studio_back_after_the_grace_time_serves_the_key_again(
     studio.now += 30
 
     assert studio.load() == public
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [None, [None], [{"kid": "key-1", "kty": "RSA"}]],
+    ids=["no list", "no object", "bad key"],
+)
+def test_an_unusable_answer_is_a_failed_fetch(
+    studio: Studio, warnings: list[tuple[Any, ...]], keys: Any
+) -> None:
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+    studio.load()
+    studio.keys = keys
+
+    studio.now += 300
+    assert studio.load() == public
+    assert studio.load() == public
+    assert studio.requests == 2
+    assert len(warnings) == 1
+
+    studio.now += 900
+    assert studio.refusal() == "workspace_authorization_jwks_unavailable"

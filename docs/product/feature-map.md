@@ -223,6 +223,15 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_server.py`, `tests/test_admin_routes.py`, `tests/test_routes.py`
 - Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` when more than one process must keep the same identity.
 
+## Serve Studio over an outbound channel
+
+- Purpose: Answer Studio requests from a controller that has no public URL.
+- Entry points: `pair(api_url, code)`, `await OutboundChannel(controller).run()`
+- Access: The controller credential from pairing. Each request also needs a workspace token, also a repeat of a request id or `job.start` key.
+- Expected result: `channel.connected` is `True` after the welcome of Studio. `await channel.wait_connected()` returns then, and raises `ChannelError` when `run()` ends first.
+- Source: `src/supervaizer/channel/`, contract details in [Outbound channel](../2026_12_OUTBOUND_CHANNEL.md)
+- Verification: `tests/test_channel.py`, `tests/test_channel_authorization.py`, `tests/test_channel_connected.py`
+
 ## Push v2 job progress to Studio
 
 - Purpose: Show the progress of a running v2 job in Studio without a manual update.

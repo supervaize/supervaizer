@@ -98,7 +98,10 @@ def rejected_job_push(
     """
     if event.type != EventType.JOB_UPDATED:
         return None
-    if not isinstance(error, httpx.HTTPStatusError) or error.response.status_code != 409:
+    if (
+        not isinstance(error, httpx.HTTPStatusError)
+        or error.response.status_code != 409
+    ):
         return None
     body = _json_object(error.response)
     code = body.get("code")
