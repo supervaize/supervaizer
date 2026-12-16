@@ -6,10 +6,16 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import Any
 
-from supervaizer.common import ApiSuccess, log
-from supervaizer.server_config import _controller_key_fingerprint
+from .common import ApiSuccess, log
+
+
+def _controller_key_fingerprint(api_key: str | None) -> str | None:
+    if not api_key:
+        return None
+    return sha256(api_key.encode("utf-8")).hexdigest()[:12]
 
 
 def validate_registration_handshake(server: Any, result: ApiSuccess) -> None:

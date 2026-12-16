@@ -231,7 +231,7 @@ Add these when you need them:
 - Human review: return a step with `status="awaiting"` and an `awaiting` object. Declare the `case.step.awaiting` surface and the `step.awaiting.submit` action.
 - Business objects: declare `resources=[...]`. The SDK derives the `resource.<id>.<operation>` actions; you register their handlers.
 
-`@server.action` and `@server.surface` delegate to `server.controller`. Without FastAPI, build a `Controller(agents=[agent], account=account)`, use `@controller.action` and `@controller.surface`, and pass it to `dispatch_json_rpc`. See [Embeddable core](docs/2026_12_EMBEDDABLE_CORE.md#controller-without-fastapi).
+`@server.action` and `@server.surface` delegate to `server.controller`. Without FastAPI, build a `Controller(agents=[agent], account=account)`, use `@controller.action` and `@controller.surface`, and pass it to `dispatch_json_rpc`. See [Embeddable core](docs/2026_12_EMBEDDABLE_CORE.md#controller-without-fastapi). A controller can also dial out to Studio with no web server; see [Outbound controller channel](docs/2026_12_OUTBOUND_CHANNEL.md).
 
 The built-in [Hello World agent](src/supervaizer/examples/hello_world_agent.py) shows all three. [Supervaizer concepts](docs/2026_05_SUPERVAIZER.md) holds the full model.
 
