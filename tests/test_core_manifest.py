@@ -200,6 +200,46 @@ def test_core_account_client_runs_without_server_dependencies(tmp_path: Path) ->
     assert result.returncode == 0, result.stderr
 
 
+_NO_WEBSOCKETS_SCRIPT = """
+import asyncio
+import sys
+
+sys.path.insert(0, sys.argv[1])
+for name in {forbidden!r}:
+    sys.modules[name] = None
+sys.modules["websockets"] = None
+from vendored_core.account import Account
+from vendored_core.channel import ChannelDependencyError, OutboundChannel
+from vendored_core.controller_registry import Controller
+
+
+class Agent:
+    slug = "a"
+    server_agent_id = None
+    registration_info = {{}}
+
+
+controller = Controller(
+    agents=[Agent()],
+    account=Account(workspace_id="w1", api_key="k", api_url="https://example.com"),
+    server_id="s1",
+    workspace_authorization={{"enabled": True, "issuer": "i", "jwks_url": "u"}},
+)
+try:
+    asyncio.run(OutboundChannel(controller).run())
+except ChannelDependencyError as error:
+    assert "supervaizer[channel]" in str(error)
+else:
+    raise AssertionError("run() worked without websockets")
+"""
+
+
+def test_core_without_websockets_imports_and_names_the_extra(tmp_path: Path) -> None:
+    _copy_core(tmp_path / "vendored_core")
+    result = _run(_NO_WEBSOCKETS_SCRIPT, str(tmp_path))
+    assert result.returncode == 0, result.stderr
+
+
 def test_embedded_controller_dispatches_without_server_dependencies(
     tmp_path: Path,
 ) -> None:

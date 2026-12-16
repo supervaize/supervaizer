@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import re
 import uuid
-from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 
 from cryptography.hazmat.backends import default_backend
@@ -19,6 +18,9 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from supervaizer.common import log
 from supervaizer.contracts import WorkspaceAuthorizationSettings
+from supervaizer.studio_handshake import (
+    _controller_key_fingerprint,  # noqa: F401 - server.py imports it from here
+)
 from supervaizer.studio_login import DEFAULT_API_URL
 
 if TYPE_CHECKING:
@@ -33,12 +35,6 @@ def _get_or_create_server_id() -> str:
     new_id = str(uuid.uuid4())
     os.environ["SUPERVAIZER_SERVER_ID"] = new_id
     return new_id
-
-
-def _controller_key_fingerprint(api_key: str | None) -> str | None:
-    if not api_key:
-        return None
-    return sha256(api_key.encode("utf-8")).hexdigest()[:12]
 
 
 def _resolve_workspace_authorization_settings(

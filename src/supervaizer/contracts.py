@@ -129,6 +129,7 @@ class EventType(StrEnum):
     CASE_ERROR = "agent.case.error"
     JOB_UPDATED = "supervaizer.job.updated"
     JOB_REFRESH_REQUESTED = "supervaizer.job.refresh_requested"
+    EFFECT = "supervaizer.effect"
 
 
 class MissionContext(ContractModel):
