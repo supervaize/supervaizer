@@ -218,7 +218,7 @@ public_url: full url (including scheme and port) to use for outbound connections
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `server_id` | `str` | — | Unique server id (SUPERVAIZER_SERVER_ID env or persisted uuid) |
+| `server_id` | `str` | — | Unique server id (SUPERVAIZER_SERVER_ID env, else a new uuid for this process) |
 | `scheme` | `str` | **required** | URL scheme (http or https) |
 | `host` | `str` | **required** | Host to bind the server to (e.g., 0.0.0.0 for all interfaces) |
 | `port` | `int` | **required** | Port to bind the server to |
