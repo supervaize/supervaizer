@@ -17,7 +17,14 @@ Pairing and `StudioEventSink` do not need it. Without it, `run()` raises `Channe
 ## Pair, then run
 
 ```python
-from supervaizer import Controller, OutboundChannel, StudioEventSink, pair
+from supervaizer import (
+    ActionRequest,
+    ActionResult,
+    Controller,
+    OutboundChannel,
+    StudioEventSink,
+    pair,
+)
 
 # Once: a user creates a code in Studio. It lives 10 minutes and works once.
 result = await pair(

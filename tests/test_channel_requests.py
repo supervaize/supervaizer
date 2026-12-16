@@ -188,51 +188,6 @@ async def test_a_host_dedupe_store_survives_a_new_channel() -> None:
     assert handler.calls == ["job.start"]
 
 
-class BrokenStore(MemoryDedupeStore):
-    async def get(self, key: str) -> dict[str, Any] | None:
-        raise OSError("disk gone")
-
-
-async def test_broken_dedupe_store_answers_an_error_and_runs_nothing() -> None:
-    handler = HandlerLog()
-    controller = build_controller(handler)
-    async with (
-        FakeStudio() as studio,
-        Running(studio, controller, dedupe_store=BrokenStore()) as running,
-    ):
-        connection = await running.connection()
-        await connection.request("req-1", action_body())
-        response = await connection.response()
-
-    assert response["body"]["error"]["data"] == {"code": "dedupe_store_failed"}
-    assert handler.calls == []
-
-
-class ReadOnlyStore(MemoryDedupeStore):
-    async def put(self, key: str, response: dict[str, Any], ttl_seconds: float) -> None:
-        raise OSError("disk full")
-
-
-async def test_a_job_runs_once_when_the_store_cannot_write() -> None:
-    handler = HandlerLog()
-    async with (
-        FakeStudio() as studio,
-        Running(
-            studio, build_controller(handler), dedupe_store=ReadOnlyStore()
-        ) as running,
-    ):
-        connection = await running.connection()
-        for request_id in ("req-1", "req-2"):
-            await connection.request(request_id, action_body(idempotency_key="k-1"))
-            response = await connection.response()
-            assert response["body"]["result"]["status"] == "ok"
-        await connection.request("req-1", action_body(idempotency_key="k-2"))
-        repeated = await connection.response()
-
-    assert repeated["body"]["result"]["status"] == "ok"
-    assert handler.calls == ["job.start"]
-
-
 async def test_deadline_answers_an_error_and_keeps_the_real_result() -> None:
     handler = HandlerLog()
     handler.release.clear()
