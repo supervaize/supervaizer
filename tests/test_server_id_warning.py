@@ -73,14 +73,15 @@ def test_a_generated_server_id_is_announced_with_its_effect_and_fix(
 
     server.launch(log_level=None)
 
-    assert id_warnings(warnings) == [
+    expected = (
         "[Server launch] SUPERVAIZER_SERVER_ID is not set to at least 6 "
         "characters: the server id is new at each start and nothing stores it. "
         "Studio then finds the server record again only by its URL, and two "
         "controllers of one workspace that register from the same address can "
         "end on one server record. Set one fixed value for each controller, for "
         f"example SUPERVAIZER_SERVER_ID={server.server_id}"
-    ]
+    )
+    assert id_warnings(warnings) == [expected]
 
 
 def test_a_configured_server_id_is_silent(
