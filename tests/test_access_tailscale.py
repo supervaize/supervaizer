@@ -131,6 +131,7 @@ class TestRequireTailscale:
         mock_log.assert_called_once()
         args = mock_log.call_args[0]
         assert args[0] == "5.5.5.5"
+        assert args[1] == "/protected"
         assert args[2] == "not in tailscale range"
 
     def test_loopback_allowed_in_local_mode(self: "TestRequireTailscale") -> None:

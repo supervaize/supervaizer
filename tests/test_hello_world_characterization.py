@@ -104,6 +104,31 @@ def test_v2_job_sync_reports_matching_effect_and_job_state(human_review: bool) -
     assert [case["status"] for case in state["cases"]] == [status] * (
         1 if human_review else 2
     )
+    if not human_review:
+        assert state["cases"] == [
+            {
+                "id": f"hello-case-{index}",
+                "lane": "work",
+                "title": f"Hello case {index}",
+                "status": "completed",
+                "steps": [
+                    {
+                        "id": f"hello-case-{index}-complete",
+                        "activity": "operation",
+                        "status": "completed",
+                        "title": "Say hello",
+                        "outputs": [
+                            {
+                                "id": f"hello-case-{index}-message",
+                                "type": "message",
+                                "title": f"Hello case {index}",
+                            }
+                        ],
+                    }
+                ],
+            }
+            for index in range(1, 3)
+        ]
 
 
 @pytest.mark.parametrize(

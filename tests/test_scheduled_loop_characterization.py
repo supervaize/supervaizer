@@ -34,6 +34,7 @@ from supervaizer.job import Jobs
 from supervaizer.scheduled_steps import (
     _execute_scheduled_method,
     _run_scheduled_step_loop,
+    check_scheduled_step_result,
     execute_scheduled_step,
 )
 from supervaizer.server import Server
@@ -135,6 +136,32 @@ def _cancel_after_iterations(
             raise asyncio.CancelledError
 
     return sleep_once_then_cancel, sleep_calls
+
+
+@pytest.mark.asyncio
+async def test_scheduled_loop_logs_unresolved_job_context(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    case = _new_case(account_fixture, "missing-job", "missing-job-case")
+    update = _due_update(method="owner.run")
+    case.updates = [update]
+    messages: list[str] = []
+    sleep, _ = _cancel_after_iterations()
+    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+    monkeypatch.setattr("supervaizer.scheduled_steps.log.warning", messages.append)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_scheduled_step_loop(_as_server(_server_for("owner-agent", set())))
+
+    assert update.scheduled_status == "failed"
+    assert len(messages) == 1
+    assert all(
+        value in messages[0]
+        for value in ("Scheduled step", "missing-job", "missing-job-case")
+    )
 
 
 def test_cases_returns_only_pending_due_scheduled_steps(
@@ -488,6 +515,11 @@ async def test_scheduled_loop_rechecks_later_steps_after_awaiting(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("index", "expected_step_id"),
+    [(0, "0"), (None, "Scheduled step")],
+    ids=["indexed", "named"],
+)
+@pytest.mark.parametrize(
     ("via_poll_loop", "error_result"),
     [
         (False, None),
@@ -495,15 +527,18 @@ async def test_scheduled_loop_rechecks_later_steps_after_awaiting(
         (True, ActionResult(status="error")),
         (True, {"status": "error"}),
     ],
+    ids=["direct", "polling-success", "polling-action-error", "polling-dict-error"],
 )
 async def test_execute_scheduled_step_dispatches_action_request(
     isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
+    index: int | None,
+    expected_step_id: str,
     via_poll_loop: bool,
     error_result: ActionResult | dict[str, str] | None,
 ) -> None:
-    """Declared ActionMethod paths receive an ActionRequest, not bare kwargs."""
+    """Each declared-action dispatch path provides the handler request context."""
     del isolated_scheduled_state
 
     seen: list[ActionRequest] = []
@@ -550,26 +585,44 @@ async def test_execute_scheduled_step_dispatches_action_request(
         method=f"{module.__name__}.follow_up",
         params={"note": "later"},
     )
+    update.index = index
 
-    if via_poll_loop:
+    if not via_poll_loop:
+        result = execute_scheduled_step(
+            agent=agent,
+            job=job,
+            case=case,
+            update=update,
+        )
+        assert result == {"status": "ok", "note": "later"}
+    else:
         case.updates = [update]
-        sleep, _calls = _cancel_after_iterations()
+        sleep, _sleep_calls = _cancel_after_iterations()
         monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+
         with pytest.raises(asyncio.CancelledError):
             await _run_scheduled_step_loop(
-                cast(Server, SimpleNamespace(agents=[agent]))
+                _as_server(_ScheduledServer([cast(_ScheduledAgent, agent)]))
             )
+
         assert update.scheduled_status == (
             "failed" if error_result is not None else "completed"
         )
-    else:
-        result = execute_scheduled_step(agent=agent, job=job, case=case, update=update)
-        assert result == {"status": "ok", "note": "later"}
     assert len(seen) == 1
-    assert seen[0].action == "agent.custom.follow_up"
-    assert seen[0].job_id == job.id
-    assert seen[0].case_id == case.id
-    assert seen[0].input == {"note": "later"}
+
+    request = seen[0]
+    assert request.action == "agent.custom.follow_up"
+    assert request.surface == "agent.custom.follow_up"
+    assert request.job_id == job.id
+    assert request.case_id == case.id
+    assert request.step_id == expected_step_id
+    assert request.input == {"note": "later"}
+    assert request.actor.user_id == "tester"
+    assert request.workspace.id == "workspace"
+    assert request.mission_id == "mission"
+    assert request.mission is not None
+    assert request.mission.id == "mission"
+    assert request.mission.name == "Mission"
 
 
 @pytest.mark.parametrize("allowed", [True, False])
@@ -595,3 +648,279 @@ def test_scheduled_method_enforces_owning_agent_allowlist(
         with pytest.raises(ValueError, match="not an allowed agent method"):
             _execute_scheduled_method(method, {"value": "unsafe"}, allowlist)
         assert called == []
+
+
+def test_scheduled_action_uses_fallback_identifiers(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unnamed steps and jobs without a starter still identify their action."""
+    del isolated_scheduled_state
+    seen: list[ActionRequest] = []
+    module = ModuleType("scheduled_fallback_identifiers")
+
+    def follow_up(*, request: ActionRequest) -> None:
+        seen.append(request)
+
+    module.__dict__["follow_up"] = follow_up
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    agent = Agent(
+        name="Scheduler Agent",
+        version="1.0.0",
+        description="scheduled dispatch",
+        registration=build_agent_registration(
+            agent_slug="scheduler-agent",
+            display_name="Scheduler Agent",
+            a2ui_catalog_version="scheduler.1",
+            actions=["agent.custom.follow_up"],
+            surfaces=["agent.custom.follow_up"],
+        ),
+        action_methods=ActionMethods(
+            custom={
+                "follow_up": ActionMethod(
+                    method=f"{module.__name__}.follow_up", params={}
+                )
+            }
+        ),
+    )
+    job = _new_job("fallback-job", agent.name)
+    job.job_context.started_by = ""
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=f"{module.__name__}.follow_up")
+    update.name = None
+
+    execute_scheduled_step(agent=agent, job=job, case=case, update=update)
+
+    assert len(seen) == 1
+    assert seen[0].step_id == "scheduled"
+    assert seen[0].actor.user_id == "scheduled-step"
+
+
+def test_execute_scheduled_step_runs_declared_plain_method(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    module = ModuleType("scheduled_plain_method")
+    module.__dict__["run"] = lambda value: f"received:{value}"
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    method = f"{module.__name__}.run"
+    agent = SimpleNamespace(
+        action_ids=[], _declared_action_method_paths=lambda: {method}
+    )
+    job = _new_job("plain-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=method, params={"value": "input"})
+
+    assert (
+        execute_scheduled_step(
+            agent=cast(Agent, agent), job=job, case=case, update=update
+        )
+        == "received:input"
+    )
+
+
+def test_execute_scheduled_step_runs_plain_method_in_nested_module(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+) -> None:
+    del isolated_scheduled_state
+    method = "urllib.parse.quote"
+    agent = SimpleNamespace(
+        action_ids=[], _declared_action_method_paths=lambda: {method}
+    )
+    job = _new_job("nested-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=method, params={"string": "a b"})
+
+    assert (
+        execute_scheduled_step(
+            agent=cast(Agent, agent), job=job, case=case, update=update
+        )
+        == "a%20b"
+    )
+
+
+def test_execute_scheduled_step_rejects_plain_method_without_owner(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    called: list[bool] = []
+    module = ModuleType("scheduled_unowned_method")
+    module.__dict__["run"] = lambda: called.append(True)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    job = _new_job("unowned-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=f"{module.__name__}.run")
+
+    with pytest.raises(ValueError, match="not an allowed agent method"):
+        execute_scheduled_step(agent=None, job=job, case=case, update=update)
+
+    assert called == []
+
+
+def test_scheduled_step_ignores_actions_for_other_methods(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    module = ModuleType("scheduled_other_action")
+    module.__dict__["run"] = lambda: "plain result"
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    method = f"{module.__name__}.run"
+    agent = SimpleNamespace(
+        action_ids=["other"],
+        action_method_for_action=lambda _action: SimpleNamespace(method="other.run"),
+        _declared_action_method_paths=lambda: {method},
+    )
+    job = _new_job("other-action-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=method)
+
+    assert (
+        execute_scheduled_step(
+            agent=cast(Agent, agent), job=job, case=case, update=update
+        )
+        == "plain result"
+    )
+
+
+def test_scheduled_step_reports_conflicting_action_methods(
+    isolated_scheduled_state: None, account_fixture: Account
+) -> None:
+    del isolated_scheduled_state
+    method = "agent.follow_up"
+    agent = SimpleNamespace(
+        action_ids=["first", "second"],
+        action_method_for_action=lambda _action: SimpleNamespace(method=method),
+        _declared_action_method_paths=lambda: {method},
+    )
+    job = _new_job("conflicting-action-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+
+    with pytest.raises(ValueError) as error:
+        execute_scheduled_step(
+            agent=cast(Agent, agent),
+            job=job,
+            case=case,
+            update=_due_update(method=method),
+        )
+
+    assert all(value in str(error.value) for value in (method, "first", "second"))
+
+
+@pytest.mark.asyncio
+async def test_scheduled_loop_reports_step_execution_failure(
+    isolated_scheduled_state: None,
+    account_fixture: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del isolated_scheduled_state
+    job = _new_job("logging-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    job.add_case_id(case.id)
+    step = _due_update(method="owner.run")
+    case.updates = [step]
+    messages: list[str] = []
+
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("handler unavailable")
+
+    sleep, _ = _cancel_after_iterations()
+    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+    monkeypatch.setattr("supervaizer.scheduled_steps._execute_scheduled_method", fail)
+    monkeypatch.setattr("supervaizer.scheduled_steps.log.error", messages.append)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_scheduled_step_loop(
+            _as_server(_server_for("owner-agent", {"owner.run"}))
+        )
+
+    assert step.scheduled_status == "failed"
+    assert len(messages) == 1
+    assert "Scheduled step" in messages[0]
+    assert "handler unavailable" in messages[0]
+
+
+@pytest.mark.asyncio
+async def test_scheduled_loop_reports_polling_failure(
+    isolated_scheduled_state: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del isolated_scheduled_state
+    messages: list[str] = []
+
+    def fail_poll() -> list[tuple[Any, ...]]:
+        raise RuntimeError("storage unavailable")
+
+    sleep, _ = _cancel_after_iterations()
+    monkeypatch.setattr(Cases(), "get_due_scheduled_steps", fail_poll)
+    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
+    monkeypatch.setattr("supervaizer.scheduled_steps.log.error", messages.append)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_scheduled_step_loop(_as_server(_server_for("owner-agent", set())))
+
+    assert len(messages) == 1
+    assert "Scheduled step loop" in messages[0]
+    assert "storage unavailable" in messages[0]
+
+
+def test_execute_scheduled_step_reports_missing_method(
+    isolated_scheduled_state: None, account_fixture: Account
+) -> None:
+    del isolated_scheduled_state
+    job = _new_job("missing-method-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    update = _due_update(method=None)
+
+    with pytest.raises(ValueError) as error:
+        execute_scheduled_step(agent=None, job=job, case=case, update=update)
+
+    assert str(error.value) == "Scheduled step has no scheduled_method"
+
+
+def test_scheduled_action_accepts_context_without_mission_name(
+    isolated_scheduled_state: None, account_fixture: Account
+) -> None:
+    del isolated_scheduled_state
+    requests: list[ActionRequest] = []
+    method = "agent.follow_up"
+    agent = SimpleNamespace(
+        slug="agent",
+        action_ids=["agent.custom.follow_up"],
+        action_method_for_action=lambda _action: SimpleNamespace(method=method),
+        _declared_action_method_paths=lambda: {method},
+        execute_action_method=lambda _action, request: requests.append(request),
+    )
+    job = _new_job("legacy-context-job", "owner-agent")
+    case = _new_case(account_fixture, job.id)
+    object.__setattr__(
+        job,
+        "job_context",
+        SimpleNamespace(
+            started_by="tester", workspace_id="workspace", mission_id="mission"
+        ),
+    )
+
+    execute_scheduled_step(
+        agent=cast(Agent, agent), job=job, case=case, update=_due_update(method=method)
+    )
+
+    assert len(requests) == 1
+    assert requests[0].mission is not None
+    assert requests[0].mission.id == "mission"
+    assert requests[0].mission.name is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result", [ActionResult(status="error"), {"status": "error"}])
+async def test_scheduled_result_reports_action_failure(result: Any) -> None:
+    with pytest.raises(ValueError) as error:
+        await check_scheduled_step_result(result)
+
+    assert str(error.value) == "Scheduled action returned an error result"

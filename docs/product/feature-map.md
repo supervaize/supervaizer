@@ -81,6 +81,15 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_cli.py`
 - Known caveats: The scaffold builds an `Account` from `SUPERVAIZE_*` environment variables. Local mode ignores that account. `agent_slug` must equal the slugified agent name.
 
+## Preview and migrate Python source
+
+- Purpose: Update supported legacy Supervaizer symbols and identify removed APIs.
+- Entry point: `supervaizer migrate <path>`; add `--write` to save changes.
+- Access: Local filesystem; writing requires file permissions.
+- Expected result: The preview shows the complete rewritten line for each detected change. Removed APIs require manual changes.
+- Source: `src/supervaizer/migrate.py`
+- Verification: `tests/test_migrate.py`
+
 ## Discover agents
 
 - Purpose: List the agents on a controller and read one Agent Card.
@@ -93,7 +102,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. Fetch `/.well-known/agents.json`.
   2. Fetch the card URL for one slug.
-- Expected result: The list names every agent. A card includes the `supervaizer` extension with the registration object. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page.
+- Expected result: The list names every agent. A card includes the `supervaizer` extension with the registration object. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page. The authentication description identifies the API key and workspace-token requirements.
 - Important states: `version_info.changelog_url` is present only when the agent sets `release_notes_url`. There is no logo route and no `/changelog/{slug}` route.
 - Source: `src/supervaizer/protocol/a2a/routes.py`, `src/supervaizer/protocol/a2a/model.py`
 - Verification: `tests/test_a2a.py`, `tests/test_registration_only_agents.py`
@@ -261,7 +270,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Studio sends the token with the controller call.
   2. The controller verifies issuer, signature, and claims before the handler runs.
 - Expected result: The handler receives a verified workspace context. Bootstrap binding calls skip the token.
-- Important states: Token missing or verifier not configured: `-32030`. A configured verifier still checks tokens in local mode, and those tokens need `agent.server_agent_id`, which exists only after Studio registration, so they cannot succeed in local mode.
+- Important states: Token missing or verifier not configured: `-32030`. The verifier rejects a token when the current time reaches `exp` plus the configured leeway. A configured verifier still checks tokens in local mode, and those tokens need `agent.server_agent_id`, which exists only after Studio registration, so they cannot succeed in local mode.
 - Source: `src/supervaizer/workspace_authorization.py`, `docs/2026_05_WORKSPACE_AGENT_GRANTS.md`
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_routes.py`
 - Known caveats: Workspace and tenant slugs are routing hints, not authorization.
@@ -426,8 +435,8 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. Run `supervaizer deploy local --name my-agent --generate-api-key`.
   2. Hit the health URL the command prints.
-- Expected result: The container comes up with the same environment shape as a cloud deploy.
-- Important states: Day-to-day development stays on `supervaizer start --local`. This command is the image smoke test.
+- Expected result: The container comes up with the same environment shape as a cloud deploy. The service information shows the selected environment.
+- Important states: Day-to-day development stays on `supervaizer start --local`. This command is the image smoke test. When called without a name, the Python API derives the service name from the source directory, including the current directory by default.
 - Source: `src/supervaizer/deploy/commands/local.py`, `docs/2025_10_LOCAL_TESTING.md`
 - Verification: `tests/test_deploy_local_testing.py`, `tests/test_deploy_wiring.py`
 - Known caveats: Requires `docker compose`, not `supervaizer start`.

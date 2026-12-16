@@ -371,7 +371,7 @@ def _format_diff(result: FileRewrite) -> str:
         lines.append(f"@@ line {hit.line} @@ {hit.old} -> {hit.new}")
         lines.append(f"- {hit.text}")
         if hit.new is not None:
-            lines.append(f"+ {hit.text.replace(hit.old, hit.new, 1)}")
+            lines.append(f"+ {result.rewritten.splitlines()[hit.line - 1]}")
     for hit in result.removed:
         lines.append(
             f"@@ line {hit.line} @@ REMOVED {hit.old}: delete and use "
