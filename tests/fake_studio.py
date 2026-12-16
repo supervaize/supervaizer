@@ -140,6 +140,7 @@ class FakeStudio:
         self.attempts = 0
         self.reject_status: int | None = None
         self.close_before_welcome: int | None = None
+        self.mute_welcome = False
         self.redirect_to: str | None = None
 
     async def __aenter__(self) -> Self:
@@ -179,6 +180,9 @@ class FakeStudio:
             hello = json.loads(await socket.recv())
             if self.close_before_welcome is not None:
                 await socket.close(self.close_before_welcome, "refused")
+                return
+            if self.mute_welcome:
+                await socket.wait_closed()
                 return
             await socket.send(json.dumps(self.welcome))
             connection = FakeConnection(socket, hello)
