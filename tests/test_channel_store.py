@@ -44,6 +44,7 @@ async def test_broken_dedupe_store_answers_an_error_and_runs_nothing() -> None:
         await connection.request("req-1", action_body())
         response = await connection.response()
 
+    assert (response["id"], response["body"]["id"]) == ("req-1", "rpc-1")
     assert response["body"]["error"]["data"] == {"code": "dedupe_store_failed"}
     assert handler.calls == []
 
