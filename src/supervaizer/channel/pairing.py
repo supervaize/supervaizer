@@ -94,11 +94,10 @@ async def pair(
             f"Pairing request to {url} failed: {type(error).__name__}"
         ) from error
     if not response.is_success:
-        detail = response.text[:500]
-        if code:
-            detail = detail.replace(code, "***")
+        # Redact before the cut, so that a cut code cannot show in part.
+        detail = response.text.replace(code, "***") if code else response.text
         raise PairingError(
-            f"Studio refused the pairing code (HTTP {response.status_code}): {detail}",
+            f"Studio refused the pairing code (HTTP {response.status_code}): {detail[:500]}",
             response.status_code,
         )
     # `from None`: a validation error quotes its input, which holds the credential.

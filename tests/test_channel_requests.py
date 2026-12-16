@@ -1,3 +1,9 @@
+# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
+#
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+# If a copy of the MPL was not distributed with this file, you can obtain one at
+# https://mozilla.org/MPL/2.0/.
+
 """Requests over the channel: dispatch, both dedupe rules, deadline, frame limit."""
 
 from __future__ import annotations
@@ -9,15 +15,17 @@ import respx
 
 from supervaizer.channel import MemoryDedupeStore
 
-from .fake_studio import (
+from .fake_controller import (
     STUDIO_AGENT_ID,
-    FakeStudio,
     HandlerLog,
-    Running,
     action_body,
     build_controller,
-    mock_events,
     signed_token,
+)
+from .fake_studio import (
+    FakeStudio,
+    Running,
+    mock_events,
     until,
 )
 

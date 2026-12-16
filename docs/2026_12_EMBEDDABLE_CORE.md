@@ -77,6 +77,10 @@ The listed modules change no global state at import:
 - `account_service` sets the `httpx` logger to `DEBUG` at import only when `logging_interface.is_server_install()` is true. `import supervaizer` sets that flag (`mark_server_install`, called by `install_loguru_backend`). A vendored copy has its own `logging_interface` and never sets it, so it changes no logger level. Server installs keep the same logs: the level is set exactly when `account_service` is imported, as before.
 - The lazy clients are built under a lock, so threads that send their first event together share one client.
 
+## Dial-out
+
+The channel client, the pairing client and `StudioEventSink` are in the manifest. See [Outbound controller channel](2026_12_OUTBOUND_CHANNEL.md). `websockets` is imported only when `OutboundChannel.run()` starts.
+
 ## Not in the core yet
 
-A controller can register handlers and dispatch with the core only. `Server(controller=controller)` does not exist: a `Server` builds its own `Controller`, so an inbound server and a dial-out channel cannot share one registry yet. It also still lacks the Studio side of a dial-out: an outbound channel client, a pairing client, and a `ControllerAgent` implementation (the core has no `Agent`, so the host supplies one). The agent card helpers (`create_agent_card`) and `Agent` itself are outside the core.
+`Server(controller=controller)` does not exist: a `Server` builds its own `Controller`, so an inbound server and a dial-out channel cannot share one registry yet. The core has no `Agent`, so the host supplies a `ControllerAgent` implementation. The agent card helpers (`create_agent_card`) and `Agent` itself are outside the core.

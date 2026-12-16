@@ -1,0 +1,110 @@
+# Outbound controller channel
+
+A controller can dial out to Studio. It needs no web server, no public URL and no open port. The SDK holds one WebSocket to Studio and dispatches each request on a `Controller`.
+
+This is version 1 of the controller channel contract. Studio does not serve the channel yet: until it does, `pair` and `run()` fail against Studio.
+
+## Install
+
+`OutboundChannel` needs `websockets`, which is an optional extra:
+
+```bash
+uv add 'supervaizer[channel]'
+```
+
+Pairing and `StudioEventSink` do not need it. Without it, `run()` raises `ChannelDependencyError`.
+
+## Pair, then run
+
+```python
+from supervaizer import Controller, OutboundChannel, StudioEventSink, pair
+
+# Once: a user creates a code in Studio. It lives 10 minutes and works once.
+result = await pair(
+    "https://app.supervaize.com",
+    code,
+    client_name="my-host",
+    client_version="1.0.0",
+)
+my_store.save(result)  # your code; result.token.get_secret_value() is the secret
+
+# Every start: build the controller from the stored values.
+account = result.account()
+controller = Controller(
+    agents=[agent],
+    account=account,
+    server_id=result.server_id,
+    workspace_authorization=result.workspace_authorization(),
+    event_sink=StudioEventSink(account),
+)
+
+
+@controller.action("job.start", agent_slug=agent.slug)
+async def start(request: ActionRequest) -> ActionResult: ...
+
+
+channel = OutboundChannel(
+    controller,
+    ws_url=result.ws_url,
+    client_name="my-host",
+    client_version="1.0.0",
+    dedupe_store=my_durable_store,
+)
+reason = await channel.run()  # until channel.stop() or a final close code
+```
+
+`await OutboundChannel(controller).run()` also works. It uses `wss://<api host>/ws/controllers/`, in-memory dedupe, and `supervaizer` with the SDK version as the client name and version.
+
+## What the host must provide
+
+| Item | Rule |
+| --- | --- |
+| Credential store | `pair` returns a `PairingResult` and stores nothing. Keep `token`, `server_id`, `workspace`, `api_url`, `ws_url`, `jwt_issuer` and `jwks_url`. Treat `token` as a password. |
+| Agents | Any object with `slug`, `id`, `registration`, `parameters_setup`, `registration_info` (a `dict` with at least `slug`, `name`, `api_path`) and an assignable `server_agent_id`. `supervaizer.Agent` fits. |
+| Handlers | Use `async def`. A blocking handler stops the heartbeat and the deadlines. |
+| Dedupe store | `DedupeStore` has `async get(key)` and `async put(key, response, ttl_seconds)`. Keys are strings and responses hold JSON types only. |
+| State | `channel.set_state("degraded", "reason")` and `channel.set_state("ready")`. Studio refuses `job.start` while degraded. |
+| Private key | Pass `private_key=` to `Controller` for encrypted job parameters. The registration then carries the public key. |
+
+`stop()` and `set_state` belong to the event loop that runs `run()`. From another thread, use `loop.call_soon_threadsafe`.
+
+## Dedupe
+
+| Key | Applies to | Kept |
+| --- | --- | --- |
+| `request.id` | every request | 150 s |
+| `idempotency_key`, with workspace and agent | `job.start` only | 24 h, when the result has `status: ok` |
+
+`job.sync` and generic actions are never deduplicated by `idempotency_key`. A `job.start` that fails, or that answers `status: error`, is not kept, so Studio can try the same key again. A repeated request is answered from the store without a new token check: only Studio can send on the channel.
+
+The default `MemoryDedupeStore` is lost when the process stops. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs.
+
+## Deadline, size and reconnect
+
+- `deadline_ms` is a time budget from receipt, at most 600000. The channel answers `deadline_exceeded` shortly before it ends. The handler goes on, and a repeat of the same request gets its real result.
+- A response frame larger than `max_frame_bytes` becomes a `response_too_large` JSON-RPC error.
+- A response that cannot be sent leaves on the next connection, unless its deadline is more than 5 s past. There is no acknowledgement frame, so a response that the socket accepted and then lost is not sent again.
+- The reconnect delay grows from 1-2 s to 15-30 s, with jitter. After close code `1012` it is under 1 s.
+- After `welcome`, the controller registers when its declaration changed since the last successful registration. Requests wait for that answer.
+
+## How `run()` ends
+
+| Cause | Result |
+| --- | --- |
+| `channel.stop()` | returns `ChannelStopReason.STOPPED`; running calls get `stop_grace_seconds` |
+| close `4409` | returns `ChannelStopReason.REPLACED`; no reconnect |
+| close `4401`, or HTTP 401/403 on the handshake | raises `ChannelCredentialRejected` |
+| close `4426` | raises `ChannelVersionRejected`, with the versions of the last `welcome` |
+| Studio refuses the registration (a 4xx that a retry cannot solve) | raises `ChannelRegistrationError` |
+
+Every other close or network failure leads to a reconnect.
+
+## Events
+
+`StudioEventSink` posts each dispatch event to `ctrl-events` with the controller credential, in order, without delaying the action result. A failed or dropped event is logged and counted in `failed_event_count`. It is not an outbox: nothing is retried. Studio currently stores `supervaizer.effect` events and does not act on them; the action response carries the same effects.
+
+Job progress is not sent by the channel. Use `account.push_job_update(job_id, ...)`.
+
+## Secrets
+
+The SDK logs neither the pairing code nor the credential. `PairingResult.token` is a `SecretStr`. The `websockets` debug log prints request headers, so the channel gives it a logger without DEBUG. The credential travels only over `wss` and `https`; plain `ws` and `http` are accepted for localhost.

@@ -101,10 +101,13 @@ class Session:
         """
         websockets = load_websockets()
         self.close_reason = ""
+        # Built before the ``try``: a wrong ``registration_info`` is a host error
+        # that must end ``run()``, not start a retry.
+        details = build_registration_details(self.controller, self.environment)
         try:
             async with connect(self.ws_url, self.account.api_key) as socket:
                 try:
-                    return await self._serve(socket)
+                    return await self._serve(socket, details)
                 finally:
                     self._socket = None
         except websockets.exceptions.InvalidStatus as error:
@@ -134,8 +137,7 @@ class Session:
             )
         return None
 
-    async def _serve(self, socket: Any) -> int | None:
-        details = build_registration_details(self.controller, self.environment)
+    async def _serve(self, socket: Any, details: dict[str, Any]) -> int | None:
         digest = registration_digest(details)
         await socket.send(encode_frame(self._hello(digest)))
         welcome = WelcomeFrame.model_validate_json(

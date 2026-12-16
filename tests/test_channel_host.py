@@ -1,3 +1,9 @@
+# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
+#
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+# If a copy of the MPL was not distributed with this file, you can obtain one at
+# https://mozilla.org/MPL/2.0/.
+
 """Host side: pairing, event sink, missing settings, secrets in logs."""
 
 from __future__ import annotations
@@ -20,16 +26,18 @@ from supervaizer.channel import (
 from supervaizer.common import log
 from supervaizer.controller_registry import Controller
 
-from .fake_studio import (
+from .fake_controller import (
     API_URL,
     CREDENTIAL,
     ISSUER,
-    FakeStudio,
     HandlerLog,
-    Running,
     StubAgent,
     action_body,
     build_controller,
+)
+from .fake_studio import (
+    FakeStudio,
+    Running,
     events_of,
     mock_events,
     until,
@@ -116,6 +124,16 @@ async def test_pairing_failures_hold_no_secret(
     assert CODE not in text
     assert CREDENTIAL not in text
     assert error.value.__suppress_context__ or response.status_code >= 400
+
+
+async def test_pairing_error_holds_no_part_of_a_cut_code(
+    router: respx.MockRouter,
+) -> None:
+    # The code starts before the 500-character cut and ends after it.
+    router.post(PAIR_URL).respond(400, text="x" * 494 + CODE)
+    with pytest.raises(PairingError) as error:
+        await pair_now()
+    assert CODE[:6] not in str(error.value)
 
 
 async def test_pairing_without_an_answer(router: respx.MockRouter) -> None:
