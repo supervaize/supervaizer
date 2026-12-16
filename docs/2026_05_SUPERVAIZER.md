@@ -903,7 +903,7 @@ Studio does not poll a running job. The agent pushes its progress with two contr
 
 | Event type | `Account` method | Use |
 | --- | --- | --- |
-| `supervaizer.job.updated` | `push_job_update(job_id, job=, cases=, removed_cases=, reason=)` | Push a job, case and step patch. Studio applies it and updates the open job page. |
+| `supervaizer.job.updated` | `push_job_update(job_id, job=, cases=, removed_cases=, reason=, revision=)` | Push a job, case and step patch. Studio applies it and updates the open job page. |
 | `supervaizer.job.refresh_requested` | `request_job_refresh(job_id, input=, reason=)` | Ask Studio to call `job.sync`. `input` becomes the `job.sync` input. |
 
 Each method has a `_sync` variant for sync-only code. Local mode sends nothing.
@@ -934,6 +934,7 @@ await account.push_job_update(
 - `cases`: case snapshots to create or update. A `CaseSnapshot` is sent with the fields you set. Omit `steps` to keep the steps Studio has; `steps=[]` means the case has no step.
 - `removed_cases`: `{"id": ..., "reason": ...}` for each case to remove.
 - `reason`: a short text for the Studio event log.
+- `revision`: an integer of 0 or more that increases with each push of one job. The caller owns the counter. An [outbound controller](2026_12_OUTBOUND_CHANNEL.md#events) must pass it on every push; the SDK raises `ValueError` without it. A controller with a public URL may omit it.
 
 Case and step snapshots also accept optional `tags`. Omit `tags` to preserve the current tags. Send a list to replace the tags assigned by this agent. Send `tags=[]` to remove its assignments. Studio preserves unrelated tags assigned by a participant. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
 

@@ -159,6 +159,8 @@ class OutboundChannel:
         )
         self._session.calls = self._calls
         self.client_version = client_version
+        # Studio orders the job pushes of an outbound controller by revision.
+        account.require_job_revision()
 
     @property
     def connected(self) -> bool:

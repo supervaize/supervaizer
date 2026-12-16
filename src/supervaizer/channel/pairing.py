@@ -54,11 +54,13 @@ class PairingResult(ContractModel):
 
     def account(self) -> Account:
         """The ``Account`` that makes HTTPS calls with the controller credential."""
-        return Account(
+        account = Account(
             workspace_id=self.workspace,
             api_key=self.token.get_secret_value(),
             api_url=self.api_url,
         )
+        account.require_job_revision()
+        return account
 
     def workspace_authorization(self) -> WorkspaceAuthorizationSettings:
         """Token settings. Registration adds the audience that Studio returns."""
