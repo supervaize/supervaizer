@@ -39,7 +39,7 @@ Docs are prefixed `YYYY_MM_` with their creation month; `2025_*` files document 
 - Before implementing a feature that touches Studio and Supervaizer and/or agent_interviewer, list the changes for each repo and explain why they belong there. Flag any place where one repo would need to know another repo’s internals.
 
 - `server.register` is consumed by `supervaize-studio`; preserve backward compatibility for the payload structure unless both repos are updated together.
-- `server.register.details.server_id` is the stable identity used by Studio for server upsert.
+- `server.register.details.server_id` is the identity used by Studio for server upsert. It is stable only when `SUPERVAIZER_SERVER_ID` or `Server(server_id=...)` sets it; nothing stores a generated id.
 - `server.register.details.url` is expected to represent the controller `public_url` (reachable URL), not necessarily the local bind address.
 - Agent registration payloads currently expose the controller agent identifier as `id`; coordinate with Studio if renaming/removing this field (Studio may also support legacy `agent_id`).
 - If changing registration/event payload fields, update `supervaizer` tests and validate compatibility against Studio’s controller-event processing.

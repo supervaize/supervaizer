@@ -217,11 +217,11 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Build `Account` and pass it as `supervisor_account`.
   2. Start the server.
   3. Confirm registration on `/manage/server`.
-- Expected result: Studio receives `server.register`. `details.server_id` is the stable server identity. `details.url` is `public_url`.
+- Expected result: Studio receives `server.register`. `details.server_id` is the server identity; it is stable only when `SUPERVAIZER_SERVER_ID` (or `Server(server_id=...)`) sets it. `details.url` is `public_url`. When the SDK made the id, `launch` logs one warning per process that names the variable.
 - Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
 - Source: `src/supervaizer/account.py`, `src/supervaizer/server.py`, `src/supervaizer/studio_handshake.py`
 - Verification: `tests/test_server.py`, `tests/test_admin_routes.py`, `tests/test_routes.py`
-- Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` when more than one process must keep the same identity.
+- Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Nothing stores the server id or the private key. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` to keep the identity across restarts and processes. Without the id, Studio finds the server record again only by its URL, and two controllers of one workspace that register from the same address can end on one server record.
 
 ## Serve Studio over an outbound channel
 

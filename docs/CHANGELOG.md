@@ -20,6 +20,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Warning for a generated server id** (PR #230). When the SDK made the server id itself, `Server.launch()` logs one warning per process before it registers with Studio: the id is new at each start, what that causes, and how to set `SUPERVAIZER_SERVER_ID`. A controller with a configured or paired id logs nothing. The texts that called the id persisted or stable are corrected: nothing stores it.
+
 - **`Server` owns a `Controller`** (PR #223). `server.controller` holds the handler registries and what dispatch reads. `Server(...)`, `@server.action`, `@server.surface`, `register_action` and `register_surface` keep their signatures. `register_action_handler`, `register_surface_handler`, `dispatch_json_rpc`, `publish_event`, `subscribe_events` and `stream_events` also accept a `Controller`. `app.state.action_handlers`, `surface_handlers` and `event_subscribers` are the same objects as before.
 - **No import side effects in the core** (PR #223). `account_service` and `context` build their shared `httpx` clients and register their exit hook on first use, not at import. `account_service` sets the `httpx` logger to `DEBUG` at import only in a server install (`logging_interface.is_server_install()`, set by `import supervaizer`). An embedded copy never sets it. Server installs see the same logs.
 - **Workspace authorization names the missing `server_id`** (PR #223). When the audience or a local-mode context needs a `server_id` and the controller has none, dispatch answers `workspace_authorization_server_id_missing`. A `Server` always has one.

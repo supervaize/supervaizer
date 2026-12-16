@@ -459,7 +459,7 @@ class Account(AccountAbstract):
     def _log_registration_result(self, result: ApiResult) -> ApiResult:
         if isinstance(result, ApiSuccess):
             log.success(result.message)
-            # TODO: Update server with the server ID from the response. store this ID in env variable.
+            # TODO: the response's server ID is not read and not stored.
         else:
             log.error(result.message)
         return result

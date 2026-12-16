@@ -79,6 +79,7 @@ from supervaizer.server_config import (
     _get_or_create_private_key,
     _get_or_create_server_id,
     _resolve_workspace_authorization_settings,
+    _warn_if_server_id_is_generated,
 )
 from supervaizer.server_info import (
     ServerInfo as ServerInfo,
@@ -368,7 +369,7 @@ class ServerAbstract(SvBaseModel):
     supervaizer_VERSION: ClassVar[str] = VERSION
     server_id: str = Field(
         default_factory=_get_or_create_server_id,
-        description="Unique server id (SUPERVAIZER_SERVER_ID env or persisted uuid)",
+        description="Unique server id (SUPERVAIZER_SERVER_ID env, else a new uuid for this process)",
     )
     scheme: str = Field(description="URL scheme (http or https)")
     host: str = Field(
@@ -748,6 +749,7 @@ class Server(ServerAbstract):
 
         # self.instructions()
         if self.supervisor_account:
+            _warn_if_server_id_is_generated(self.server_id)
             # Register the server with the supervisor account
             server_registration_result: ApiResult = (
                 self.supervisor_account.register_server_sync(server=self)
