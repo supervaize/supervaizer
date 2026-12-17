@@ -23,6 +23,7 @@ modules = [
     "contracts.py",
     "event.py",
     "job_push.py",
+    "send_log.py",
     "lifecycle.py",
     "logging_interface.py",
     "telemetry.py",

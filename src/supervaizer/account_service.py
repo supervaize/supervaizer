@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, Any, NoReturn, Union
 import httpx
 
 from .common import (
-    ApiError,
     ApiResult,
     ApiSuccess,
     SvBaseModel,
@@ -40,6 +39,7 @@ from .contracts import (
 )
 from .job_push import rejected_job_push
 from .logging_interface import is_server_install
+from .send_log import describe_failed_send
 
 logger = logging.getLogger("httpx")
 if is_server_install():
@@ -52,6 +52,8 @@ if is_server_install():
 # `_httpx_client` and `_sync_httpx_client` are module attributes that resolve
 # through `__getattr__` and then live in the module namespace.
 _CLIENT_LOCK = threading.Lock()
+# How much of the answer of Studio to a refused consumption report is logged.
+_MAX_BODY_CHARS = 500
 
 
 def _max_retries() -> int:
@@ -168,27 +170,20 @@ def _handle_event_http_error(
     event: "Event",
     url_event: str,
     curl_cmd: str,
+    payload: Any,
     error: httpx.HTTPError,
 ) -> NoReturn:
     log.error("[Send event] HTTP Error occurred")
     log.warning(f"⚠️ Try to connect via curl:\n{curl_cmd}")
-    if (response := getattr(error, "response", None)) is not None:
-        request_id = response.headers.get("X-Request-ID", "unavailable")[:80]
-        log.error(
-            f"[Send event] Remote response status={response.status_code} request_id={request_id!r}"
-        )
-
-    error_result = ApiError(
-        message=f"Error sending event {event.type.name}",
-        url=url_event,
-        payload=event.payload,
-        exception=error,
-    )
-    log.error(
-        f"[Send event] Error details: {_redact_sensitive_value(error_result.dict)}"
-    )
-    log.error(error_result.log_message)
+    _log_failed_send(event, url_event, payload, error)
     raise error
+
+
+def _log_failed_send(
+    event: "Event", url_event: str, payload: Any, error: httpx.HTTPError
+) -> None:
+    details = describe_failed_send(event, url_event, payload, error)
+    log.error(f"[Send event] Failed: {details}")
 
 
 def _local_mode_result(event: "Event") -> ApiSuccess | None:
@@ -239,12 +234,12 @@ async def send_event(
             f"Supervaize controller is not available at {url_event}. "
             "Connection refused or timed out. Is the controller server running?"
         )
-        log.error(f"❌ Error sending event {event.type.name}: {e!s}")
+        _log_failed_send(event, url_event, payload, e)
         raise
     except httpx.HTTPError as e:
         if stale := rejected_job_push(event, url_event, e):
             return stale
-        _handle_event_http_error(event, url_event, curl_cmd, e)
+        _handle_event_http_error(event, url_event, curl_cmd, payload, e)
 
 
 def send_event_sync(
@@ -269,12 +264,12 @@ def send_event_sync(
             f"Supervaize controller is not available at {url_event}. "
             "Connection refused or timed out. Is the controller server running?"
         )
-        log.error(f"❌ Error sending event {event.type.name}: {e!s}")
+        _log_failed_send(event, url_event, payload, e)
         raise
     except httpx.HTTPError as e:
         if stale := rejected_job_push(event, url_event, e):
             return stale
-        _handle_event_http_error(event, url_event, curl_cmd, e)
+        _handle_event_http_error(event, url_event, curl_cmd, payload, e)
 
 
 def _consumption_request(
@@ -342,7 +337,9 @@ def _handle_consumption_error(url: str, error: httpx.HTTPError) -> NoReturn:
         )
         if error.response.is_client_error:
             body = _redact_sensitive_value(_response_body(error.response))
-            log.error(f"[Report consumption] Response body: {body}")
+            log.error(
+                f"[Report consumption] Response body: {str(body)[:_MAX_BODY_CHARS]}"
+            )
     log.error(f"❌ Error reporting consumption: {error!s}")
     raise error
 

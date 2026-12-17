@@ -110,7 +110,7 @@ def rejected_job_push(
     revision = event.details.get("revision")
     if code == "job_final":
         final = JobFinalError(job_id, body.get("final_status"), revision)
-        log.info(f"[Job push] {final}")
+        log.info(f"[Job push] {str(final)[:300]}")
         # The HTTP error adds nothing, and its text would end up in tracebacks.
         raise final from None
     # Studio answers a refresh request only with job_final.

@@ -119,10 +119,10 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. Send `supervaizer/action.invoke` with `agent_slug`, `action`, and `input`. Studio can add `mission` (`id`, `name`, `metadata`): the Studio `Mission.metadata`, passed to the handler on `request.mission` without changes.
   2. Read `effects` and optional `job_state`.
-- Expected result: The registered handler runs and the JSON-RPC result carries its effects.
+- Expected result: The registered handler runs and the JSON-RPC result carries its effects. `job.start`, `job.stop` and `job.complete` can carry `job_run`; a handler answers a call of a run that is over with `ActionResult.stale()` (see [Run number and stale runs](../2026_05_SUPERVAIZER.md#run-number-and-stale-runs)). The SDK does not do this for the handler.
 - Important states: Unknown action `-32010`. Missing handler for a declared action fails the same way. Unknown agent is rejected. Workspace auth failures are JSON-RPC `-32030`. `error.data.code` is `workspace_authorization_missing` when the verifier is enabled and the header is absent, and `workspace_authorization_not_configured` when no verifier is enabled. `workspace_authorization_server_id_missing` is for a `Controller` that has no `server_id` when the audience or a local-mode context needs one. `supervaizer/surface.load` uses the same auth codes. Bootstrap actions `workspace_binding.options` and `workspace_binding.create` do not need a workspace token. An invalid request is `-32602`, for example when `mission.id` differs from `mission_id` or `mission.metadata` is not a JSON object.
 - Source: `src/supervaizer/protocol/a2a/routes.py`, `src/supervaizer/protocol/a2a/controller.py`
-- Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`
+- Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`, `tests/test_job_run.py`
 - Known caveats: `Server` keeps its handlers in `server.controller`; a program with no FastAPI builds a `Controller` and passes it to `dispatch_json_rpc` (see `docs/2026_12_EMBEDDABLE_CORE.md`). Pass `agent_slug` on every handler. A controller can dial out with `OutboundChannel` (see `docs/2026_12_OUTBOUND_CHANNEL.md`). Local mode adds Hello World, so a multi-agent server cannot infer the slug. A bare action id defaults to `mutating=True, scope="job"`. In a manifest-only copy, `configure_controller_logging` and the `protocol.a2a` names whose module is not copied raise a clear error.
 
 ## Receive encrypted Studio Agent Parameters on job start

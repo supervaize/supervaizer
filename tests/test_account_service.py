@@ -49,10 +49,10 @@ def test_send_event_sync_logs_http_exception_details(
 
     messages = [str(call.args[0]) for call in logger.error.call_args_list]
     assert any(
-        "'type': 'HTTPStatusError'" in message
-        and "'message': 'service unavailable'" in message
+        "status=503" in message and "error=HTTPStatusError" in message
         for message in messages
     )
+    assert all("service unavailable" not in message for message in messages)
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
@@ -334,7 +334,7 @@ def test_send_event_sync_keeps_http_error_without_exposing_response_headers(
     assert all("do-not-log-this" not in message for message in messages)
 
 
-def test_send_event_sync_logs_redacted_payload_on_http_error(
+def test_send_event_sync_logs_no_payload_on_http_error(
     account_fixture: Account,
     event_fixture: Event,
     server_fixture: Server,
@@ -351,10 +351,9 @@ def test_send_event_sync_logs_redacted_payload_on_http_error(
         send_event_sync(account_fixture, server_fixture, event_fixture)
 
     messages = [str(call.args[0]) for call in logger.error.call_args_list]
-    assert any(
-        "job-123" in message and "'api_key': '***'" in message for message in messages
-    )
+    assert any("job=job-123" in message for message in messages)
     assert all("secret-value" not in message for message in messages)
+    assert all("api_key" not in message for message in messages)
 
 
 def test_send_event_sync_local_mode_skips_http(

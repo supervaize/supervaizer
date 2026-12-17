@@ -18,7 +18,7 @@ import httpx
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from .__version__ import VERSION
-from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel
+from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel, payload_bytes
 from .context import ContextClient
 from .contracts import (
     BillableConsumption,
@@ -557,7 +557,10 @@ class Account(AccountAbstract):
         self, case: "Case", update: "CaseNodeUpdate"
     ) -> ApiResult:
         # Import here to avoid circular imports
-        log.debug(f"[send_update_case] CaseRef {case} with update {update}")
+        log.debug(
+            f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
+            f"payload_bytes={payload_bytes(update.payload)}"
+        )
         log.debug(f"[send_update_case] {type(case)}")
         log.debug(f"[send_update_case] {type(update)}")
         from .event import CaseUpdateEvent
@@ -568,7 +571,10 @@ class Account(AccountAbstract):
     def send_update_case_sync(
         self, case: "Case", update: "CaseNodeUpdate"
     ) -> ApiResult:
-        log.debug(f"[send_update_case] CaseRef {case} with update {update}")
+        log.debug(
+            f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
+            f"payload_bytes={payload_bytes(update.payload)}"
+        )
         log.debug(f"[send_update_case] {type(case)}")
         log.debug(f"[send_update_case] {type(update)}")
         from .event import CaseUpdateEvent

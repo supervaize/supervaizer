@@ -745,6 +745,48 @@ Common action IDs:
 
 Action requests include `request_id`, `actor`, `workspace`, `mission_id`, `agent_slug`, `surface`, `action`, `input`, and optional correlation fields such as `job_id`, `case_id`, `step_id`, `draft_session_id`, and `idempotency_key`. After verification the SDK injects `workspace_authorization` (a `VerifiedWorkspaceContext`) so handlers use verified claims rather than headers.
 
+### Run number and stale runs
+
+A person can start a closed job again: a new run of the same job id. A `job.stop` of the old run can arrive after the `job.start` of the new one, so the calls carry the run number.
+
+- `ActionRequest.job_run` (optional integer, 0 or more): Studio sets it on `job.start`, `job.stop` and `job.complete`. It grows each time Studio closes the job, possibly by more than 1, so only the order counts. A start carries the number of the run that it starts. A stop or complete carries the number of the run that it closes.
+- `ActionResult.stale_run` (left out of the JSON when not set): the call belongs to a run that is over. Answer with `ActionResult.stale()`: `{"status": "ok", "effects": [], "stale_run": true}`.
+
+The controller applies four rules:
+
+1. Keep, per job, the `job_run` of the last accepted start, and the highest `job_run` that was stopped or completed.
+2. A `job.stop` or `job.complete` whose `job_run` is lower than that of the last accepted start changes nothing and gets the stale answer.
+3. A `job.start` whose `job_run` is lower than that of the last accepted start, or lower than or equal to the highest stopped one, starts nothing and gets the stale answer. A start equal to the running one is not stale.
+4. A call with no `job_run` behaves as before. A job with no known start number (the controller started it itself, or an older Studio did) accepts a stop as before. So when a run starts with no number, clear the kept start number.
+
+The SDK does not apply these rules for you: it keeps no job state at dispatch. `supervaizer.contracts.job_run_is_stale(action, job_run, last_started, highest_stopped)` decides rules 2 to 4. Keep the two numbers where you keep the job, durably if the job survives a restart. Check and update them in one step, so two calls of one job cannot pass the check together.
+
+```python
+from supervaizer.contracts import ActionRequest, ActionResult, job_run_is_stale
+
+runs: dict[str, tuple[int | None, int | None]] = {}  # job id -> (started, stopped)
+
+
+def stop_job(request: ActionRequest) -> ActionResult:
+    started, stopped = runs.get(request.job_id, (None, None))
+    if job_run_is_stale(request.action, request.job_run, started, stopped):
+        return ActionResult.stale()
+    ...  # stop the work
+    if request.job_run is not None:
+        stopped = max(request.job_run, -1 if stopped is None else stopped)
+        runs[request.job_id] = (started, stopped)
+    return ActionResult(status="ok")
+
+
+def start_job(request: ActionRequest) -> ActionResult:
+    started, stopped = runs.get(request.job_id, (None, None))
+    if job_run_is_stale(request.action, request.job_run, started, stopped):
+        return ActionResult.stale()
+    ...  # start the work
+    runs[request.job_id] = (request.job_run, stopped)
+    return ActionResult(status="ok")
+```
+
 ### Mission context
 
 Since 1.8.0, `ActionRequest` and `SurfaceRequest` have an optional `mission` (`MissionContext`: `id`, `name`, `metadata`). `metadata` is the Studio `Mission.metadata` JSON object. The SDK carries it without reading its keys; the agent owns any convention inside it (for example, Agent Interviewer reads `metadata.filter.contact`). Validation requires `mission.id == mission_id` and refuses a `metadata` that is not a JSON object, including a JSON-encoded string. Studio sends the current mission metadata on each request. Agents must not cache it in the job.

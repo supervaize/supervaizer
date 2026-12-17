@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Run number of a job call and the stale run answer** (PR #236). `ActionRequest.job_run` numbers the run on `job.start`, `job.stop` and `job.complete`; `ActionResult.stale()` answers a call of a run that is over; `supervaizer.contracts.job_run_is_stale` decides. The SDK does not apply it for you: see [the rules](2026_05_SUPERVAIZER.md#run-number-and-stale-runs).
 - **Embeddable core manifest** (PR #222). `src/supervaizer/core_manifest.toml` lists the modules that import with only `pydantic`, `httpx`, `cryptography` and `websockets`, with relative imports, so another package can vendor them. `tests/test_core_manifest.py` imports them in a subprocess without FastAPI, loguru, demjson3 and the other server libraries. See [`docs/2026_12_EMBEDDABLE_CORE.md`](2026_12_EMBEDDABLE_CORE.md).
 - **Core logging interface** (PR #222). `supervaizer.logging_interface` holds `CoreLogger`, `StdlibLogger` and `set_log_backend`. Core modules log through it. `supervaizer.common.log` is unchanged for callers.
 
@@ -35,6 +36,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A failed send does not write the event payload to the log** (PR #237). The SDK logs the event type, the ids, the HTTP status, the request id, the Studio error code, the exception class and message, and the payload size. It no longer logs the payload or the answer of Studio. Case and step log lines give sizes in place of text, an invalid channel frame and an invalid action or surface result are logged by error type and place (the traceback of a handler exception stays, with its message), and `str(ApiError)` holds `payload_bytes` in place of the payload and the response body. `ApiError.payload`, `.dict` and `.json_return` are unchanged. A copy of the embeddable core must also hold the new `send_log.py`: copy the manifest again.
 - **`debug_env.py` masks more secrets** (PR #235). It now masks the password in a URL that holds a user name and a password, variables whose name holds `_PASSWD`, and secret names in any letter case.
 - **Secrets stay out of the SDK log** (PR #233). A parameter that the agent does not declare is now logged and reported by its name only; before, the log line and the error held its value. A traceback in the text log no longer prints the values of variables, so a workspace token cannot appear there. A rejected request body (422) is logged by error type and place only. The `debug_env.py` deployment script masks variables whose name holds `TOKEN`. A host with its own loguru sink must set `diagnose=False` on it, and a host that keeps the loguru default sink must replace it.
 - **Keys and tokens are not in the text of SDK models** (PR #231). `repr()` and `str()` no longer show `Account.api_key`, `Server.api_key`, `Server.private_key`, `Parameter.value`, `RequestFrame.workspace_authorization`, `RuleCheckpointSnapshot.checkpoint_token` or `DeploymentPlan.target_secrets`. Before, a logged traceback could print them. The fields keep their values.
