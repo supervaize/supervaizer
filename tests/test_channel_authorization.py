@@ -14,8 +14,17 @@ import pytest
 import respx
 
 from supervaizer.channel import MemoryDedupeStore
+from supervaizer.protocol.a2a.controller import PreparedCall, prepare_json_rpc
 
-from .fake_controller import HandlerLog, action_body, build_controller, signed_token
+from .fake_controller import (
+    AGENT_SLUG,
+    STUDIO_AGENT_ID,
+    STUDIO_SERVER_PK,
+    HandlerLog,
+    action_body,
+    build_controller,
+    signed_token,
+)
 from .fake_studio import FakeStudio, Running, mock_events, until
 
 pytestmark = pytest.mark.asyncio
@@ -161,3 +170,54 @@ async def test_an_unknown_method_cannot_read_a_stored_answer() -> None:
 
     assert answered["body"]["error"]["code"] == -32601
     assert "result" not in answered["body"]
+
+
+async def test_the_scope_of_a_surface_binds_its_stored_answer() -> None:
+    controller = build_controller(HandlerLog())
+    controller.workspace_authorization.audience = (
+        f"supervaizer-server:{STUDIO_SERVER_PK}"
+    )
+    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
+    body = action_body("case.view") | {"method": "supervaizer/surface.load"}
+
+    call = await prepare_json_rpc(
+        controller,
+        body,
+        workspace_authorization_token=signed_token(
+            "supervaizer/surface.load", "case.view"
+        ),
+    )
+
+    assert isinstance(call, PreparedCall)
+    assert call.scope == (
+        "supervaizer/surface.load",
+        "workspace-1",
+        AGENT_SLUG,
+        "case.view",
+    )
+
+
+async def test_a_store_failure_is_not_the_answer_of_a_later_repeat() -> None:
+    class FailsOnce(MemoryDedupeStore):
+        failed = False
+
+        async def get(self, key: str) -> dict[str, Any] | None:
+            if not self.failed:
+                self.failed = True
+                raise OSError("store down")
+            return await super().get(key)
+
+    handler = HandlerLog()
+    async with (
+        FakeStudio() as studio,
+        Running(studio, build_controller(handler), dedupe_store=FailsOnce()) as running,
+    ):
+        connection = await running.connection()
+        await connection.request("req-1", action_body())
+        failed = await connection.response()
+        await connection.request("req-1", action_body())
+        answered = await connection.response()
+
+    assert failed["body"]["error"]["data"]["code"] == "dedupe_store_failed"
+    assert answered["body"]["result"]["status"] == "ok"
+    assert handler.calls == ["job.start"]
