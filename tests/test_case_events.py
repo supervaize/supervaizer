@@ -43,7 +43,6 @@ def revisions(mocker: Any) -> Any:
     return mocker.patch.object(
         Account,
         "next_job_revision",
-        create=True,
         side_effect=lambda job_id: next(numbers),
     )
 

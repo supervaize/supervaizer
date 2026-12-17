@@ -136,7 +136,7 @@ Every other close or network failure leads to a reconnect.
 
 Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`.
 
-The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. Take it from `account.next_job_revision(job_id)`: the host needs no counter of its own (see [Job revision](2026_05_SUPERVAIZER.md#job-revision)). A push does not add it by itself: an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
+The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. Take it from `account.next_job_revision(job_id)`: the host needs no counter of its own (see [Job revision](2026_05_SUPERVAIZER.md#job-revision)). `push_job_update` does not add it by itself (the [`Case` calls](2026_05_SUPERVAIZER.md#cases-sent-with-the-case-api) do): an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
 
 Studio can refuse a push for good: `job_final` raises `JobFinalError`, and `stale_revision` returns `StaleRevisionResult`. See [A job push that must not be sent again](2026_05_SUPERVAIZER.md#a-job-push-that-must-not-be-sent-again).
 
