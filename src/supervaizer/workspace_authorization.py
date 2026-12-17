@@ -42,7 +42,8 @@ JWKS_KEY_MAX_AGE_SECONDS = 300.0
 # While the fetch fails or its answer cannot be read, the old key serves this
 # much longer. Then it is refused.
 JWKS_KEY_STALE_GRACE_SECONDS = 900.0
-# After a failed fetch, the next one waits this long.
+# While the old key can serve, a fetch after a failed one waits this long. It is
+# also the minimum time between fetches for unknown key ids.
 JWKS_RETRY_SECONDS = 30.0
 LOCAL_MODE_WORKSPACE_GRANT_ID = "local-mode"
 
@@ -56,10 +57,13 @@ _clock = time.monotonic
 class _CachedKey:
     public_key: WorkspaceAuthorizationPublicKey
     fetched_at: float
-    retry_at: float = 0.0  # no fetch before this time, after a failed one
+    retry_at: float = 0.0  # while the key can serve, no fetch before this time
+    refusal_log_at: float = 0.0  # no log line for a refusal before this time
 
 
 _JWKS_KEY_CACHE: OrderedDict[_JwksKeyCacheKey, _CachedKey] = OrderedDict()
+# Per JWKS URL, the last answer that did not have an unknown key id, and its time.
+_JWKS_UNKNOWN_ID: dict[str, tuple[float, Any]] = {}
 
 
 class WorkspaceAuthorizationError(ValueError):
@@ -532,41 +536,87 @@ def _load_public_key_from_jwks(
             "Workspace authorization token header must include kid for JWKS",
         )
     cached = _get_cached_jwks_key(jwks_url, key_id)
+    miss = None
     if cached is not None:
         now = _clock()
         if now - cached.fetched_at < JWKS_KEY_MAX_AGE_SECONDS:
             return cached.public_key
-        if now < cached.retry_at:
-            return _stale_jwks_key(cached)
+        if not _claim_fetch(cached, now):
+            return cached.public_key
+    else:
+        # A recent answer without an unknown id answers for the next unknown one.
+        miss = _JWKS_UNKNOWN_ID.get(jwks_url)
+        if miss is not None and _clock() - miss[0] >= JWKS_RETRY_SECONDS:
+            miss = None
     try:
-        found = _find_jwks_key(_fetch_jwks(jwks_url), key_id)
+        if miss is None:
+            jwks = _fetch_jwks(jwks_url)
+            fetched_at = _clock()
+        else:
+            fetched_at, jwks = miss
+        found = _find_jwks_key(jwks, key_id)
     except WorkspaceAuthorizationError:
         # No answer, or one that cannot be read: it says nothing about the key.
         if cached is None:
             raise
-        cached.retry_at = _clock() + JWKS_RETRY_SECONDS
-        public_key = _stale_jwks_key(cached)
-        log.warning(
-            "[Workspace authorization] JWKS fetch failed. A key fetched {} seconds "
-            "ago is still used, and is refused after {} seconds.",
-            int(_clock() - cached.fetched_at),
-            int(JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS),
-        )
-        return public_key
+        now = _clock()
+        cached.retry_at = now + JWKS_RETRY_SECONDS
+        _log_failed_refresh(cached, now)
+        return _stale_jwks_key(cached, now)
     if found is None:
+        if cached is None and miss is None:
+            _JWKS_UNKNOWN_ID[jwks_url] = (fetched_at, jwks)
         _drop_jwks_key(jwks_url, key_id)
         raise WorkspaceAuthorizationError(
             "workspace_authorization_unknown_kid",
             "Workspace authorization JWKS has no key matching token kid",
         )
-    _cache_jwks_key(jwks_url, key_id, found)
+    _cache_jwks_key(jwks_url, key_id, found, fetched_at)
     return found
 
 
-def _stale_jwks_key(cached: _CachedKey) -> WorkspaceAuthorizationPublicKey:
+def _claim_fetch(cached: _CachedKey, now: float) -> bool:
+    """Say whether this request fetches an aged key.
+
+    While the old key can serve, one request fetches and the others use it, and a
+    failed fetch is not tried again at once. Past that, each request asks Studio.
+    """
+    limit = JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS
+    with _JWKS_KEY_CACHE_LOCK:
+        if now < cached.retry_at and now - cached.fetched_at < limit:
+            return False
+        cached.retry_at = now + JWKS_RETRY_SECONDS
+        return True
+
+
+def _log_failed_refresh(cached: _CachedKey, now: float) -> None:
+    """Log a failed refresh. Once requests are refused, at most one line in 30 s."""
+    age = now - cached.fetched_at
+    limit = JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS
+    if age < limit:
+        log.warning(
+            "[Workspace authorization] JWKS fetch failed. The cached key is {} "
+            "seconds old. Requests are refused when it is {} seconds old.",
+            int(age),
+            int(limit),
+        )
+        return
+    with _JWKS_KEY_CACHE_LOCK:
+        if now < cached.refusal_log_at:
+            return
+        cached.refusal_log_at = now + JWKS_RETRY_SECONDS
+    log.warning(
+        "[Workspace authorization] Requests are refused: the JWKS fetch fails and "
+        "the cached key is {} seconds old. The limit is {} seconds.",
+        int(age),
+        int(limit),
+    )
+
+
+def _stale_jwks_key(cached: _CachedKey, now: float) -> WorkspaceAuthorizationPublicKey:
     """Return a key past its max age, only inside the grace time."""
     limit = JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS
-    if _clock() - cached.fetched_at >= limit:
+    if now - cached.fetched_at >= limit:
         raise WorkspaceAuthorizationError(
             "workspace_authorization_jwks_unavailable",
             "Workspace authorization JWKS could not be loaded, and the cached "
@@ -593,7 +643,7 @@ def _find_jwks_key(jwks: Any, key_id: str) -> WorkspaceAuthorizationPublicKey | 
             "workspace_authorization_invalid_jwks",
             "Workspace authorization JWKS payload must be a JSON object",
         )
-    keys = jwks.get("keys", [])
+    keys = jwks.get("keys")
     if not isinstance(keys, list):
         raise WorkspaceAuthorizationError(
             "workspace_authorization_invalid_jwks",
@@ -648,10 +698,11 @@ def _cache_jwks_key(
     jwks_url: str,
     key_id: str,
     public_key: WorkspaceAuthorizationPublicKey,
+    fetched_at: float,
 ) -> None:
     cache_key = (jwks_url, key_id)
     with _JWKS_KEY_CACHE_LOCK:
-        _JWKS_KEY_CACHE[cache_key] = _CachedKey(public_key, fetched_at=_clock())
+        _JWKS_KEY_CACHE[cache_key] = _CachedKey(public_key, fetched_at=fetched_at)
         _JWKS_KEY_CACHE.move_to_end(cache_key)
         while len(_JWKS_KEY_CACHE) > JWKS_KEY_CACHE_MAX_SIZE:
             _JWKS_KEY_CACHE.popitem(last=False)

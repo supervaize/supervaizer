@@ -110,15 +110,15 @@ def test_jwks_cache_evicts_the_least_recently_used_key(
     second = ed25519.Ed25519PrivateKey.generate().public_key()
     third = ed25519.Ed25519PrivateKey.generate().public_key()
 
-    authorization._cache_jwks_key(url, "first", first)
-    authorization._cache_jwks_key(url, "second", second)
+    authorization._cache_jwks_key(url, "first", first, fetched_at=0.0)
+    authorization._cache_jwks_key(url, "second", second, fetched_at=0.0)
 
     def cached(key_id: str) -> object:
         entry = authorization._get_cached_jwks_key(url, key_id)
         return None if entry is None else entry.public_key
 
     assert cached("first") is first
-    authorization._cache_jwks_key(url, "third", third)
+    authorization._cache_jwks_key(url, "third", third, fetched_at=0.0)
 
     assert len(cache) == 2
     assert cached("second") is None
@@ -139,9 +139,15 @@ def test_ed25519_jwk_rejects_missing_or_non_string_key_material(
     assert str(raised.value) == "Workspace authorization Ed25519 JWK must include x"
 
 
-@pytest.mark.parametrize("payload", [{}, {"keys": []}])
+@pytest.mark.parametrize(
+    ("payload", "code"),
+    [
+        ({}, "workspace_authorization_invalid_jwks"),
+        ({"keys": []}, "workspace_authorization_unknown_kid"),
+    ],
+)
 def test_jwks_without_matching_keys_reports_unknown_key(
-    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], code: str
 ) -> None:
     class Response:
         def raise_for_status(self) -> None:
@@ -157,7 +163,7 @@ def test_jwks_without_matching_keys_reports_unknown_key(
             header={"kid": "unknown"}, jwks_url="https://empty.example.test/jwks"
         )
 
-    assert raised.value.code == "workspace_authorization_unknown_kid"
+    assert raised.value.code == code
 
 
 @pytest.mark.parametrize("key_type,curve", [("RSA", "Ed25519"), ("OKP", "X25519")])

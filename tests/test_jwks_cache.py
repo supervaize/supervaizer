@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import base64
+import threading
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -69,10 +71,12 @@ class Studio:
 def studio(monkeypatch: pytest.MonkeyPatch) -> Iterator[Studio]:
     fake = Studio()
     authorization._JWKS_KEY_CACHE.clear()
+    authorization._JWKS_UNKNOWN_ID.clear()
     monkeypatch.setattr(authorization.httpx, "get", fake.get)
     monkeypatch.setattr(authorization, "_clock", lambda: fake.now)
     yield fake
     authorization._JWKS_KEY_CACHE.clear()
+    authorization._JWKS_UNKNOWN_ID.clear()
 
 
 @pytest.fixture
@@ -90,6 +94,23 @@ def test_the_limits_allow_a_rotation_without_a_restart() -> None:
     assert authorization.JWKS_KEY_MAX_AGE_SECONDS == 300
     assert authorization.JWKS_KEY_STALE_GRACE_SECONDS == 900
     assert authorization.JWKS_RETRY_SECONDS == 30
+
+
+def test_the_age_does_not_follow_the_wall_clock() -> None:
+    assert authorization._clock is time.monotonic
+
+
+def test_keys_in_an_error_answer_are_not_used(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, _ = jwk("key-1")
+
+    def get(url: str, *, timeout: int) -> httpx.Response:
+        request = httpx.Request("GET", url)
+        return httpx.Response(500, json={"keys": [entry]}, request=request)
+
+    monkeypatch.setattr(authorization.httpx, "get", get)
+    assert studio.refusal() == "workspace_authorization_jwks_unavailable"
 
 
 def test_a_young_key_needs_no_request(studio: Studio) -> None:
@@ -163,7 +184,9 @@ def test_a_fetch_error_keeps_the_old_key_inside_the_grace_time(
     assert len(warnings) == 2
 
 
-def test_a_key_past_the_grace_time_is_refused(studio: Studio) -> None:
+def test_a_key_past_the_grace_time_is_refused(
+    studio: Studio, warnings: list[tuple[Any, ...]]
+) -> None:
     entry, public = jwk("key-1")
     studio.keys = [entry]
     studio.load()
@@ -172,12 +195,44 @@ def test_a_key_past_the_grace_time_is_refused(studio: Studio) -> None:
     studio.now += 1199.9
     assert studio.load() == public
     studio.now += 0.1
-    # Refused also between two attempts, with no request.
-    assert studio.refusal() == "workspace_authorization_jwks_unavailable"
-    assert studio.requests == 2
-    studio.now += 30
+    # The key cannot serve any more, so each request asks Studio, and logs why.
     assert studio.refusal() == "workspace_authorization_jwks_unavailable"
     assert studio.requests == 3
+    assert warnings[-1][1:] == (1200, 1200)
+    studio.down = False
+    assert studio.load() == public
+
+
+def test_an_idle_controller_recovers_at_once(studio: Studio) -> None:
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+    studio.load()
+    studio.now += 3600
+    studio.down = True
+    assert studio.refusal() == "workspace_authorization_jwks_unavailable"
+    studio.down = False
+    studio.now += 1
+    assert studio.load() == public
+
+
+def test_one_request_fetches_an_aged_key_and_the_others_use_it(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+    studio.load()
+    studio.now += 300
+    answer = studio.get
+    during_the_fetch: list[bytes] = []
+
+    def get(url: str, *, timeout: int) -> httpx.Response:
+        during_the_fetch.append(studio.load())
+        return answer(url, timeout=timeout)
+
+    monkeypatch.setattr(authorization.httpx, "get", get)
+    assert studio.load() == public
+    assert during_the_fetch == [public]
+    assert studio.requests == 2
 
 
 def test_studio_back_after_the_grace_time_serves_the_key_again(
@@ -191,7 +246,6 @@ def test_studio_back_after_the_grace_time_serves_the_key_again(
     studio.refusal()
 
     studio.down = False
-    studio.now += 30
 
     assert studio.load() == public
 
@@ -217,3 +271,123 @@ def test_an_unusable_answer_is_a_failed_fetch(
 
     studio.now += 900
     assert studio.refusal() == "workspace_authorization_jwks_unavailable"
+
+
+def test_parallel_requests_make_one_fetch(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+    studio.load()
+    studio.now += 300
+    answer = studio.get
+    real_read = authorization._get_cached_jwks_key
+    start = threading.Barrier(8)
+    release = threading.Event()
+
+    def read(url: str, kid: str) -> Any:
+        cached = real_read(url, kid)
+        # All eight hold the aged key before one of them claims the fetch.
+        start.wait(timeout=5)
+        return cached
+
+    def get(url: str, *, timeout: int) -> httpx.Response:
+        release.wait(timeout=5)
+        return answer(url, timeout=timeout)
+
+    monkeypatch.setattr(authorization, "_get_cached_jwks_key", read)
+    monkeypatch.setattr(authorization.httpx, "get", get)
+    loaded: list[bytes] = []
+    threads = [
+        threading.Thread(target=lambda: loaded.append(studio.load())) for _ in range(8)
+    ]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + 5
+    while len(loaded) < 7 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    release.set()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert loaded == [public] * 8
+    assert studio.requests == 2
+
+
+def test_refusals_are_logged_when_they_start_and_then_every_30_seconds(
+    studio: Studio, mocker: MockerFixture
+) -> None:
+    lines: list[int] = []
+    mocker.patch.object(
+        authorization.log,
+        "warning",
+        side_effect=lambda *args: lines.append(int(studio.now - 1000)),
+    )
+    studio.keys = [jwk("key-1")[0]]
+    studio.load()
+    studio.down = True
+
+    for _ in range(3600):
+        studio.now += 1
+        try:
+            studio.load()
+        except WorkspaceAuthorizationError:
+            pass
+
+    refused = [second for second in lines if second >= 1200]
+    assert refused == list(range(1200, 3601, 30))
+
+
+def test_made_up_key_ids_do_not_each_fetch(studio: Studio) -> None:
+    studio.keys = [jwk("key-1")[0]]
+
+    for number in range(100):
+        assert studio.refusal(f"made-up-{number}") == (
+            "workspace_authorization_unknown_kid"
+        )
+    assert studio.requests == 1
+
+    studio.now += 30
+    studio.refusal("made-up-100")
+    assert studio.requests == 2
+
+
+def test_a_key_of_the_last_answer_is_accepted_at_once(studio: Studio) -> None:
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+    studio.refusal("made-up")
+    studio.now += 10
+
+    assert studio.load() == public
+    assert studio.requests == 1
+    # Its age counts from the fetch that read it.
+    studio.down = True
+    studio.now += 290
+    studio.load()
+    assert studio.requests == 2
+
+
+def test_a_key_published_after_a_made_up_id_waits_30_seconds(
+    studio: Studio,
+) -> None:
+    studio.refusal("made-up")
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+
+    studio.now += 29.9
+    assert studio.refusal() == "workspace_authorization_unknown_kid"
+    studio.now += 0.1
+    assert studio.load() == public
+    assert studio.requests == 2
+
+
+def test_a_failed_fetch_does_not_delay_the_next_request_for_an_unknown_key(
+    studio: Studio,
+) -> None:
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+    studio.down = True
+    studio.refusal()
+    studio.down = False
+
+    assert studio.load() == public
