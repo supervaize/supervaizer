@@ -987,7 +987,7 @@ Rules for a live job page:
 - Push an update at each phase: a step ends, a step starts, a case ends, the job ends.
 - Send `awaiting` when a human must act, on the step (with its `awaiting` object), its case and the job.
 - `stopped` means "not started". A running job or case is `in_progress` or `awaiting`, never `stopped`.
-- On an outbound controller, when a `job.start` handler pushed anything, a `Case` call included, Studio drops the `job_state` of the start answer and the job stays `in_progress`. Such a handler must push the final job status with `push_job_update` and a new `revision`. It must not rely on the `job_state` of the answer.
+- On an outbound controller, when a `job.start` handler pushed anything, a `Case` call included, Studio drops the `job_state` of the start answer and the job stays `in_progress`. Such a handler must push the final job status with `push_job_update` and a new `revision`. It must not rely on the `job_state` of the answer. A controller with a public URL must not rely on it either: until Studio fixes this, a start answer that arrives late can replace a status that a push set.
 
 Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `cancelling`, `completed`, `failed`, `cancelled`. Studio ignores an unknown job or case status. Studio refuses the v1 event names (`agent.job.status`, `agent.case.update`, ...) for a v2 job.
 
@@ -1019,7 +1019,7 @@ Limits:
 
 - Concurrent updates of one case are not safe.
 - The steps live in the memory of the process. After a restart, a case that you create again with the same id has no step, and its next pushes overwrite the steps in Studio by position.
-- Send the last state of each case before you answer `job.stop`. An outbound controller gets `job_final` for every push after that. A controller with a public URL has no such mark: Studio applies a push that arrives after the stop.
+- Send the last state of each case before you answer `job.stop`. An outbound controller gets `job_final` for every push after that. A controller with a public URL has no such mark: Studio applies a push that arrives after the stop or the completion, and answers no 409. The `Case` calls do not check whether the job was stopped or completed: your handler must stop them.
 
 ### A job push that must not be sent again
 
