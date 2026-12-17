@@ -46,13 +46,13 @@ def _base64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def signed_token(*scopes: str) -> str:
+def signed_token(*scopes: str, workspace_id: str = "workspace-1") -> str:
     now = int(time.time())
     claims = {
         "iss": ISSUER,
         "aud": f"supervaizer-server:{STUDIO_SERVER_PK}",
         "grant_id": "grant-1",
-        "workspace_id": "workspace-1",
+        "workspace_id": workspace_id,
         "workspace_slug": "ws1",
         "agent_id": STUDIO_AGENT_ID,
         "agent_slug": AGENT_SLUG,

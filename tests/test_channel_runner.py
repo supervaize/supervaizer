@@ -18,7 +18,15 @@ from supervaizer.channel import MemoryDedupeStore
 from supervaizer.channel.calls import CallRunner, Sender
 from supervaizer.channel.frames import RequestFrame
 
-from .fake_controller import HandlerLog, action_body, build_controller
+from .fake_controller import (
+    AGENT_SLUG,
+    STUDIO_AGENT_ID,
+    STUDIO_SERVER_PK,
+    HandlerLog,
+    action_body,
+    build_controller,
+    signed_token,
+)
 from .fake_studio import until
 
 pytestmark = pytest.mark.asyncio
@@ -34,9 +42,25 @@ def build_runner(send: Sender, store: Any = None) -> CallRunner:
     )
 
 
+def build_registered_runner(send: Sender, store: Any) -> CallRunner:
+    """A ready runner: the registration gave the audience and the agent id."""
+    controller = build_controller(HandlerLog())
+    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
+    controller.workspace_authorization = controller.workspace_authorization.model_copy(
+        update={"audience": f"supervaizer-server:{STUDIO_SERVER_PK}"}
+    )
+    ready = asyncio.Event()
+    ready.set()
+    return CallRunner(controller, store, send, ready)
+
+
 def request(deadline_ms: int) -> RequestFrame:
     return RequestFrame(
-        type="request", id="req-1", deadline_ms=deadline_ms, body=action_body()
+        type="request",
+        id="req-1",
+        deadline_ms=deadline_ms,
+        workspace_authorization=signed_token("job.start"),
+        body=action_body(),
     )
 
 
@@ -129,7 +153,7 @@ async def test_cancel_waits_until_the_calls_have_ended() -> None:
                 ended.append(True)
             return None
 
-    runner = build_runner(Recorder(), SlowToCancel())
+    runner = build_registered_runner(Recorder(), SlowToCancel())
     runner.submit(request(5000))
     await reading.wait()
     await runner.cancel()
@@ -138,9 +162,17 @@ async def test_cancel_waits_until_the_calls_have_ended() -> None:
 
 async def test_the_response_deadline_is_the_request_budget() -> None:
     store = MemoryDedupeStore()
-    await store.put(json.dumps(["request", "req-1"]), {"id": "rpc-1"}, 60)
+    key = [
+        "request",
+        "req-1",
+        "supervaizer/action.invoke",
+        "workspace-1",
+        AGENT_SLUG,
+        "job.start",
+    ]
+    await store.put(json.dumps(key), {"id": "rpc-1"}, 60)
     send = Recorder(result=False)
-    runner = build_runner(send, store)
+    runner = build_registered_runner(send, store)
     start = asyncio.get_running_loop().time()
     runner.submit(request(600_000))
     await until(lambda: send.sent)

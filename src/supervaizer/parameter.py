@@ -42,6 +42,7 @@ class ParameterAbstract(SvBaseModel):
     value: str | None = Field(
         default=None,
         description="The value of the parameter - provided by the Supervaize platform",
+        repr=False,  # it can be a secret
     )
     is_secret: bool = Field(
         default=False,

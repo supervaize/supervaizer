@@ -904,7 +904,7 @@ class RuleCheckpointSnapshot(ContractModel):
     hash: str
     checkpoint_url: str
     version: Literal[1]
-    checkpoint_token: str
+    checkpoint_token: str = Field(repr=False)
 
 
 class RuleCheckpointRequest(ContractModel):

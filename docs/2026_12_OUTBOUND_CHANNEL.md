@@ -85,7 +85,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 | `request.id` | every request | 150 s |
 | `idempotency_key`, with workspace and agent | `job.start` only | 24 h, when the result has `status: ok` |
 
-`job.sync` and generic actions are never deduplicated by `idempotency_key`. A `job.start` that fails, or that answers `status: error`, is not kept, so Studio can try the same key again. A repeated request is answered from the store without a new token check: only Studio can send on the channel.
+`job.sync` and generic actions are never deduplicated by `idempotency_key`. A `job.start` that fails, or that answers `status: error`, is not kept, so Studio can try the same key again. The SDK checks the workspace token of each request before it reads the store or joins a running call, so a repeat needs a valid token too. A refused request gets the refusal, and nothing is stored for it. A stored answer is bound to the request id, method, workspace id, agent slug and action or surface.
 
 The default `MemoryDedupeStore` is lost when the process stops. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs. When it raises on `put`, the SDK logs the error and keeps that answer in the process memory until it expires or the process stops.
 
@@ -100,6 +100,17 @@ The default `MemoryDedupeStore` is lost when the process stops. A host that must
 - The reconnect delay grows from 1-2 s to 15-30 s, with jitter. After close code `1012` it is under 1 s.
 - The controller registers at its first connection, and after a reconnect only when `registration_digest` changed since the last successful registration. Requests wait for that answer.
 - A `job.start` handler answers `status: ok` before the deadline, with `job_state.job.status` `in_progress`. The work goes on after the answer. The result type has no `in_progress` status.
+
+## Know that the channel is connected
+
+`channel.connected` is `True` between the `welcome` of Studio and the end of the connection. `await channel.wait_connected()` returns at once when it is `True`, and else at the next `welcome`. It returns at `welcome`, and Studio can still close the channel with `4401` after it. It raises `ChannelError` when `run()` ends during the wait. After `run()` has ended it waits for a new `run()`, so use a timeout:
+
+```python
+run = asyncio.create_task(channel.run())
+await asyncio.wait_for(channel.wait_connected(), 30)
+```
+
+Registration follows the `welcome`. A request that arrives before the registration answer waits for it.
 
 ## How `run()` ends
 
@@ -121,6 +132,8 @@ Every other close or network failure leads to a reconnect.
 Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`.
 
 The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. The host owns the counter and stores it with the job, so that it goes on after a restart. The SDK has no default: an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
+
+Studio can refuse a push for good: `job_final` raises `JobFinalError`, and `stale_revision` returns `StaleRevisionResult`. See [A job push that must not be sent again](2026_05_SUPERVAIZER.md#a-job-push-that-must-not-be-sent-again).
 
 ## Secrets
 

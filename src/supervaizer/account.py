@@ -63,7 +63,8 @@ class AccountAbstract(SvBaseModel):
     supervaizer_VERSION: ClassVar[str] = VERSION
     workspace_id: str = Field(description="The workspace ID provided by Supervaize.com")
     api_key: str = Field(
-        description="The API key provided by Supervaize.com for authentication"
+        description="The API key provided by Supervaize.com for authentication",
+        repr=False,  # tracebacks print the repr of an account
     )
     api_url: str = Field(
         description="The URL of the Supervaize SaaS API provided by Supervaize.com"
@@ -246,12 +247,17 @@ class Account(AccountAbstract):
                 drops a push whose revision is not newer. The caller owns the
                 counter. Required for an outbound controller.
 
+        Returns:
+            ``ApiSuccess``, or ``StaleRevisionResult`` when Studio holds a newer
+            revision: drop this push and go on. Do not send it again.
+
         Raises:
             ValueError: when ``job_id`` is blank, when ``revision`` is not an
                 integer of 0 or more, or when an outbound controller omits it.
-            httpx.HTTPError: when the request fails, like ``send_event``.
+            JobFinalError: when the job has ended in Studio. Stop its run.
+            httpx.HTTPError: when the request fails otherwise, like ``send_event``.
 
-        Tested in tests/test_job_events.py
+        Tested in tests/test_job_events.py and tests/test_job_push_rejections.py
         """
         event = self._job_updated_event(
             job_id,
@@ -334,6 +340,7 @@ class Account(AccountAbstract):
 
         Raises:
             ValueError: when ``job_id`` is blank.
+            JobFinalError: when the job has ended: stop its run.
             httpx.HTTPError: when the request fails, like ``send_event``.
 
         Tested in tests/test_job_events.py

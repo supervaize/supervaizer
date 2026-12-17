@@ -20,7 +20,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Start in local mode.
   2. Open `/docs` on the bound host, or `POST /a2a` with `X-API-Key: local-dev`.
 - Expected result: Studio registration is skipped. `/a2a` actions and surfaces run without a workspace token while the bypass below is on.
-- Important states: The bypass is off when the server has a `supervisor_account`, when workspace auth is enabled, or when issuer, audience, public key, or JWKS URL is nonempty. `SUPERVAIZER_WORKSPACE_AUTH_LEEWAY_SECONDS` does not count. `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` leaves the bypass on. With the verifier enabled, a missing token is JSON-RPC `-32030` and `error.data.code` `workspace_authorization_missing`. With no enabled verifier, `error.data.code` is `workspace_authorization_not_configured`.
+- Important states: The bypass is off when the server has a `supervisor_account`, when workspace auth is enabled, or when issuer, audience, public key, or JWKS URL is nonempty. `SUPERVAIZER_WORKSPACE_AUTH_LEEWAY_SECONDS` does not count. `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` leaves the bypass on. A JWKS key is fetched again after 5 minutes; when the fetch fails it serves until it is 20 minutes old, then each request tries a fetch and is refused (`workspace_authorization_jwks_unavailable`) until one works. After an answer without the asked key id, ids that it did not hold are refused for 30 seconds with no fetch. With the verifier enabled, a missing token is JSON-RPC `-32030` and `error.data.code` `workspace_authorization_missing`. With no enabled verifier, `error.data.code` is `workspace_authorization_not_configured`.
 - Source: `src/supervaizer/cli.py`, `src/supervaizer/examples/local_server.py`, `src/supervaizer/workspace_authorization.py`
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_cli.py`
 - Known caveats: The bypass covers `/a2a` actions and surfaces only. Data-resource routes never bypass. Do not expose the port: the key is well known, and a non-loopback `--host` publishes it. The public [supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world) repo follows the registration + action/surface contract.
@@ -223,6 +223,15 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_server.py`, `tests/test_admin_routes.py`, `tests/test_routes.py`
 - Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Nothing stores the server id or the private key. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` to keep the identity across restarts and processes. Without the id, Studio finds the server record again only by its URL, and two controllers of one workspace that register from the same address can end on one server record.
 
+## Serve Studio over an outbound channel
+
+- Purpose: Answer Studio requests from a controller that has no public URL.
+- Entry points: `pair(api_url, code)`, `await OutboundChannel(controller).run()`
+- Access: The controller credential from pairing. Each request also needs a workspace token, also a repeat of a request id or `job.start` key.
+- Expected result: `channel.connected` is `True` after the welcome of Studio. `await channel.wait_connected()` returns then, and raises `ChannelError` when `run()` ends first.
+- Source: `src/supervaizer/channel/`, contract details in [Outbound channel](../2026_12_OUTBOUND_CHANNEL.md)
+- Verification: `tests/test_channel.py`, `tests/test_channel_authorization.py`, `tests/test_channel_connected.py`
+
 ## Push v2 job progress to Studio
 
 - Purpose: Show the progress of a running v2 job in Studio without a manual update.
@@ -236,9 +245,9 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. Call `push_job_update` at each phase with the job patch and the changed cases.
   3. Send `awaiting` when a human must act.
 - Expected result: Studio applies the patch and updates the open job page. After `request_job_refresh`, Studio calls `job.sync`.
-- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`.
-- Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`
-- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`
+- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`. Studio 409 `job_final` raises `JobFinalError` (stop the run), also from `request_job_refresh`; 409 `stale_revision` returns `StaleRevisionResult` (drop the push, keep the run). Neither is sent again.
+- Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`, `src/supervaizer/job_push.py`
+- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_push_rejections.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
 
 ## Report billable consumption to Studio

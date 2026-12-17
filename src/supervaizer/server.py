@@ -392,7 +392,8 @@ class ServerAbstract(SvBaseModel):
         default=True, description="Whether to enable A2A endpoints"
     )
     private_key: RSAPrivateKey = Field(
-        description="RSA private key for secret parameters encryption - Used in server-to-agent communication - Not needed by user"
+        repr=False,
+        description="RSA private key for secret parameters encryption - Used in server-to-agent communication - Not needed by user",
     )
     public_key: RSAPublicKey = Field(
         description="RSA public key for secret parameters encryption - Used in agent-to-server communication - Not needed by user"
@@ -404,6 +405,7 @@ class ServerAbstract(SvBaseModel):
     api_key: str | None = Field(
         default=None,
         description="Force the API key to access the supervaizer endpoints - if not provided, a random key will be generated",
+        repr=False,
     )
     workspace_authorization: WorkspaceAuthorizationSettings = Field(
         default_factory=WorkspaceAuthorizationSettings,

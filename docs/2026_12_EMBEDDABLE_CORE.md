@@ -61,6 +61,8 @@ response = await dispatch_json_rpc(
 
 `register_action`, `register_surface`, `@controller.action` and `@controller.surface` behave as on `Server`. `dispatch_json_rpc`, `register_action_handler` and `register_surface_handler` accept a `Controller` or a `Server`.
 
+A host that keeps answers calls `prepare_json_rpc` (same module and arguments as `dispatch_json_rpc`) before it gives a kept answer back. It validates and authorizes the request and runs nothing. A refused request gets the error `JsonRpcResponse`; else it returns a `PreparedCall` with `scope` (method, workspace id, agent slug, action or surface) and `await call.run()`.
+
 `Server` builds a `Controller` and keeps it in step: assigning `server.agents`, `supervisor_account`, `private_key`, `server_id` or `workspace_authorization` updates `server.controller`. `Server` alone holds the web app (routes, middleware, host, port, `public_url`, API key, A2A and admin switches), the RSA public key, the Studio registration and handshake, the scheduled-step loop, and the agent method handlers it registers on the controller at start.
 
 ### Events
