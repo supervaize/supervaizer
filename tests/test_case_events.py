@@ -375,3 +375,17 @@ async def test_a_form_that_studio_cannot_show_logs_no_payload_text(
     assert "awaiting" not in step
     warning.assert_called_once()
     assert "s3cret" not in warning.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_close_without_an_answer_completes_the_case(
+    account: Account, studio: respx.Route
+) -> None:
+    case = await _start(account)
+    await case.request_human_input(CaseNodeUpdate(name="review"), "?")
+    await case.close({})
+
+    sent = _case_sent(studio)
+    assert case.status == EntityStatus.COMPLETED
+    assert sent["status"] == "completed"
+    assert [s["status"] for s in sent["steps"]] == ["completed", "completed"]

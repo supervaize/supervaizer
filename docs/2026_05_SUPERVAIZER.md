@@ -1008,6 +1008,7 @@ Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `
 - Case: `id`, `title` (the case name), `status`, `started_at`, `finished_at`, and `metadata`. The metadata holds `Case.metadata` without the keys that start with `_`, the `description`, and on close the `result`.
 - Step: `id` (its position, from 1), `activity="operation"`, `status`, `title`, `cost`, `is_final`, and `payload` and `error` when set. Studio stores `payload` and `error` but does not show them.
 - `close` adds a last step with `is_final=True` to `case.updates`. Its cost is the part of `final_cost` that the earlier steps do not hold.
+- `close` on a case that still waits for input ends the wait and completes the case.
 - `patch_step` raises `ValueError` for a step number that would leave a gap.
 - `request_human_input` sends the step and the case as `awaiting`. A `supervaizer_form` payload with `question` and `answer.fields` also sends the step's `awaiting` form (`surface="case.step.awaiting"`, `action="step.awaiting.submit"`). Studio stores the push when the agent did not declare that action, but it can only send the answer to an agent that declares it and handles it. A step that a later step follows is no longer `awaiting`.
 
@@ -1017,7 +1018,7 @@ Limits:
 
 - Concurrent updates of one case are not safe.
 - The steps live in the memory of the process. After a restart, a case that you create again with the same id has no step, and its next pushes overwrite the steps in Studio by position.
-- Send the last state of each case before you answer `job.stop`. An outbound controller gets `job_final` for every push after that.
+- Send the last state of each case before you answer `job.stop`. An outbound controller gets `job_final` for every push after that. A controller with a public URL has no such mark: Studio applies a push that arrives after the stop.
 
 ### A job push that must not be sent again
 

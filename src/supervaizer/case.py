@@ -456,6 +456,9 @@ class Case(CaseAbstractModel):
         # Transition from IN_PROGRESS to COMPLETED
         from supervaizer.storage import PersistentEntityLifecycle
 
+        if self.status == EntityStatus.AWAITING:
+            # Closing ends the wait: an awaiting case cannot complete directly.
+            PersistentEntityLifecycle.handle_event(self, EntityEvents.INPUT_RECEIVED)
         PersistentEntityLifecycle.handle_event(self, EntityEvents.SUCCESSFULLY_DONE)
 
         # Studio adds up the step costs: the final step carries the rest.
