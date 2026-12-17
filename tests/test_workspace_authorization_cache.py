@@ -110,15 +110,15 @@ def test_jwks_cache_evicts_the_least_recently_used_key(
     second = ed25519.Ed25519PrivateKey.generate().public_key()
     third = ed25519.Ed25519PrivateKey.generate().public_key()
 
-    authorization._cache_jwks_key(url, "first", first)
-    authorization._cache_jwks_key(url, "second", second)
+    authorization._cache_jwks_key(url, "first", first, fetched_at=0.0, order=0)
+    authorization._cache_jwks_key(url, "second", second, fetched_at=0.0, order=0)
 
     def cached(key_id: str) -> object:
         entry = authorization._get_cached_jwks_key(url, key_id)
         return None if entry is None else entry.public_key
 
     assert cached("first") is first
-    authorization._cache_jwks_key(url, "third", third)
+    authorization._cache_jwks_key(url, "third", third, fetched_at=0.0, order=0)
 
     assert len(cache) == 2
     assert cached("second") is None

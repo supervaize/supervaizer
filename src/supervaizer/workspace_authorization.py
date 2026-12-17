@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import itertools
 import json
 import threading
 import time
@@ -51,12 +52,15 @@ WorkspaceAuthorizationPublicKey: TypeAlias = ed25519.Ed25519PublicKey
 _JwksKeyCacheKey: TypeAlias = tuple[str, str]
 _JWKS_KEY_CACHE_LOCK = threading.Lock()
 _clock = time.monotonic
+# Answers can arrive out of order. This number gives the order of the fetches.
+_JWKS_FETCH_ORDER = itertools.count(1)
 
 
 @dataclass
 class _CachedKey:
     public_key: WorkspaceAuthorizationPublicKey
-    fetched_at: float
+    fetched_at: float  # the start of the fetch, not the time of the answer
+    fetch_order: int
     retry_at: float = 0.0  # while the key can serve, no fetch before this time
     refusal_log_at: float = 0.0  # no log line for a refusal before this time
 
@@ -65,6 +69,9 @@ _JWKS_KEY_CACHE: OrderedDict[_JwksKeyCacheKey, _CachedKey] = OrderedDict()
 # Per JWKS URL, the time and the key ids of the last answer that did not have the
 # asked id. It can only refuse: a key always comes from a new fetch.
 _JWKS_UNKNOWN_ID: dict[str, tuple[float, tuple[Any, ...]]] = {}
+# Per JWKS URL, the order of the latest fetch whose answer did not have the asked
+# id. An answer from an earlier fetch is not stored: it can hold a removed key.
+_JWKS_LAST_REMOVAL: dict[str, int] = {}
 
 
 class WorkspaceAuthorizationError(ValueError):
@@ -545,6 +552,7 @@ def _load_public_key_from_jwks(
             return cached.public_key
     elif _refused_by_last_answer(jwks_url, key_id):
         raise _unknown_key_id()
+    order, started_at = next(_JWKS_FETCH_ORDER), _clock()
     try:
         jwks = _fetch_jwks(jwks_url)
         found = _find_jwks_key(jwks, key_id)
@@ -560,9 +568,9 @@ def _load_public_key_from_jwks(
         if cached is None:
             ids = tuple(key.get("kid") for key in jwks["keys"])
             _JWKS_UNKNOWN_ID[jwks_url] = (_clock(), ids)
-        _drop_jwks_key(jwks_url, key_id)
+        _drop_jwks_key(jwks_url, key_id, order)
         raise _unknown_key_id()
-    _cache_jwks_key(jwks_url, key_id, found)
+    _cache_jwks_key(jwks_url, key_id, found, fetched_at=started_at, order=order)
     return found
 
 
@@ -704,18 +712,33 @@ def _cache_jwks_key(
     jwks_url: str,
     key_id: str,
     public_key: WorkspaceAuthorizationPublicKey,
+    *,
+    fetched_at: float,
+    order: int,
 ) -> None:
+    """Store a key, unless a later fetch removed or replaced it."""
     cache_key = (jwks_url, key_id)
     with _JWKS_KEY_CACHE_LOCK:
-        _JWKS_KEY_CACHE[cache_key] = _CachedKey(public_key, fetched_at=_clock())
+        held = _JWKS_KEY_CACHE.get(cache_key)
+        if order < _JWKS_LAST_REMOVAL.get(jwks_url, 0):
+            return
+        if held is not None and order < held.fetch_order:
+            return
+        _JWKS_KEY_CACHE[cache_key] = _CachedKey(public_key, fetched_at, order)
         _JWKS_KEY_CACHE.move_to_end(cache_key)
         while len(_JWKS_KEY_CACHE) > JWKS_KEY_CACHE_MAX_SIZE:
             _JWKS_KEY_CACHE.popitem(last=False)
 
 
-def _drop_jwks_key(jwks_url: str, key_id: str) -> None:
+def _drop_jwks_key(jwks_url: str, key_id: str, order: int) -> None:
+    """Remove a key, unless the answer of a later fetch holds it."""
     with _JWKS_KEY_CACHE_LOCK:
+        held = _JWKS_KEY_CACHE.get((jwks_url, key_id))
+        if held is not None and order < held.fetch_order:
+            return
         _JWKS_KEY_CACHE.pop((jwks_url, key_id), None)
+        last = _JWKS_LAST_REMOVAL.get(jwks_url, 0)
+        _JWKS_LAST_REMOVAL[jwks_url] = max(order, last)
 
 
 def _audience_matches(audience: str | list[str], expected: str) -> bool:
