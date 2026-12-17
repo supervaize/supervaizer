@@ -12,10 +12,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
 from inspect import isawaitable
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from cryptography.exceptions import InvalidTag
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from ...common import log
 from ...contracts import (
@@ -47,6 +47,8 @@ from ...workspace_authorization import (
 )
 from .events import A2A_EFFECT_EVENT
 from .job_parameters import decrypt_job_parameters
+
+_Result = TypeVar("_Result", bound=BaseModel)
 
 if TYPE_CHECKING:
     from ...server import Server
@@ -286,7 +288,7 @@ async def _run_action(
         handler_result = handler(action_request)
         if isawaitable(handler_result):
             handler_result = await handler_result
-        result = ActionResult.model_validate(handler_result)
+        result = _validated_result(ActionResult, handler_result)
         controller.publish_event(
             A2A_EFFECT_EVENT,
             {
@@ -426,6 +428,25 @@ async def _prepare_surface(
     )
 
 
+class _InvalidHandlerResult(ValueError):
+    """A handler returned a result that does not fit the contract."""
+
+
+def _validated_result(model: type[_Result], value: Any) -> _Result:
+    """Validate a handler result. Its error names places and types, no value.
+
+    The handler log prints this error, and the text of a pydantic error quotes
+    the values that it refused.
+    """
+    try:
+        return model.model_validate(value)
+    except ValidationError as error:
+        where = [(item["type"], item["loc"]) for item in error.errors()]
+        raise _InvalidHandlerResult(
+            f"Invalid {model.__name__}: {str(where)[:500]}"
+        ) from None
+
+
 async def _run_surface(
     controller: Controller,
     request: JsonRpcRequest,
@@ -451,7 +472,7 @@ async def _run_surface(
         handler_result = handler(surface_request)
         if isawaitable(handler_result):
             handler_result = await handler_result
-        result = SurfaceResult.model_validate(handler_result)
+        result = _validated_result(SurfaceResult, handler_result)
     except Exception:
         log.exception(
             "[A2A] Supervaizer v2 surface handler failed: agent_slug={} surface={}",
