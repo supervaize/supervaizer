@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from ..contracts import ContractModel
 
@@ -30,6 +30,12 @@ MAX_RECEIVE_BYTES = 16 * 1024 * 1024
 # ``deadline_ms`` is a time budget from receipt. A larger value is refused: it is
 # most likely an epoch timestamp, and the controller would never meet it.
 MAX_DEADLINE_MS = 600_000
+# Studio closes the socket on any frame above this that is not a ``response``.
+MAX_OTHER_FRAME_BYTES = 64 * 1024
+# Studio keeps this much of the reason of a degraded heartbeat.
+MAX_REASON_CHARS = 500
+# Studio stores the registration ``environment`` in a column of this size.
+MAX_ENVIRONMENT_CHARS = 255
 
 JSON_RPC_INTERNAL_ERROR = -32603
 
@@ -53,6 +59,24 @@ class RequestFrame(ContractModel):
 
 def encode_frame(frame: dict[str, Any]) -> str:
     return json.dumps(frame, separators=(",", ":"), ensure_ascii=False)
+
+
+def bounded_reason(reason: str | BaseException) -> str:
+    """The reason of a degraded heartbeat: valid UTF-8, ``MAX_REASON_CHARS`` at most."""
+    if isinstance(reason, ValidationError):
+        # Places and types only: the text of the error quotes the input.
+        places = "; ".join(
+            f"{item['type']} at {'.'.join(map(str, item['loc']))}"
+            for item in reason.errors()
+        )
+        text = f"ValidationError: {places}"
+    elif isinstance(reason, BaseException):
+        name, message = type(reason).__name__, str(reason)
+        text = f"{name}: {message}" if message else name
+    else:
+        text = reason
+    # A lone surrogate cannot be sent: the socket would fail at each heartbeat.
+    return text[:MAX_REASON_CHARS].encode("utf-8", "replace").decode("utf-8")
 
 
 def error_body(rpc_id: Any, message: str, *, code: str, **data: Any) -> dict[str, Any]:

@@ -228,9 +228,10 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Purpose: Answer Studio requests from a controller that has no public URL.
 - Entry points: `pair(api_url, code)`, `await OutboundChannel(controller).run()`
 - Access: The controller credential from pairing. Each request also needs a workspace token, also a repeat of a request id or `job.start` key.
-- Expected result: `channel.connected` is `True` after the welcome of Studio. `await channel.wait_connected()` returns then, and raises `ChannelError` when `run()` ends first.
+- Expected result: `channel.connected` is `True` after the welcome of Studio. `await channel.wait_connected()` returns then, and raises `ChannelError` when `run()` ends first. `set_state("degraded", reason)` takes a text or an exception and sends at most 500 characters.
+- Important states: `OutboundChannel(...)` raises `ValueError` when the `hello` frame is above 64 KiB or `environment` is above 255 characters.
 - Source: `src/supervaizer/channel/`, contract details in [Outbound channel](../2026_12_OUTBOUND_CHANNEL.md)
-- Verification: `tests/test_channel.py`, `tests/test_channel_authorization.py`, `tests/test_channel_connected.py`
+- Verification: `tests/test_channel.py`, `tests/test_channel_authorization.py`, `tests/test_channel_connected.py`, `tests/test_channel_frame_bounds.py`
 
 ## Push v2 job progress to Studio
 

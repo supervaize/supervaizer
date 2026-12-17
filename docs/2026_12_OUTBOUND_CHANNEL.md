@@ -73,10 +73,12 @@ reason = await channel.run()  # until channel.stop() or a final close code
 | Handlers | Use `async def`. A blocking handler stops the heartbeat and the deadlines. |
 | Dedupe store | `DedupeStore` has `async get(key)` and `async put(key, response, ttl_seconds)`. Keys are strings and responses hold JSON types only. |
 | Job revision | A counter per job, stored with the job. Pass it as `revision` to each job push. |
-| State | `channel.set_state("degraded", "reason")` and `channel.set_state("ready")`. Studio refuses `job.start` while degraded. |
+| State | `channel.set_state("degraded", "reason")` and `channel.set_state("ready")`. Studio refuses `job.start` while degraded. The reason is cut at 500 characters; you can pass an exception. |
 | Private key | Pass `private_key=` to `Controller` for encrypted job parameters. The registration then carries the public key. |
 
 `stop()` and `set_state` belong to the event loop that runs `run()`. From another thread, use `loop.call_soon_threadsafe`.
+
+Studio closes the socket on a frame above 64 KiB that is not a `response`. The channel cuts the degraded reason, and `OutboundChannel(...)` raises `ValueError` when `client_name`, `client_version`, `capabilities` and the agent slugs make a `hello` above that size. It also raises it for an `environment` above 255 characters, which Studio cannot store.
 
 ## Dedupe
 
