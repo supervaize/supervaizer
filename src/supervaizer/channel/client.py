@@ -32,6 +32,10 @@ from .frames import (
     CLOSE_REPLACED,
     CLOSE_SERVICE_RESTART,
     CLOSE_UNSUPPORTED_VERSION,
+    MAX_ENVIRONMENT_CHARS,
+    MAX_OTHER_FRAME_BYTES,
+    bounded_reason,
+    encode_frame,
 )
 from .session import Session
 from .transport import load_websockets
@@ -135,6 +139,11 @@ class OutboundChannel:
             plain_scheme="ws",
             name="ws_url",
         )
+        if environment is not None and len(environment) > MAX_ENVIRONMENT_CHARS:
+            raise ValueError(
+                f"OutboundChannel needs an environment of at most "
+                f"{MAX_ENVIRONMENT_CHARS} characters: Studio cannot store a longer one"
+            )
         self.controller = controller
         self.stop_grace_seconds = stop_grace_seconds
         self._delay = delay
@@ -159,6 +168,14 @@ class OutboundChannel:
             ready,
         )
         self._session.calls = self._calls
+        # Checked here: in ``run()`` the refusal would be a reconnect loop.
+        hello = encode_frame(self._session._hello("0" * 64))  # a digest's length
+        if len(hello.encode("utf-8")) > MAX_OTHER_FRAME_BYTES:
+            raise ValueError(
+                f"The hello frame is above {MAX_OTHER_FRAME_BYTES} bytes, and Studio "
+                "closes the connection on it: shorten client_name, client_version, "
+                "capabilities or the agent list"
+            )
         self.client_version = client_version
         # Studio orders the job pushes of an outbound controller by revision.
         account.require_job_revision()
@@ -182,18 +199,26 @@ class OutboundChannel:
         await self._session.wait_connected()
 
     def set_state(
-        self, state: Literal["ready", "degraded"], reason: str | None = None
+        self,
+        state: Literal["ready", "degraded"],
+        reason: str | BaseException | None = None,
     ) -> None:
         """Set what the heartbeat reports, and send one at once.
 
         Studio refuses ``job.start`` while the state is ``degraded``. Call it
         from the event loop of ``run()``.
+
+        The ``reason`` is cut at 500 characters. For an exception it is the class
+        name and the message; for a pydantic ``ValidationError``, the places and
+        types only. Do not put a secret or a payload in it.
         """
         if state not in {"ready", "degraded"}:
             raise ValueError("state must be 'ready' or 'degraded'")
         if (state == "degraded") != bool(reason):
             raise ValueError("A degraded state needs a reason; a ready state has none")
-        self._session.set_state(state, reason)
+        self._session.set_state(
+            state, None if reason is None else bounded_reason(reason)
+        )
 
     def stop(self) -> None:
         """Ask ``run()`` to end. Call it from the event loop of ``run()``."""
