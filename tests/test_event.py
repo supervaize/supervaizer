@@ -99,13 +99,10 @@ def test_case_start_event(case_fixture: Case, account_fixture: Account) -> None:
         account=account_fixture,
     )
     assert isinstance(case_start_event, CaseStartEvent)
-    assert case_start_event.type == EventType.CASE_START
-    assert case_start_event.source == {
-        "job": case_fixture.job_id,
-        "case": case_fixture.id,
-    }
-    assert case_start_event.details == case_fixture.registration_info
-    assert case_start_event.payload["object_type"] == "case"
+    assert case_start_event.type == EventType.JOB_UPDATED
+    assert case_start_event.source == {"job": case_fixture.job_id}
+    assert case_start_event.details["cases"][0]["id"] == case_fixture.id
+    assert case_start_event.payload["object_type"] == "job"
 
 
 def test_case_update_event(
@@ -119,14 +116,12 @@ def test_case_update_event(
         update=case_node_update_fixture,
     )
     assert isinstance(case_update_event, CaseUpdateEvent)
-    assert case_update_event.type == EventType.CASE_UPDATE
-    assert case_update_event.source == {
-        "job": case_fixture.job_id,
-        "case": case_fixture.id,
-    }
-    assert case_update_event.details == case_node_update_fixture.registration_info
+    assert case_update_event.type == EventType.JOB_UPDATED
+    assert case_update_event.source == {"job": case_fixture.job_id}
+    (case,) = case_update_event.details["cases"]
+    assert case["steps"][-1]["title"] == "Result"
     assert case_update_event.payload["workspace"] == account_fixture.workspace_id
-    assert case_update_event.payload["object_type"] == "case"
+    assert case_update_event.payload["object_type"] == "job"
 
 
 def test_job_start_confirmation_event(
@@ -178,7 +173,7 @@ def test_event_payload_json_encodable_with_metadata_datetime(
     )
     case_event = CaseStartEvent(case=case, account=account_fixture)
     json.dumps(case_event.payload)
-    assert case_event.details["metadata"]["at"] == dt.isoformat()
+    assert case_event.details["cases"][0]["metadata"]["at"] == dt.isoformat()
 
 
 @pytest.mark.parametrize(
