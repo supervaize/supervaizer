@@ -601,6 +601,59 @@ async def test_a_close_of_the_new_run_waits_for_the_old_push_on_its_way(
     assert statuses(studio) == ["completed"]
 
 
+async def test_a_refused_reopening_push_does_not_start_the_work(
+    agent: Agent, studio: respx.Route
+) -> None:
+    sending, delivered = asyncio.Event(), asyncio.Event()
+
+    async def close_the_job(request: httpx.Request) -> httpx.Response:
+        if not sending.is_set():
+            sending.set()
+            await delivered.wait()
+            return handshake_response(request)
+        return httpx.Response(409, json={"code": "job_final", "status": "completed"})
+
+    studio.mock(side_effect=close_the_job)
+    await agent.call(job_run=1)
+    await within(sending.wait())
+    agent.work = gate = Gate()
+
+    await within(agent.call(job_run=2))
+    delivered.set()
+    gate.open.set()
+    await agent.settle()
+
+    assert gate.started == 0
+    assert statuses(studio) == ["completed", "in_progress"]
+
+
+async def test_the_example_pushes_no_completed_case_after_a_stop(
+    agent: Agent, studio: respx.Route
+) -> None:
+    held, resume = asyncio.Event(), asyncio.Event()
+    received = 0
+
+    async def hold_the_second_push(request: httpx.Request) -> httpx.Response:
+        nonlocal received
+        received += 1
+        if received == 2:
+            held.set()
+            await resume.wait()
+        return handshake_response(request)
+
+    studio.mock(side_effect=hold_the_second_push)
+    register_job_run_example(agent.controller, AGENT_SLUG)
+    await agent.call(job_run=1)
+    await within(held.wait())
+
+    await within(agent.call("job.stop", job_run=1))
+    resume.set()
+    await agent.settle()
+
+    sent = [push["cases"][0]["status"] for push in pushes(studio) if "cases" in push]
+    assert "completed" not in sent
+
+
 def _request(**changes: Any) -> ActionRequest:
     params = action_body()["params"] | {"job_id": "job-1"} | changes
     return ActionRequest.model_validate(params)

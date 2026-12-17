@@ -54,6 +54,9 @@ def register_job_run_example(controller: Controller, agent_slug: str) -> None:
                     StepSnapshot(id=name, activity="operation", status="completed")
                 )
                 await push_case(job_id)
+            # A stop can answer while the push above is on its way.
+            if job_id in stopped:
+                return
             case.status = "completed"
             await push_case(job_id)
 

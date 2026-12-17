@@ -202,6 +202,8 @@ async def _execute(
             await run.old_push.wait()
             again = {"status": "in_progress"}
             await _report(controller, run, _push(account, job_id, run, again, None))
+            if run.over:
+                return
         patch = _job_patch(await _run(work))
     except JobFinalError:
         return
@@ -293,7 +295,7 @@ async def _push(
             job_id,
         )
     except JobFinalError:
-        return
+        run.over = True
     except Exception as error:
         log.error(
             "[Job run] The final push failed, the job stays open: job_id={} error={}",
