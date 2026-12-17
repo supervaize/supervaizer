@@ -299,8 +299,9 @@ class Account(AccountAbstract):
 
         The process holds one counter per job of a workspace, so every part that
         pushes this job can share it. A revision is at least the time in
-        milliseconds, so the counter goes on after a restart without storage.
-        A ``stale_revision`` answer raises it to the revision that Studio holds.
+        milliseconds, so the counter normally goes on after a restart without
+        storage. A ``stale_revision`` answer raises it to the revision that Studio
+        holds: a push that was dropped and still matters needs a new send.
 
         Raises:
             ValueError: when ``job_id`` is blank.

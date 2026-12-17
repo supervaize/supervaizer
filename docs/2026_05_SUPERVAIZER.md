@@ -995,7 +995,8 @@ Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `
 `account.next_job_revision(job_id)` returns the `revision` for the next push of one job. Use it for every push of that job.
 
 - The process holds one counter per job of a workspace. Every `Account` instance with the same `api_url` and `workspace_id` shares it.
-- A revision is at least the time in milliseconds. The counter goes on after a restart without storage.
+- A revision is at least the time in milliseconds. The counter normally goes on after a restart without storage.
+- After a restart, Studio can hold a revision that is ahead of the clock: the clock went back, or a counter of your own was higher. The first push then returns `StaleRevisionResult`, and Studio does not apply it. If that state still matters, such as a final status, send it again with `next_job_revision`. Send it at most 3 times.
 - When Studio answers `stale_revision`, the SDK raises the counter to the revision that Studio holds. The next revision is newer.
 - Do not mix it with a counter of your own for the same job. Studio drops the pushes of the lower one.
 - Each process has its own counter. When two processes push one job, Studio can drop a push of the one that is behind.
