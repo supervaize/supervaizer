@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`Account.next_job_revision(job_id)`**. It returns the `revision` for the next push of one job, from one counter per job of the process. A revision is at least the time in milliseconds, so the host stores nothing, and a `stale_revision` answer raises the counter. See [Job revision](2026_05_SUPERVAIZER.md#job-revision).
 - **Run number of a job call and the stale run answer** (PR #236). `ActionRequest.job_run` numbers the run on `job.start`, `job.stop` and `job.complete`; `ActionResult.stale()` answers a call of a run that is over; `supervaizer.contracts.job_run_is_stale` decides. The SDK does not apply it for you: see [the rules](2026_05_SUPERVAIZER.md#run-number-and-stale-runs).
 - **Embeddable core manifest** (PR #222). `src/supervaizer/core_manifest.toml` lists the modules that import with only `pydantic`, `httpx`, `cryptography` and `websockets`, with relative imports, so another package can vendor them. `tests/test_core_manifest.py` imports them in a subprocess without FastAPI, loguru, demjson3 and the other server libraries. See [`docs/2026_12_EMBEDDABLE_CORE.md`](2026_12_EMBEDDABLE_CORE.md).
 - **Core logging interface** (PR #222). `supervaizer.logging_interface` holds `CoreLogger`, `StdlibLogger` and `set_log_backend`. Core modules log through it. `supervaizer.common.log` is unchanged for callers.

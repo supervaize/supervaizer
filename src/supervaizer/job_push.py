@@ -14,6 +14,8 @@ refresh request. Every other answer is a plain HTTP error. A controller reads
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import Any
 
 import httpx
@@ -21,6 +23,31 @@ import httpx
 from .common import ApiError, log
 from .contracts import EventType
 from .event import Event
+
+# Last revision per (api_url, workspace_id, job_id), for every Account instance
+# of the process.
+_revisions: dict[tuple[str, str, str], int] = {}
+_revisions_lock = threading.Lock()
+
+
+def next_job_revision(api_url: str, workspace_id: str, job_id: str) -> int:
+    """Return a revision that is higher than every one seen for this job.
+
+    It is at least the time in milliseconds, so that the counter of a restarted
+    process goes on without storage.
+    """
+    if not job_id or not job_id.strip():
+        raise ValueError("A job revision requires the Studio job id")
+    key = (api_url, workspace_id, job_id)
+    with _revisions_lock:
+        revision = max(_revisions.get(key, -1) + 1, time.time_ns() // 1_000_000)
+        _revisions[key] = revision
+    return revision
+
+
+def _raise_job_revision(key: tuple[str, str, str], seen: int) -> None:
+    with _revisions_lock:
+        _revisions[key] = max(_revisions.get(key, -1), seen)
 
 
 class JobFinalError(RuntimeError):
@@ -117,7 +144,10 @@ def rejected_job_push(
     if code != "stale_revision" or event.type != EventType.JOB_UPDATED:
         return None
     current = body.get("current_revision")
-    if type(current) is not int:
+    if type(current) is int:
+        account = event.account
+        _raise_job_revision((account.api_url, account.workspace_id, job_id), current)
+    else:
         current = None
     log.warning(
         f"[Job push] Dropped: code=stale_revision job_id={job_id} "

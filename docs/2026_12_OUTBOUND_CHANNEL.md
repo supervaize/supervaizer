@@ -72,7 +72,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 | Agents | Any object with `slug`, `id`, `registration`, `parameters_setup`, `registration_info` (a `dict` with at least `slug`, `name`, `api_path`) and an assignable `server_agent_id`. `supervaizer.Agent` fits. |
 | Handlers | Use `async def`. A blocking handler stops the heartbeat and the deadlines. |
 | Dedupe store | `DedupeStore` has `async get(key)` and `async put(key, response, ttl_seconds)`. Keys are strings and responses hold JSON types only. |
-| Job revision | A counter per job, stored with the job. Pass it as `revision` to each job push. |
+| Job revision | Pass `account.next_job_revision(job_id)` as `revision` to each job push. |
 | State | `channel.set_state("degraded", "reason")` and `channel.set_state("ready")`. Studio refuses `job.start` while degraded. |
 | Private key | Pass `private_key=` to `Controller` for encrypted job parameters. The registration then carries the public key. |
 
@@ -133,7 +133,7 @@ Every other close or network failure leads to a reconnect.
 
 Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`.
 
-The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. The host owns the counter and stores it with the job, so that it goes on after a restart. The SDK has no default: an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
+The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. Take it from `account.next_job_revision(job_id)`: the host stores nothing (see [Job revision](2026_05_SUPERVAIZER.md#job-revision)). A push does not add it by itself: an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
 
 Studio can refuse a push for good: `job_final` raises `JobFinalError`, and `stale_revision` returns `StaleRevisionResult`. See [A job push that must not be sent again](2026_05_SUPERVAIZER.md#a-job-push-that-must-not-be-sent-again).
 

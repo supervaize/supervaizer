@@ -955,6 +955,7 @@ from supervaizer import CaseSnapshot, StepSnapshot
 
 await account.push_job_update(
     request.job_id,
+    revision=account.next_job_revision(request.job_id),
     job={"status": "in_progress"},
     cases=[
         CaseSnapshot(
@@ -976,7 +977,7 @@ await account.push_job_update(
 - `cases`: case snapshots to create or update. A `CaseSnapshot` is sent with the fields you set. Omit `steps` to keep the steps Studio has; `steps=[]` means the case has no step.
 - `removed_cases`: `{"id": ..., "reason": ...}` for each case to remove.
 - `reason`: a short text for the Studio event log.
-- `revision`: an integer of 0 or more that increases with each push of one job. The caller owns the counter. An [outbound controller](2026_12_OUTBOUND_CHANNEL.md#events) must pass it on every push; the SDK raises `ValueError` without it. A controller with a public URL may omit it.
+- `revision`: an integer of 0 or more that increases with each push of one job. Take it from `account.next_job_revision(job_id)` (see [Job revision](#job-revision)). An [outbound controller](2026_12_OUTBOUND_CHANNEL.md#events) must pass it on every push; the SDK raises `ValueError` without it. A controller with a public URL may omit it.
 
 Case and step snapshots also accept optional `tags`. Omit `tags` to preserve the current tags. Send a list to replace the tags assigned by this agent. Send `tags=[]` to remove its assignments. Studio preserves unrelated tags assigned by a participant. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
 
@@ -988,6 +989,16 @@ Rules for a live job page:
 - `stopped` means "not started". A running job or case is `in_progress` or `awaiting`, never `stopped`.
 
 Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `cancelling`, `completed`, `failed`, `cancelled`. Studio ignores an unknown job or case status. Studio refuses the v1 event names (`agent.job.status`, `agent.case.update`, ...) for a v2 job.
+
+### Job revision
+
+`account.next_job_revision(job_id)` returns the `revision` for the next push of one job. Use it for every push of that job.
+
+- The process holds one counter per job of a workspace. Every `Account` instance with the same `api_url` and `workspace_id` shares it.
+- A revision is at least the time in milliseconds. The counter goes on after a restart without storage.
+- When Studio answers `stale_revision`, the SDK raises the counter to the revision that Studio holds. The next revision is newer.
+- Do not mix it with a counter of your own for the same job. Studio drops the pushes of the lower one.
+- Each process has its own counter. When two processes push one job, Studio can drop a push of the one that is behind.
 
 ### A job push that must not be sent again
 
@@ -1004,7 +1015,9 @@ Studio can answer a job push with HTTP 409 and a `code`. The SDK reads `code` an
 from supervaizer import JobFinalError, StaleRevisionResult
 
 try:
-    result = await account.push_job_update(job_id, job=patch, revision=revision)
+    result = await account.push_job_update(
+        job_id, job=patch, revision=account.next_job_revision(job_id)
+    )
 except JobFinalError as final:
     stop_run(final.job_id)  # your code
     close_job_locally(final.job_id, final.final_status)  # your code
