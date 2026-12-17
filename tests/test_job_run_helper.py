@@ -333,6 +333,7 @@ async def _stop_fails() -> ActionResult:
     raise RuntimeError("could not stop")
 
 
+@pytest.mark.parametrize("action", ["job.stop", "job.complete"])
 @pytest.mark.parametrize(
     ("stop_result", "start_run", "stop_run"),
     [
@@ -345,6 +346,7 @@ async def _stop_fails() -> ActionResult:
 async def test_a_stop_that_did_not_stop_this_run_keeps_its_push(
     agent: Agent,
     studio: respx.Route,
+    action: str,
     stop_result: ActionResult,
     start_run: int,
     stop_run: int,
@@ -353,7 +355,7 @@ async def test_a_stop_that_did_not_stop_this_run_keeps_its_push(
     agent.stop_result = stop_result
     await agent.call(job_run=start_run)
 
-    await agent.call("job.stop", job_run=stop_run)
+    await agent.call(action, job_run=stop_run)
     gate.open.set()
     await agent.settle()
 
@@ -380,24 +382,55 @@ async def test_work_that_ends_during_the_stop_waits_for_its_answer(
     assert pushes(studio) == []
 
 
+@pytest.mark.parametrize("action", ["job.stop", "job.complete"])
 async def test_a_failed_stop_releases_the_push(
-    agent: Agent, studio: respx.Route
+    agent: Agent, studio: respx.Route, action: str
 ) -> None:
     agent.work = gate = Gate()
     agent.stop_result = _stop_fails
     await agent.call()
-    body = action_body("job.stop")
+    body = action_body(action)
     body["params"]["job_id"] = agent.job_id
 
     response = await dispatch_json_rpc(
         agent.controller,
         body,
-        workspace_authorization_token=signed_token("job.stop"),
+        workspace_authorization_token=signed_token(action),
     )
     assert response.error is not None
     gate.open.set()
     await agent.settle()
 
+    assert statuses(studio) == ["completed"]
+
+
+@pytest.mark.parametrize("action", ["job.stop", "job.complete"])
+async def test_a_job_that_the_helper_does_not_run_is_left_alone(
+    agent: Agent, studio: respx.Route, action: str
+) -> None:
+    """An embedder that keeps its own runs registers plain handlers."""
+    answer = await agent.call(action)
+
+    assert answer["status"] == "ok"
+    assert agent.controller.job_runs == {}
+    assert agent.controller.job_tasks == set()
+    assert studio.calls.call_count == 0
+
+
+@pytest.mark.parametrize("action", ["job.stop", "job.complete"])
+async def test_a_close_of_another_job_does_not_touch_a_run(
+    agent: Agent, studio: respx.Route, action: str
+) -> None:
+    agent.work = gate = Gate()
+    await agent.call()
+    helper_job, agent.job_id = agent.job_id, f"job-{uuid4()}"
+
+    await agent.call(action)
+
+    [((_, job_id), run)] = agent.controller.job_runs.items()
+    assert (job_id, run.over, run.stops) == (helper_job, False, 0)
+    gate.open.set()
+    await agent.settle()
     assert statuses(studio) == ["completed"]
 
 
