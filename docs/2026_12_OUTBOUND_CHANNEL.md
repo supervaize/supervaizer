@@ -103,7 +103,7 @@ The default `MemoryDedupeStore` is lost when the process stops. A host that must
 
 ## Know that the channel is connected
 
-`channel.connected` is `True` between the `welcome` of Studio and the end of the connection. `await channel.wait_connected()` returns at once when it is `True`, and else at the next `welcome`. It raises `ChannelError` when `run()` ends during the wait. After `run()` has ended it waits for a new `run()`, so use a timeout:
+`channel.connected` is `True` between the `welcome` of Studio and the end of the connection. `await channel.wait_connected()` returns at once when it is `True`, and else at the next `welcome`. It returns at `welcome`, and Studio can still close the channel with `4401` after it. It raises `ChannelError` when `run()` ends during the wait. After `run()` has ended it waits for a new `run()`, so use a timeout:
 
 ```python
 run = asyncio.create_task(channel.run())

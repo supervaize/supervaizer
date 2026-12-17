@@ -951,6 +951,8 @@ Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `
 
 Studio can answer a job push with HTTP 409 and a `code`. The SDK reads `code` and ignores fields that it does not know. It never sends that push again.
 
+`request_job_refresh` and `request_job_refresh_sync` raise `JobFinalError` too, with `revision` `None`. Studio sends them no `stale_revision`.
+
 | `code` | SDK | The host |
 | --- | --- | --- |
 | `job_final` | Raises `JobFinalError` (`job_id`, `final_status`, `revision`). | Stops the run of that job, closes the job locally and drops its queued pushes. |
