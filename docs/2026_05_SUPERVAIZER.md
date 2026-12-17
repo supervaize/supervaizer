@@ -1012,6 +1012,7 @@ async def start(request: ActionRequest) -> ActionResult:
 - When `work` raises, or is cancelled, the SDK pushes `failed`. The push names the exception class, not its message.
 - Return the answer of `start_job_run` unchanged. It names no job status on purpose: Studio could apply that status after the final push and reopen the job.
 - Do not rely on the `job_state` of a `job.start` answer after a push. A push during `job.start`, also a case push, makes Studio drop that `job_state` for an outbound controller, and the job stays `in_progress`. Push the final status.
+- On a controller with a public URL, work that ends at once can lose its status today: Studio can apply the `job.start` answer after the final push and set the job back to `in_progress`. The SDK cannot prevent it. It needs a Studio fix.
 - The SDK never asks Studio for a refresh.
 - The final push takes its revision from [`next_job_revision`](#job-revision). A stale answer is sent again at most 3 times. Any other failure is logged and not sent again.
 - A repeated start with the same `job_run`, while that run is not over, starts nothing. A later start of the same job ends the earlier run: its final push is not sent.
@@ -1023,7 +1024,8 @@ The SDK does not push cases or steps. Push them in `work` with `push_job_update`
 - When the handler of `job.stop` or `job.complete` answers `status: ok` and not `stale_run`, the SDK does not send the final push of that run. A run that ends during the handler waits for the answer.
 - Return the final `job_state` from the handler. A `job.stop` sent as a generic action on a controller with a public URL changes the status in Studio only with it.
 - Push the last case and step state before the handler answers. An outbound controller gets `job_final` on every push after a stop or complete.
-- A controller with a public URL can have no such refusal: a push after a stop can then reopen the job. Stop your own pushes first. When Studio does answer `job_final`, it is final there too: the SDK raises `JobFinalError` on every controller.
+- A controller with a public URL gets no such refusal: Studio accepts and applies a push after a stop or complete, and the job can reopen. Stop your own pushes first.
+- The helper learns that a job is closed from the `job.stop` or `job.complete` call that reaches this process. It does not know about a job that is closed in Studio without such a call, or by a call that reaches another process or the process before a restart. On a controller with a public URL, its final push then replaces the status that Studio holds.
 
 The runs are in the memory of one process. A process that dies pushes nothing. The event loop must outlive the run: a loop that ends after each request cancels it.
 
