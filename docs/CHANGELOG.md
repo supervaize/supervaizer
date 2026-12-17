@@ -8,7 +8,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **Run number of a job call and the stale run answer**. `ActionRequest.job_run` numbers the run on `job.start`, `job.stop` and `job.complete`; `ActionResult.stale()` answers a call of a run that is over; `supervaizer.contracts.job_run_is_stale` decides. The SDK does not apply it for you: see [the rules](2026_05_SUPERVAIZER.md#run-number-and-stale-runs).
+- **Run number of a job call and the stale run answer** (PR #236). `ActionRequest.job_run` numbers the run on `job.start`, `job.stop` and `job.complete`; `ActionResult.stale()` answers a call of a run that is over; `supervaizer.contracts.job_run_is_stale` decides. The SDK does not apply it for you: see [the rules](2026_05_SUPERVAIZER.md#run-number-and-stale-runs).
 - **Embeddable core manifest** (PR #222). `src/supervaizer/core_manifest.toml` lists the modules that import with only `pydantic`, `httpx`, `cryptography` and `websockets`, with relative imports, so another package can vendor them. `tests/test_core_manifest.py` imports them in a subprocess without FastAPI, loguru, demjson3 and the other server libraries. See [`docs/2026_12_EMBEDDABLE_CORE.md`](2026_12_EMBEDDABLE_CORE.md).
 - **Core logging interface** (PR #222). `supervaizer.logging_interface` holds `CoreLogger`, `StdlibLogger` and `set_log_backend`. Core modules log through it. `supervaizer.common.log` is unchanged for callers.
 
