@@ -46,6 +46,9 @@ class JobRun:
         self.stops = 0
         self.no_stop = asyncio.Event()
         self.no_stop.set()
+        # Clear while a final push is on its way to Studio.
+        self.sent = asyncio.Event()
+        self.sent.set()
 
 
 def start_job_run(
@@ -112,6 +115,9 @@ async def closing_job_run(
 ) -> AsyncIterator[Callable[[ActionResult], None]]:
     """Hold the final push of a run while its ``job.stop`` or ``job.complete`` runs.
 
+    A push that is already on its way ends first, so that Studio gets it before
+    the answer of the handler.
+
     Yields the function that takes the answer of the handler.
     """
     run = None
@@ -128,6 +134,7 @@ async def closing_job_run(
     run.stops += 1
     run.no_stop.clear()
     try:
+        await run.sent.wait()
         yield answered
     finally:
         run.stops -= 1
@@ -197,15 +204,21 @@ async def _push(
 ) -> None:
     try:
         for _ in range(_FINAL_PUSH_ATTEMPTS):
-            await run.no_stop.wait()
+            # A second stop can clear the event again before this task resumes.
+            while not run.no_stop.is_set():
+                await run.no_stop.wait()
             if run.over:
                 return
-            result = await account.push_job_update(
-                job_id,
-                job=patch,
-                reason=reason,
-                revision=account.next_job_revision(job_id),
-            )
+            run.sent.clear()
+            try:
+                result = await account.push_job_update(
+                    job_id,
+                    job=patch,
+                    reason=reason,
+                    revision=account.next_job_revision(job_id),
+                )
+            finally:
+                run.sent.set()
             if not isinstance(result, StaleRevisionResult):
                 return
         log.error(

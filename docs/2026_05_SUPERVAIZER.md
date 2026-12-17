@@ -1021,7 +1021,7 @@ The SDK does not push cases or steps. Push them in `work` with `push_job_update`
 
 **Stop and complete.** The SDK does not cancel `work`: your `job.stop` handler stops it.
 
-- When the handler of `job.stop` or `job.complete` answers `status: ok` and not `stale_run`, the SDK does not send the final push of that run. A run that ends during the handler waits for the answer.
+- When the handler of `job.stop` or `job.complete` answers `status: ok` and not `stale_run`, the SDK does not send the final push of that run. A run that ends during the handler waits for the answer. A final push that is already on its way ends before the handler runs, so the answer of the handler comes after it.
 - Return the final `job_state` from the handler. A `job.stop` sent as a generic action on a controller with a public URL changes the status in Studio only with it.
 - Push the last case and step state before the handler answers. An outbound controller gets `job_final` on every push after a stop or complete.
 - A controller with a public URL gets no such refusal: Studio accepts and applies a push after a stop or complete, and the job can reopen. Stop your own pushes first.

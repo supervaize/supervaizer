@@ -434,6 +434,31 @@ async def test_a_close_of_another_job_does_not_touch_a_run(
     assert statuses(studio) == ["completed"]
 
 
+@pytest.mark.parametrize("action", ["job.stop", "job.complete"])
+async def test_a_close_waits_for_the_final_push_that_is_on_its_way(
+    agent: Agent, studio: respx.Route, action: str
+) -> None:
+    """Studio must not get the end of the work after the answer to the close."""
+    sending, delivered = asyncio.Event(), asyncio.Event()
+
+    async def hold_the_push(request: httpx.Request) -> httpx.Response:
+        sending.set()
+        await delivered.wait()
+        return handshake_response(request)
+
+    studio.mock(side_effect=hold_the_push)
+    await agent.call()
+    await within(sending.wait())
+
+    close = asyncio.create_task(agent.call(action))
+    done, _ = await asyncio.wait({close}, timeout=0.1)
+    assert not done
+    delivered.set()
+
+    assert (await within(close))["status"] == "ok"
+    await agent.settle()
+
+
 def _request(**changes: Any) -> ActionRequest:
     params = action_body()["params"] | {"job_id": "job-1"} | changes
     return ActionRequest.model_validate(params)
