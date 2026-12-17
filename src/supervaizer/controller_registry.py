@@ -13,6 +13,7 @@ reads. ``Server`` owns one and delegates to it.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
     from .account import Account
+    from .protocol.a2a.job_run import JobRun
     from .server import Server
 
 ActionHandler = Callable[
@@ -123,6 +125,10 @@ class Controller:
         self.action_handlers: dict[ActionHandlerKey, ActionHandler] = {}
         self.surface_handlers: dict[SurfaceHandlerKey, SurfaceHandler] = {}
         self.dropped_event_count = 0
+        # Runs of ``start_job_run`` that have not ended: (agent slug, job id) -> run.
+        self.job_runs: dict[tuple[str, str], JobRun] = {}
+        self.job_tasks: set[asyncio.Task[None]] = set()
+        self.job_pushes: set[asyncio.Task[None]] = set()
 
     @property
     def supervisor_account(self) -> Account | None:

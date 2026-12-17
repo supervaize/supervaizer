@@ -136,7 +136,9 @@ class HandlerLog:
         return ActionResult(status=self.status, message=self.message)
 
 
-def build_controller(handler: HandlerLog, **kwargs: Any) -> Controller:
+def build_controller(
+    handler: HandlerLog, audience: str | None = None, **kwargs: Any
+) -> Controller:
     controller = Controller(
         agents=[StubAgent()],
         account=Account(workspace_id="ws1", api_key=CREDENTIAL, api_url=API_URL),
@@ -145,6 +147,7 @@ def build_controller(handler: HandlerLog, **kwargs: Any) -> Controller:
             "enabled": True,
             "issuer": ISSUER,
             "public_key_pem": PUBLIC_KEY_PEM,
+            "audience": audience,
         },
         **kwargs,
     )

@@ -251,6 +251,20 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_revision_counter.py`, `tests/test_job_push_rejections.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
 
+## Report the end of a job run
+
+- Actors: Agent controller developer
+- Entry point: `start_job_run(controller, request, work)` in a `job.start` handler
+- Steps:
+  1. Return the answer of `start_job_run` from the handler.
+  2. Push cases and steps from `work`.
+  3. In `job.stop`, stop the work, push the last case state and return the final `job_state`.
+- Expected result: When the work ends, Studio gets one job push with `completed`, or `failed` when the work raises.
+- Important states: No account, no `job_id` or another action raises `ValueError`. A later start, or an `ok` stop or complete, ends the run with no push. A stale answer is sent again at most 3 times. `job_final` ends the run.
+- Source: `src/supervaizer/protocol/a2a/job_run.py`, `src/supervaizer/examples/job_run_example.py`
+- Verification: `tests/test_job_run_helper.py`
+- Known caveats: Runs are kept in memory. A process that dies pushes nothing. A failed final push is logged and not sent again.
+
 ## Show agent cases and steps in Studio
 
 - Purpose: Let a job author record each unit of work and its steps, and ask a person for input.

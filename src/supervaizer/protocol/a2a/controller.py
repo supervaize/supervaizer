@@ -47,6 +47,7 @@ from ...workspace_authorization import (
 )
 from .events import A2A_EFFECT_EVENT
 from .job_parameters import decrypt_job_parameters
+from .job_run import closing_job_run
 
 _Result = TypeVar("_Result", bound=BaseModel)
 
@@ -285,10 +286,12 @@ async def _run_action(
         )
 
     try:
-        handler_result = handler(action_request)
-        if isawaitable(handler_result):
-            handler_result = await handler_result
-        result = _validated_result(ActionResult, handler_result)
+        async with closing_job_run(controller, action_request) as answered:
+            handler_result = handler(action_request)
+            if isawaitable(handler_result):
+                handler_result = await handler_result
+            result = _validated_result(ActionResult, handler_result)
+            answered(result)
         controller.publish_event(
             A2A_EFFECT_EVENT,
             {
