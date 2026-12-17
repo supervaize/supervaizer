@@ -115,7 +115,7 @@ def _case(account: Account) -> Case:
 
 
 def _case_update(account: Account) -> Event:
-    update = CaseNodeUpdate(index=4, name=MARKER, payload={"question": MARKER})
+    update = CaseNodeUpdate(index=1, name=MARKER, payload={"question": MARKER})
     return CaseUpdateEvent(case=_case(account), update=update, account=account)
 
 

@@ -104,6 +104,7 @@ The default `MemoryDedupeStore` is lost when the process stops. A host that must
 - The reconnect delay grows from 1-2 s to 15-30 s, with jitter. After close code `1012` it is under 1 s.
 - The controller registers at its first connection, and after a reconnect only when `registration_digest` changed since the last successful registration. Requests wait for that answer.
 - A `job.start` handler answers `status: ok` before the deadline, with `job_state.job.status` `in_progress`. The work goes on after the answer. The result type has no `in_progress` status. A handler can return the answer of [`start_job_run`](2026_05_SUPERVAIZER.md#report-the-end-of-a-run) instead: it names no job status, and the SDK pushes the end of the work.
+- On an outbound controller, when a `job.start` handler pushed anything, a `Case` call included, Studio drops the `job_state` of the start answer and the job stays `in_progress`. Such a handler must push the final job status with `push_job_update` and a new `revision`. It must not rely on the `job_state` of the answer.
 
 ## Know that the channel is connected
 
@@ -135,7 +136,7 @@ Every other close or network failure leads to a reconnect.
 
 Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`.
 
-The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. Take it from `account.next_job_revision(job_id)`: the host needs no counter of its own (see [Job revision](2026_05_SUPERVAIZER.md#job-revision)). A push does not add it by itself: an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
+The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. Take it from `account.next_job_revision(job_id)`: the host needs no counter of its own (see [Job revision](2026_05_SUPERVAIZER.md#job-revision)). `push_job_update` does not add it by itself (the [`Case` calls](2026_05_SUPERVAIZER.md#cases-sent-with-the-case-api) do): an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
 
 Studio can refuse a push for good: `job_final` raises `JobFinalError`, and `stale_revision` returns `StaleRevisionResult`. See [A job push that must not be sent again](2026_05_SUPERVAIZER.md#a-job-push-that-must-not-be-sent-again).
 

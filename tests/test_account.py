@@ -256,7 +256,9 @@ async def test_send_start_case(account_fixture: Account, mocker: MockerFixture) 
     result = await account_fixture.send_start_case(mock_case)
 
     assert isinstance(result, ApiSuccess)
-    mock_event_class.assert_called_once_with(case=mock_case, account=account_fixture)
+    mock_event_class.assert_called_once_with(
+        case=mock_case, account=account_fixture, revision=None
+    )
     mock_send_event.assert_called_once_with(account_fixture, mock_case, mock_event)
 
 
@@ -288,7 +290,7 @@ async def test_send_update_case(
 
     assert isinstance(result, ApiSuccess)
     mock_event_class.assert_called_once_with(
-        case=mock_case, update=mock_update, account=account_fixture
+        case=mock_case, update=mock_update, account=account_fixture, revision=None
     )
     mock_send_event.assert_called_once_with(account_fixture, mock_update, mock_event)
 

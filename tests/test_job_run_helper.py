@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 from collections.abc import Iterator
 from typing import Any
@@ -773,3 +774,33 @@ async def test_the_final_status_is_pushed_after_case_calls_and_case_pushes(
     # start answer: only a push of the helper closes the job.
     assert len(studio.calls) >= 4
     assert pushes(studio)[-1]["job"] == {"status": "completed"}
+
+
+async def test_the_case_calls_and_the_helper_share_one_revision_counter(
+    agent: Agent, studio: respx.Route
+) -> None:
+    account = agent.controller.account
+    assert account is not None
+    account.require_job_revision()
+
+    async def work() -> None:
+        case = await Case.start(
+            job_id=agent.job_id,
+            name="row",
+            account=account,
+            description="one row",
+            case_id=f"case-{agent.job_id}",
+        )
+        await case.close({"rows": 1})
+
+    agent.work = work
+
+    await agent.call()
+    await agent.settle()
+
+    revisions = [
+        event["details"]["revision"]
+        for event in map(json.loads, (c.request.content for c in studio.calls))
+    ]
+    assert len(revisions) == 3
+    assert revisions == sorted(set(revisions))

@@ -11,7 +11,7 @@
 # https://mozilla.org/MPL/2.0/.
 
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Union, cast
 
 import httpx
@@ -26,7 +26,7 @@ from .contracts import (
     ConsumptionReceipt,
 )
 from .event import JobRefreshRequestedEvent, JobUpdatedEvent
-from .job_push import next_job_revision
+from .job_push import StaleRevisionResult, next_job_revision
 from .telemetry import Telemetry
 
 if TYPE_CHECKING:
@@ -36,6 +36,9 @@ if TYPE_CHECKING:
     from .job import Job
     from .server import Server
 from .common import log
+
+# Attempts to push a case when Studio answers that the revision is stale.
+CASE_PUSH_ATTEMPTS = 3
 
 
 class AccountAbstract(SvBaseModel):
@@ -559,14 +562,22 @@ class Account(AccountAbstract):
         # Import here to avoid circular imports
         from .event import CaseStartEvent
 
-        event = CaseStartEvent(case=case, account=self)
-        return await self.send_event(case, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseStartEvent(case=case, account=self, revision=revision)
+            result = await self.send_event(case, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
 
     def send_start_case_sync(self, case: "Case") -> ApiResult:
         from .event import CaseStartEvent
 
-        event = CaseStartEvent(case=case, account=self)
-        return self.send_event_sync(case, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseStartEvent(case=case, account=self, revision=revision)
+            result = self.send_event_sync(case, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
 
     async def send_update_case(
         self, case: "Case", update: "CaseNodeUpdate"
@@ -580,8 +591,14 @@ class Account(AccountAbstract):
         log.debug(f"[send_update_case] {type(update)}")
         from .event import CaseUpdateEvent
 
-        event = CaseUpdateEvent(case=case, update=update, account=self)
-        return await self.send_event(update, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseUpdateEvent(
+                case=case, update=update, account=self, revision=revision
+            )
+            result = await self.send_event(update, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
 
     def send_update_case_sync(
         self, case: "Case", update: "CaseNodeUpdate"
@@ -594,8 +611,26 @@ class Account(AccountAbstract):
         log.debug(f"[send_update_case] {type(update)}")
         from .event import CaseUpdateEvent
 
-        event = CaseUpdateEvent(case=case, update=update, account=self)
-        return self.send_event_sync(update, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseUpdateEvent(
+                case=case, update=update, account=self, revision=revision
+            )
+            result = self.send_event_sync(update, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
+
+    def _case_revisions(self, job_id: str) -> Iterator[int | None]:
+        """Yield the revision of each attempt to push a case.
+
+        Only an outbound controller sends one. A stale answer raises the shared
+        counter, so the next value is newer than the one that Studio holds.
+        """
+        if not self._job_revision_required:
+            yield None
+            return
+        for _ in range(CASE_PUSH_ATTEMPTS):
+            yield self.next_job_revision(job_id)
 
     def send_telemetry(self, telemetry: Telemetry) -> ApiResult:
         """Send telemetry data to the Supervaize Control API.
