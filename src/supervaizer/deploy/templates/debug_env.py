@@ -8,7 +8,15 @@
 """Debug script to check environment variables in container."""
 
 import os
+import re
 import sys
+
+_SECRET_NAME_PARTS = ("KEY", "SECRET", "PASSWORD", "_PASSWD", "TOKEN")
+# The password of "scheme://user:password@host". The greedy match also takes a
+# password that holds "@" or "/". Digits before "/" are a port, not a password.
+_URL_PASSWORD = re.compile(
+    r"([a-z][a-z0-9+.-]*://[^\s/?#@:]*:)(?!\d+(?:[/?#\s]|$))\S*@", re.IGNORECASE
+)
 
 
 def _masked_value(value: str) -> str:
@@ -17,15 +25,20 @@ def _masked_value(value: str) -> str:
     return "*" * len(value)
 
 
+def _printable_value(name: str, value: str) -> str:
+    """Return the value as it can be printed: no secret, no password in a URL."""
+    if any(part in name.upper() for part in _SECRET_NAME_PARTS):
+        return _masked_value(value)
+    return _URL_PASSWORD.sub(r"\1********@", value)
+
+
 def _selected_value(name: str) -> str:
     value = os.getenv(name)
     if value is None:
         return "[NOT SET]"
     if value == "":
         return "[EMPTY STRING]"
-    if "KEY" in name or "SECRET" in name or "TOKEN" in name:
-        return _masked_value(value)
-    return value
+    return _printable_value(name, value)
 
 
 def debug_environment_variables() -> None:
@@ -58,9 +71,7 @@ def debug_environment_variables() -> None:
     print()
     print("=== All Environment Variables ===")
     for key, value in sorted(os.environ.items()):
-        if any(word in key for word in ("KEY", "SECRET", "PASSWORD", "TOKEN")):
-            value = _masked_value(value)
-        print(f"{key}: {value}")
+        print(f"{key}: {_printable_value(key, value)}")
 
 
 if __name__ == "__main__":

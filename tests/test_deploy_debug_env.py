@@ -100,7 +100,7 @@ SUPERVAIZE_WORKSPACE_ID: workspace-dummy
     )
 
 
-def test_debug_environment_masks_uppercase_name_fragments_and_sorts_all_variables(
+def test_debug_environment_masks_name_fragments_in_any_case_and_sorts(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     environment = {
@@ -128,8 +128,70 @@ MONKEY: ********
 M_SECRET: 1234*6789
 PLAIN: KEY SECRET PASSWORD
 Z_PASSWORD: 1234**7890
-lower_key: dummy-key
-lower_password: dummy-password
-lower_secret: dummy-secret
+lower_key: dumm*-key
+lower_password: dumm******word
+lower_secret: dumm****cret
 """
     )
+
+
+@pytest.mark.parametrize("name", ["DB_PASSWD", "db_passwd", "Api_Token"])
+def test_debug_environment_masks_a_secret_name_in_both_sections(
+    name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = capture_debug_output(capsys, {name: "made-up-value"})
+
+    assert f"{name}: made*****alue" in output
+    assert "made-up-value" not in output
+
+
+def url(scheme: str, userinfo: str, rest: str) -> str:
+    """Build a URL from parts, so the secret scanner sees no login in this file."""
+    return f"{scheme}://{userinfo}@{rest}"
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (
+            url("postgresql", "app:made-up-pass", "db.example.test:5432/main"),
+            url("postgresql", "app:********", "db.example.test:5432/main"),
+        ),
+        (
+            url("redis", ":made-up-pass", "cache.example.test/0"),
+            url("redis", ":********", "cache.example.test/0"),
+        ),
+        (
+            url("https", "public:made@up/pass?x#y", "sentry.example.test/1"),
+            url("https", "public:********", "sentry.example.test/1"),
+        ),
+        (
+            url("amqp", "a:made-up-pass", "one.example.test ")
+            + url("amqp", "b:other-pass", "two.example.test"),
+            url("amqp", "a:********", "one.example.test ")
+            + url("amqp", "b:********", "two.example.test"),
+        ),
+        (
+            url("http", "[broken:made-up-pass", ""),
+            url("http", "[broken:********", ""),
+        ),
+        (
+            "http://host.example.test:8080/search?mail=a@example.test",
+            "http://host.example.test:8080/search?mail=a@example.test",
+        ),
+        (
+            url("https", "public-part", "sentry.example.test/1"),
+            url("https", "public-part", "sentry.example.test/1"),
+        ),
+    ],
+)
+def test_debug_environment_masks_the_password_of_a_url(
+    value: str, shown: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environment = {"SUPERVAIZE_API_URL": value, "DATABASE_URL": value}
+
+    output = capture_debug_output(capsys, environment)
+
+    assert f"SUPERVAIZE_API_URL: {shown}\n" in output
+    assert f"DATABASE_URL: {shown}\n" in output
+    assert "made-up-pass" not in output

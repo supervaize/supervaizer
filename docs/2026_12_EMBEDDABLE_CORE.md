@@ -22,6 +22,8 @@ Core modules log through `supervaizer.logging_interface.log`. The default backen
 
 `configure_controller_logging` is server only: it replaces the sinks of the loguru backend. With the standard library backend it raises `RuntimeError` and changes nothing. `log.add` and `log.remove` also exist only on the loguru backend.
 
+A host with the loguru backend that does not call `configure_controller_logging` keeps the loguru default sink, and it must replace that sink with its own that sets `diagnose=False`, or an error trace can print decrypted parameter values.
+
 ## JSON decoding
 
 `ApiSuccess` decodes a string `detail` with the standard library `json.loads`. The SDK no longer depends on `demjson3`. Numbers follow standard JSON, so `0.30000000000000004` is a `float`. A string that is not valid JSON raises `json.JSONDecodeError`.
