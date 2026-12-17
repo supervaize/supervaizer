@@ -72,8 +72,10 @@ def case_snapshot(case: "Case", update: "CaseNodeUpdate | None" = None) -> CaseS
         "status": status,
         "metadata": metadata,
         "steps": [
-            _step(number, step, waiting=waiting and number == len(updates))
-            for number, step in enumerate(updates, start=1)
+            _step(number, step, cost, waiting=waiting and number == len(updates))
+            for number, (step, cost) in enumerate(
+                zip(updates, _step_costs(case, updates), strict=True), start=1
+            )
         ],
     }
     if case.started_at:
@@ -102,7 +104,27 @@ def step_updates(
     return [*updates, update]
 
 
-def _step(number: int, update: "CaseNodeUpdate", *, waiting: bool) -> StepSnapshot:
+def _step_costs(case: "Case", updates: list["CaseNodeUpdate"]) -> list[float | None]:
+    """Return the cost to send for each step.
+
+    Studio adds up the step costs. When a closed case has a total below that sum,
+    the latest steps give up the difference.
+    """
+    costs = [update.cost for update in updates]
+    if case.finished_at is None:
+        return costs
+    excess = sum(cost or 0.0 for cost in costs) - case.total_cost
+    for position in reversed(range(len(costs))):
+        cost = costs[position]
+        if excess > 0 and cost and cost > 0:
+            costs[position] = cost - min(cost, excess)
+            excess -= min(cost, excess)
+    return costs
+
+
+def _step(
+    number: int, update: "CaseNodeUpdate", cost: float | None, *, waiting: bool
+) -> StepSnapshot:
     info = update.registration_info
     status = "completed"
     if update.scheduled_status:
@@ -116,8 +138,8 @@ def _step(number: int, update: "CaseNodeUpdate", *, waiting: bool) -> StepSnapsh
         "title": update.name or ("Result" if update.is_final else f"Step {number}"),
         "is_final": update.is_final,
     }
-    if update.cost is not None:
-        fields["cost"] = update.cost
+    if cost is not None:
+        fields["cost"] = cost
     fields |= {key: info[key] for key in _STEP_EXTRAS if info.get(key) is not None}
     if waiting and (awaiting := _awaiting_form(update)):
         fields["awaiting"] = awaiting

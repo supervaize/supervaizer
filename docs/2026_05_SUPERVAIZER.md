@@ -1008,7 +1008,7 @@ Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `
 
 - Case: `id`, `title` (the case name), `status`, `started_at`, `finished_at`, and `metadata`. The metadata holds `Case.metadata` without the keys that start with `_`, the `description`, and on close the `result`.
 - Step: `id` (its position, from 1), `activity="operation"`, `status`, `title`, `cost`, `is_final`, and `payload` and `error` when set. Studio stores `payload` and `error` but does not show them.
-- `close` adds a last step with `is_final=True` to `case.updates`. Its cost is the part of `final_cost` that the earlier steps do not hold.
+- `close` adds a last step with `is_final=True` to `case.updates`. Its cost is the part of `final_cost` that the earlier steps do not hold. When `final_cost` is below the sum of the step costs, the latest steps are sent with a lower cost, so that Studio adds up `final_cost`.
 - `close` on a case that still waits for input ends the wait and completes the case.
 - `patch_step` with the next step number adds the step. It raises `ValueError` for a step number that would leave a gap.
 - `request_human_input` sends the step and the case as `awaiting`. A `supervaizer_form` payload with `question` and `answer.fields` also sends the step's `awaiting` form (`surface="case.step.awaiting"`, `action="step.awaiting.submit"`). A `supervaizer_form` of another shape raises `ValueError`. Studio stores the push when the agent did not declare that action, but it can only send the answer to an agent that declares it and handles it. A step that a later step follows is no longer `awaiting`.

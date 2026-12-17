@@ -423,3 +423,17 @@ async def test_close_without_an_answer_completes_the_case(
     assert case.status == EntityStatus.COMPLETED
     assert sent["status"] == "completed"
     assert [s["status"] for s in sent["steps"]] == ["completed", "completed"]
+
+
+@pytest.mark.asyncio
+async def test_a_final_cost_below_the_step_costs_is_what_studio_adds_up(
+    account: Account, studio: respx.Route
+) -> None:
+    case = await _start(account)
+    await case.update(CaseNodeUpdate(name="one", cost=2.0))
+    await case.update(CaseNodeUpdate(name="two", cost=3.0))
+    await case.close({}, final_cost=1.5)
+
+    assert [s.get("cost") for s in _case_sent(studio)["steps"]] == [1.5, 0.0, None]
+    assert case.total_cost == 1.5
+    assert [u.cost for u in case.updates] == [2.0, 3.0, None]
