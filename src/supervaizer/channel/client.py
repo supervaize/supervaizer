@@ -173,7 +173,8 @@ class OutboundChannel:
 
         It also waits through reconnects. After ``run()`` has ended it waits for
         a new ``run()``, so give it a timeout or watch the ``run()`` task too.
-        Call it from the event loop of ``run()``.
+        Call it from the event loop of ``run()``. It returns at ``welcome``, and
+        Studio can still close the channel with 4401 after it.
 
         Raises:
             ChannelError: ``run()`` ended during the wait.

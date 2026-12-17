@@ -71,12 +71,10 @@ class Studio:
 def studio(monkeypatch: pytest.MonkeyPatch) -> Iterator[Studio]:
     fake = Studio()
     authorization._JWKS_KEY_CACHE.clear()
-    authorization._JWKS_UNKNOWN_ID.clear()
     monkeypatch.setattr(authorization.httpx, "get", fake.get)
     monkeypatch.setattr(authorization, "_clock", lambda: fake.now)
     yield fake
     authorization._JWKS_KEY_CACHE.clear()
-    authorization._JWKS_UNKNOWN_ID.clear()
 
 
 @pytest.fixture
