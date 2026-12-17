@@ -47,7 +47,7 @@ from ...workspace_authorization import (
 )
 from .events import A2A_EFFECT_EVENT
 from .job_parameters import decrypt_job_parameters
-from .job_run import closing_job_run
+from .job_report import reporting_job_end
 
 _Result = TypeVar("_Result", bound=BaseModel)
 
@@ -286,7 +286,7 @@ async def _run_action(
         )
 
     try:
-        async with closing_job_run(controller, action_request) as answered:
+        async with reporting_job_end(controller, action_request) as answered:
             handler_result = handler(action_request)
             if isawaitable(handler_result):
                 handler_result = await handler_result

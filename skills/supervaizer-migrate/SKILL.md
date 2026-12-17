@@ -48,3 +48,7 @@ Field shapes and action ids live in the Supervaizer guide and model reference, n
 - Hello World: https://github.com/runwaize/supervaize_hello_world
 
 When a reference and this skill disagree, the reference is right.
+
+## `job_end_report` (2.1.0)
+
+`supervaizer migrate` prints advice for a registration that declares `job.start` without `job_end_report`. The exit code does not change. Set `"sdk"` when `start_job_run` or a final `job_state` answer ends each run. Set `"agent"` when the code of the agent pushes the end. 3.0.0 will refuse an agent without the value. The command sees only `build_agent_registration(...)` and `AgentCapabilities(...)` calls with a literal `"job.start"`: the warning at startup is the full check.

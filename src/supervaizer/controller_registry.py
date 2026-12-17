@@ -71,6 +71,33 @@ class EventSink(Protocol):
     def publish(self, event: str, data: dict[str, Any]) -> None: ...
 
 
+# Where a warning about the end of a run sends the reader.
+JOB_END_REPORT_DOC = (
+    "https://github.com/supervaize/supervaizer/blob/main/docs/"
+    "2026_05_SUPERVAIZER.md#report-the-end-of-a-run"
+)
+
+
+def agent_capabilities(agent: ControllerAgent) -> Any:
+    """The declared capabilities of an agent, or None."""
+    return getattr(getattr(agent, "registration", None), "capabilities", None)
+
+
+def _warn_undeclared_job_end_report(agents: Sequence[ControllerAgent]) -> None:
+    for agent in agents:
+        capabilities = agent_capabilities(agent)
+        if getattr(capabilities, "job_end_report", None):
+            continue
+        actions = getattr(capabilities, "actions", ())
+        if any(action.id == "job.start" for action in actions):
+            log.warning(
+                f"[Controller] Agent '{agent.slug}' declares job.start without "
+                "capabilities.job_end_report. It starts now. Supervaizer 3.0.0 "
+                "will refuse it. Set 'sdk' or 'agent': "
+                f"{JOB_END_REPORT_DOC}"
+            )
+
+
 class Controller:
     """Registry of agents and handlers that dispatches A2A requests.
 
@@ -129,6 +156,11 @@ class Controller:
         self.job_runs: dict[tuple[str, str], JobRun] = {}
         self.job_tasks: set[asyncio.Task[None]] = set()
         self.job_pushes: set[asyncio.Task[None]] = set()
+        # Per (agent slug, job id): grows with each start, stop and complete.
+        self.job_epochs: dict[tuple[str, str], int] = {}
+        # (agent slug, kind) of the end-of-run warnings that are already logged.
+        self.job_report_warnings: set[tuple[str, str]] = set()
+        _warn_undeclared_job_end_report(agents)
 
     @property
     def supervisor_account(self) -> Account | None:

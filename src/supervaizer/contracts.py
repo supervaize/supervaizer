@@ -695,6 +695,15 @@ class AgentCapabilities(ContractModel):
     encrypted_job_parameters: bool = Field(
         default=False, strict=True, exclude_if=lambda value: not value
     )
+    job_end_report: Literal["sdk", "agent"] | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "How Studio learns that a run of a job ended. 'sdk': start_job_run, or "
+            "the SDK pushes a final job_state that a handler answers. 'agent': the "
+            "code of the agent pushes it. 3.0.0 will require it with job.start."
+        ),
+    )
 
     @field_validator("actions", mode="before")
     @classmethod
@@ -712,6 +721,7 @@ class AgentCapabilities(ContractModel):
         )
         _add_rule_checkpoint_resume_action(self)
         _validate_scheduled_start_action(self)
+        _validate_job_end_report_action(self)
         if self.encrypted_job_parameters and not any(
             action.id == "job.start" for action in self.actions
         ):
@@ -861,6 +871,16 @@ def _validate_scheduled_start_action(capabilities: AgentCapabilities) -> None:
     ):
         raise ValueError(
             "capabilities.scheduled_start requires a declared job.start action"
+        )
+
+
+def _validate_job_end_report_action(capabilities: AgentCapabilities) -> None:
+    """Require the start action when the agent says how its runs end."""
+    if capabilities.job_end_report and not any(
+        action.id == "job.start" for action in capabilities.actions
+    ):
+        raise ValueError(
+            "capabilities.job_end_report requires a declared job.start action"
         )
 
 
@@ -1570,6 +1590,7 @@ def build_agent_registration(
     rule_checkpoints: RuleCheckpointCapability | dict[str, Any] | None = None,
     scheduled_start: bool = False,
     encrypted_job_parameters: bool = False,
+    job_end_report: Literal["sdk", "agent"] | None = None,
     presentation: AgentPresentation | dict[str, Any] | None = None,
     job_policy: JobPolicy | dict[str, Any] | None = None,
     a2ui_version: str = SUPERVAIZER_A2UI_VERSION,
@@ -1650,6 +1671,7 @@ def build_agent_registration(
             ),
             scheduled_start=scheduled_start,
             encrypted_job_parameters=encrypted_job_parameters,
+            job_end_report=job_end_report,
         ),
         presentation=presentation_definition,
         job_policy=job_policy_definition,
@@ -1948,6 +1970,8 @@ class ActionRequest(ContractModel):
         default=None, exclude_if=_is_none, repr=False
     )
     _agent_parameters: dict[str, SecretStr] = PrivateAttr(default_factory=dict)
+    # True when start_job_run took this call: its run reports the end.
+    _reports_run: bool = PrivateAttr(default=False)
 
     @property
     def agent_parameters(self) -> Mapping[str, SecretStr]:

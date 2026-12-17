@@ -36,6 +36,7 @@ modules = [
     "protocol/a2a/controller.py",
     "protocol/a2a/events.py",
     "protocol/a2a/job_parameters.py",
+    "protocol/a2a/job_report.py",
     "protocol/a2a/job_run.py",
     "studio_handshake.py",
     "channel/__init__.py",

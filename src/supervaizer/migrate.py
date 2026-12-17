@@ -181,6 +181,8 @@ class FileRewrite:
     rewritten: str
     hits: tuple[RewriteHit, ...]
     removed: tuple[RewriteHit, ...]
+    # To change by hand before 3.0.0. It never changes the exit code.
+    advice: tuple[RewriteHit, ...] = ()
 
 
 def _iter_python_files(root: Path) -> Iterator[Path]:
@@ -286,6 +288,44 @@ def _is_agent_constructor(node: ast.Call) -> bool:
     return False
 
 
+_REGISTRATION_CALLS = frozenset({"build_agent_registration", "AgentCapabilities"})
+
+
+def _find_undeclared_job_end_report(path: Path, source: str) -> list[RewriteHit]:
+    """``job.start`` declared in a registration call without ``job_end_report``."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    lines = source.splitlines()
+    hits: list[RewriteHit] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = getattr(func, "id", getattr(func, "attr", None))
+        keywords = {kw.arg: kw.value for kw in node.keywords}
+        if name not in _REGISTRATION_CALLS or "job_end_report" in keywords:
+            continue
+        actions = keywords.get("actions")
+        if actions is None or not any(
+            isinstance(item, ast.Constant) and item.value == "job.start"
+            for item in ast.walk(actions)
+        ):
+            continue
+        hits.append(
+            RewriteHit(
+                path=path,
+                line=node.lineno,
+                kind="advice",
+                old="job_end_report",
+                new=None,
+                text=lines[node.lineno - 1],
+            )
+        )
+    return hits
+
+
 def rewrite_source(path: Path, source: str) -> FileRewrite:
     hits: list[RewriteHit] = []
     removed = _find_removed(path, source)
@@ -341,6 +381,7 @@ def rewrite_source(path: Path, source: str) -> FileRewrite:
         rewritten=rewritten,
         hits=tuple(hits),
         removed=tuple(removed),
+        advice=tuple(_find_undeclared_job_end_report(path, rewritten)),
     )
 
 
@@ -355,7 +396,7 @@ def migrate_paths(
         for path in _iter_python_files(root):
             source = path.read_text(encoding="utf-8")
             result = rewrite_source(path, source)
-            if not result.hits and not result.removed:
+            if not (result.hits or result.removed or result.advice):
                 continue
             results.append(result)
             if result.removed:
@@ -378,6 +419,12 @@ def _format_diff(result: FileRewrite) -> str:
             "registration + action/surface"
         )
         lines.append(f"! {hit.text}")
+    for hit in result.advice:
+        lines.append(
+            f"@@ line {hit.line} @@ ADVICE: job.start without job_end_report. Set "
+            "'sdk' or 'agent'; 3.0.0 will refuse the agent without it"
+        )
+        lines.append(f"? {hit.text}")
     return "\n".join(lines)
 
 
@@ -413,8 +460,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     renamed = sum(len(result.hits) for result in results)
     removed = sum(len(result.removed) for result in results)
+    advice = sum(len(result.advice) for result in results)
+    changed = sum(1 for result in results if result.hits or result.removed)
     mode = "Wrote" if args.write else "Would rewrite"
-    print(f"{mode} {renamed} symbol(s) across {len(results)} file(s).")
+    if changed:
+        print(f"{mode} {renamed} symbol(s) across {changed} file(s).")
+    else:
+        print("No V2-prefixed symbols found.")
+    if advice:
+        print(f"{advice} advice hit(s) to change by hand before 3.0.0.")
     if removed:
         print(
             f"{removed} removed-API hit(s) need a manual delete "

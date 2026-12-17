@@ -211,6 +211,8 @@ Build in this order. For each topic: read its guide, copy the Hello World patter
 
 Skip a topic only when the developer decided against it in the interview. Say which topics you skipped and why.
 
+**Say how a run ends.** With `job.start`, set `job_end_report` in `build_agent_registration` (SDK 2.1.0 or later). Use `"sdk"` when `start_job_run` or a final `job_state` answer ends each run. Use `"agent"` when the agent code pushes the end. Supervaizer 3.0.0 will refuse an agent without the value. See `docs/2026_05_SUPERVAIZER.md`, "Report the end of a run".
+
 ### 7. Test without Studio
 
 Run the controller in local mode and call it, as `controller-setup` shows. Local mode needs no Studio account.
@@ -318,6 +320,7 @@ Check each point against its guide:
 
 - Every case and step has a title that an operator understands.
 - The job state is returned where Studio reads it, and a repeated start does not run the work twice.
+- The registration sets `job_end_report`, and Studio learns the end of every run.
 - Read-only actions are declared as read-only.
 - Every handler takes the workspace from the verified context, never from the input.
 - No secret reaches a result, a title, case metadata or a log.
