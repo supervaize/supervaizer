@@ -8,18 +8,22 @@
 
 from __future__ import annotations
 
+import io
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
 import pytest
 import respx
+from loguru import logger
 from pytest_mock import MockerFixture
 
 from supervaizer import (
     Account,
     ApiError,
     ApiSuccess,
+    Event,
+    EventType,
     JobFinalError,
     StaleRevisionResult,
     account_service,
@@ -113,6 +117,7 @@ async def test_job_final_raises_with_the_facts(
         "revision=4"
     )
     assert error.__suppress_context__
+    assert error.__cause__ is None
     assert logs.at("info") == [f"[Job push] {error}"]
     assert_clean(logs, str(error))
 
@@ -202,7 +207,7 @@ async def test_a_current_revision_that_is_no_integer_is_none(
     [
         httpx.Response(409, text="Conflict"),
         httpx.Response(409, json=["job_final"]),
-        httpx.Response(409, json={"error_code": "SV-API-409"}),
+        httpx.Response(409, json={"error_code": "job_final"}),
         httpx.Response(409, json={"code": "something_else"}),
         httpx.Response(400, json=FINAL),
         httpx.Response(500, json=STALE),
@@ -225,20 +230,101 @@ async def test_every_other_answer_is_unchanged(
     assert logs.at("error")
 
 
-@pytest.mark.parametrize("answer", [FINAL, STALE], ids=["job_final", "stale"])
-async def test_other_events_keep_the_http_error(
-    account: Account, studio: respx.Route, answer: dict[str, Any]
+@both
+async def test_a_refresh_of_a_final_job_raises_job_final(
+    account: Account, studio: respx.Route, logs: Logs, sync: bool
 ) -> None:
-    studio.respond(409, json=answer)
+    studio.respond(409, json=FINAL)
+
+    with pytest.raises(JobFinalError) as raised:
+        if sync:
+            account.request_job_refresh_sync(JOB_ID)
+        else:
+            await account.request_job_refresh(JOB_ID)
+
+    error = raised.value
+    assert (error.job_id, error.final_status, error.revision) == (
+        JOB_ID,
+        "cancelled",
+        None,
+    )
+    assert_clean(logs, str(error))
+
+
+async def test_a_stale_answer_to_a_refresh_keeps_the_http_error(
+    account: Account, studio: respx.Route
+) -> None:
+    studio.respond(409, json=STALE)
 
     with pytest.raises(httpx.HTTPStatusError):
         await account.request_job_refresh(JOB_ID)
 
 
-async def test_a_connection_error_is_unchanged(
+async def test_the_api_key_is_not_in_a_loguru_traceback(
     account: Account, studio: respx.Route
 ) -> None:
-    studio.mock(side_effect=httpx.ConnectError("down"))
-
-    with pytest.raises(httpx.ConnectError):
+    studio.respond(409, json=FINAL)
+    stream = io.StringIO()
+    # Like the sink of ``configure_controller_logging``: it prints variables.
+    sink = logger.add(stream, format="{message}", diagnose=True)
+    try:
         await push(account, False)
+    except JobFinalError:
+        logger.exception("The push failed")
+    finally:
+        logger.remove(sink)
+
+    assert "JobFinalError" in stream.getvalue()
+    assert API_KEY not in stream.getvalue()
+    assert API_KEY not in repr(account)
+    assert account.api_key == API_KEY
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ReadTimeout])
+async def test_a_transport_error_is_unchanged(
+    account: Account, studio: respx.Route, failure: type[httpx.HTTPError]
+) -> None:
+    studio.mock(side_effect=failure("down"))
+
+    with pytest.raises(failure):
+        await push(account, False)
+
+
+@pytest.mark.parametrize("answer", [FINAL, STALE], ids=["job_final", "stale"])
+async def test_a_case_event_keeps_the_http_error(
+    account: Account, studio: respx.Route, answer: dict[str, Any]
+) -> None:
+    studio.respond(409, json=answer)
+    event = Event(
+        type=EventType.CASE_UPDATE,
+        source={"job": JOB_ID},
+        account=account,
+        object_type="case",
+        details={},
+    )
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await account.send_event(sender=None, event=event)
+
+
+@pytest.mark.parametrize("answer", [FINAL, STALE], ids=["job_final", "stale"])
+async def test_an_event_with_no_job_id_does_not_raise_key_error(
+    account: Account, studio: respx.Route, answer: dict[str, Any]
+) -> None:
+    studio.respond(409, json=answer)
+    event = Event(
+        type=EventType.JOB_UPDATED,
+        source={},
+        account=account,
+        object_type="job",
+        details={},
+    )
+
+    try:
+        result = await account.send_event(sender=None, event=event)
+    except JobFinalError as error:
+        assert answer is FINAL
+        assert error.job_id == ""
+    else:
+        assert isinstance(result, StaleRevisionResult)
+        assert result.job_id == ""

@@ -4,11 +4,12 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""The two answers of Studio that mean a job push must not be sent again.
+"""The two answers of Studio that mean a job event must not be sent again.
 
 Studio answers HTTP 409 with ``code``: ``job_final`` when the job has ended, or
-``stale_revision`` when it holds a newer push. Every other answer is a plain
-HTTP error. A controller reads ``code`` and ignores fields that it does not know.
+``stale_revision`` when it holds a newer push. ``job_final`` also answers a
+refresh request. Every other answer is a plain HTTP error. A controller reads
+``code`` and ignores fields that it does not know.
 """
 
 from __future__ import annotations
@@ -96,7 +97,7 @@ def rejected_job_push(
     Raises:
         JobFinalError: when Studio says that the job has ended.
     """
-    if event.type != EventType.JOB_UPDATED:
+    if event.type not in {EventType.JOB_UPDATED, EventType.JOB_REFRESH_REQUESTED}:
         return None
     if (
         not isinstance(error, httpx.HTTPStatusError)
@@ -105,14 +106,15 @@ def rejected_job_push(
         return None
     body = _json_object(error.response)
     code = body.get("code")
-    job_id = event.source["job"]
+    job_id = event.source.get("job", "")
     revision = event.details.get("revision")
     if code == "job_final":
         final = JobFinalError(job_id, body.get("final_status"), revision)
         log.info(f"[Job push] {final}")
         # The HTTP error adds nothing, and its text would end up in tracebacks.
         raise final from None
-    if code != "stale_revision":
+    # Studio answers a refresh request only with job_final.
+    if code != "stale_revision" or event.type != EventType.JOB_UPDATED:
         return None
     current = body.get("current_revision")
     if type(current) is not int:

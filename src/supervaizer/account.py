@@ -63,7 +63,8 @@ class AccountAbstract(SvBaseModel):
     supervaizer_VERSION: ClassVar[str] = VERSION
     workspace_id: str = Field(description="The workspace ID provided by Supervaize.com")
     api_key: str = Field(
-        description="The API key provided by Supervaize.com for authentication"
+        description="The API key provided by Supervaize.com for authentication",
+        repr=False,  # tracebacks print the repr of an account
     )
     api_url: str = Field(
         description="The URL of the Supervaize SaaS API provided by Supervaize.com"
@@ -339,6 +340,7 @@ class Account(AccountAbstract):
 
         Raises:
             ValueError: when ``job_id`` is blank.
+            JobFinalError: when the job has ended: stop its run.
             httpx.HTTPError: when the request fails, like ``send_event``.
 
         Tested in tests/test_job_events.py
