@@ -85,7 +85,8 @@ class Agent:
         return response.result
 
     async def settle(self) -> None:
-        await until(lambda: not self.controller.job_tasks)
+        controller = self.controller
+        await until(lambda: not (controller.job_tasks or controller.job_pushes))
 
 
 @pytest.fixture
@@ -428,7 +429,7 @@ async def test_a_close_of_another_job_does_not_touch_a_run(
     await agent.call(action)
 
     [((_, job_id), run)] = agent.controller.job_runs.items()
-    assert (job_id, run.over, run.stops) == (helper_job, False, 0)
+    assert (job_id, run.over, run.holds) == (helper_job, False, 0)
     gate.open.set()
     await agent.settle()
     assert statuses(studio) == ["completed"]
@@ -457,6 +458,147 @@ async def test_a_close_waits_for_the_final_push_that_is_on_its_way(
 
     assert (await within(close))["status"] == "ok"
     await agent.settle()
+
+
+def _stop_that_joins(
+    agent: Agent, gate: Gate, *, cancel: bool, status: str = "ok"
+) -> Any:
+    """A stop handler that ends the work and waits until its task is over."""
+
+    async def stop() -> ActionResult:
+        tasks = list(agent.controller.job_tasks)
+        if cancel:
+            for task in tasks:
+                task.cancel()
+        else:
+            gate.open.set()
+        if tasks:
+            await asyncio.wait(tasks)
+        return ActionResult(status=status)
+
+    return stop
+
+
+@pytest.mark.parametrize("action", ["job.stop", "job.complete"])
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_a_close_that_waits_for_the_work_to_end_answers(
+    agent: Agent, studio: respx.Route, action: str, cancel: bool
+) -> None:
+    agent.work = gate = Gate()
+    await agent.call()
+    await until(lambda: gate.started == 1)
+    agent.stop_result = _stop_that_joins(agent, gate, cancel=cancel)
+
+    assert (await within(agent.call(action)))["status"] == "ok"
+    await agent.settle()
+
+    assert pushes(studio) == []
+
+
+@pytest.mark.parametrize(("cancel", "status"), [(True, "failed"), (False, "completed")])
+async def test_a_stop_that_joined_the_work_and_failed_keeps_the_push(
+    agent: Agent, studio: respx.Route, cancel: bool, status: str
+) -> None:
+    agent.work = gate = Gate()
+    await agent.call()
+    await until(lambda: gate.started == 1)
+    agent.stop_result = _stop_that_joins(agent, gate, cancel=cancel, status="error")
+
+    await within(agent.call("job.stop"))
+    await agent.settle()
+
+    assert statuses(studio) == [status]
+
+
+async def test_a_close_joins_a_run_whose_push_came_back_stale(
+    agent: Agent, studio: respx.Route
+) -> None:
+    sending, delivered = asyncio.Event(), asyncio.Event()
+
+    async def hold_a_stale_push(request: httpx.Request) -> httpx.Response:
+        sending.set()
+        await delivered.wait()
+        return httpx.Response(
+            409, json={"code": "stale_revision", "current_revision": 2**60}
+        )
+
+    studio.mock(side_effect=hold_a_stale_push)
+    await agent.call()
+    await within(sending.wait())
+    agent.stop_result = _stop_that_joins(agent, Gate(), cancel=False)
+
+    close = asyncio.create_task(agent.call("job.stop"))
+    await asyncio.sleep(0.05)
+    delivered.set()
+
+    assert (await within(close))["status"] == "ok"
+    await agent.settle()
+    assert len(pushes(studio)) == 1
+
+
+async def test_a_newer_start_restores_the_job_after_an_old_push_on_its_way(
+    agent: Agent, studio: respx.Route
+) -> None:
+    """The old final push can close the new run: the new run opens it again."""
+    sending, delivered = asyncio.Event(), asyncio.Event()
+
+    async def hold_the_first_push(request: httpx.Request) -> httpx.Response:
+        if not sending.is_set():
+            sending.set()
+            await delivered.wait()
+        return handshake_response(request)
+
+    studio.mock(side_effect=hold_the_first_push)
+    await agent.call(job_run=1)
+    await within(sending.wait())
+    agent.work = gate = Gate()
+
+    try:
+        answer = await within(agent.call(job_run=2))
+        await asyncio.sleep(0.05)
+        # Nothing of the new run goes out before the old push has landed.
+        assert len(studio.calls) == 0
+        assert gate.started == 0
+        delivered.set()
+        await until(lambda: gate.started == 1)
+        assert statuses(studio) == ["completed", "in_progress"]
+    finally:
+        delivered.set()
+        gate.open.set()
+
+    assert answer["status"] == "ok"
+    await agent.settle()
+    assert statuses(studio) == ["completed", "in_progress", "completed"]
+    revisions = [push["revision"] for push in pushes(studio)]
+    assert revisions == sorted(set(revisions))
+
+
+async def test_a_close_of_the_new_run_waits_for_the_old_push_on_its_way(
+    agent: Agent, studio: respx.Route
+) -> None:
+    sending, delivered = asyncio.Event(), asyncio.Event()
+
+    async def hold_the_first_push(request: httpx.Request) -> httpx.Response:
+        if not sending.is_set():
+            sending.set()
+            await delivered.wait()
+        return handshake_response(request)
+
+    studio.mock(side_effect=hold_the_first_push)
+    await agent.call(job_run=1)
+    await within(sending.wait())
+    agent.work = Gate()
+    await agent.call(job_run=2)
+    agent.stop_result = _stop_that_joins(agent, Gate(), cancel=True)
+
+    close = asyncio.create_task(agent.call("job.stop", job_run=2))
+    done, _ = await asyncio.wait({close}, timeout=0.1)
+    delivered.set()
+    assert not done
+
+    assert (await within(close))["status"] == "ok"
+    await agent.settle()
+    assert statuses(studio) == ["completed"]
 
 
 def _request(**changes: Any) -> ActionRequest:

@@ -1015,11 +1015,11 @@ async def start(request: ActionRequest) -> ActionResult:
 - On a controller with a public URL, work that ends at once can lose its status today: Studio can apply the `job.start` answer after the final push and set the job back to `in_progress`. The SDK cannot prevent it. It needs a Studio fix.
 - The SDK never asks Studio for a refresh.
 - The final push takes its revision from [`next_job_revision`](#job-revision). A stale answer is sent again at most 3 times. Any other failure is logged and not sent again.
-- A repeated start with the same `job_run`, while that run is not over, starts nothing. A later start of the same job ends the earlier run: its final push is not sent.
+- A repeated start with the same `job_run`, while that run is not over, starts nothing. A later start of the same job ends the earlier run: its final push is not sent. A final push that is already on its way cannot be called back, and it can close the new run. The new run waits for it, pushes `in_progress`, then runs its `work`. When Studio refuses that push with `job_final`, the job stays closed.
 
 The SDK does not push cases or steps. Push them in `work` with `push_job_update`. Send the full case snapshot each time: Studio resets the case fields that you leave out, and it merges steps by position.
 
-**Stop and complete.** The SDK does not cancel `work`: your `job.stop` handler stops it.
+**Stop and complete.** The SDK does not cancel `work`: your `job.stop` handler stops it. The tasks of the running work are in `controller.job_tasks`. A handler can cancel them and await them.
 
 - When the handler of `job.stop` or `job.complete` answers `status: ok` and not `stale_run`, the SDK does not send the final push of that run. A run that ends during the handler waits for the answer. A final push that is already on its way ends before the handler runs, so the answer of the handler comes after it.
 - Return the final `job_state` from the handler. A `job.stop` sent as a generic action on a controller with a public URL changes the status in Studio only with it.

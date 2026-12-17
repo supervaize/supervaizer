@@ -128,6 +128,7 @@ class Controller:
         # Runs of ``start_job_run`` that have not ended: (agent slug, job id) -> run.
         self.job_runs: dict[tuple[str, str], JobRun] = {}
         self.job_tasks: set[asyncio.Task[None]] = set()
+        self.job_pushes: set[asyncio.Task[None]] = set()
 
     @property
     def supervisor_account(self) -> Account | None:

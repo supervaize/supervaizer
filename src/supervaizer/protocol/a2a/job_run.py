@@ -14,7 +14,7 @@ process that dies pushes nothing. The helper never asks for a refresh.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from inspect import isawaitable, iscoroutinefunction
 from typing import TYPE_CHECKING, Any
@@ -43,12 +43,17 @@ class JobRun:
         self.job_run = job_run
         # True when the run is over in Studio, so its end must change nothing.
         self.over = False
-        self.stops = 0
-        self.no_stop = asyncio.Event()
-        self.no_stop.set()
+        # The handlers that hold the final push: ``held`` or ``free`` is set.
+        self.holds = 0
+        self.held = asyncio.Event()
+        self.free = asyncio.Event()
+        self.free.set()
         # Clear while a final push is on its way to Studio.
         self.sent = asyncio.Event()
         self.sent.set()
+        self.push: asyncio.Task[None] | None = None
+        # Set when the push of a replaced run has landed, if one was on its way.
+        self.old_push: asyncio.Event | None = None
 
 
 def start_job_run(
@@ -94,16 +99,41 @@ def start_job_run(
             return answer
         active.over = True
 
-    run = controller.job_runs[key] = JobRun(request.job_run)
+    run = JobRun(request.job_run)
+    if active is not None:
+        # A request that is already on its way cannot be called back.
+        run.old_push = next(
+            (
+                sent
+                for sent in (active.sent, active.old_push)
+                if sent is not None and not sent.is_set()
+            ),
+            None,
+        )
+    controller.job_runs[key] = run
     task = asyncio.get_running_loop().create_task(
-        _execute(account, job_id, run, work, traceback=not request.agent_parameters)
+        _execute(
+            controller,
+            account,
+            job_id,
+            run,
+            work,
+            traceback=not request.agent_parameters,
+        )
     )
     controller.job_tasks.add(task)
 
-    def forget(done: asyncio.Task[None]) -> None:
-        controller.job_tasks.discard(done)
+    def drop(_: asyncio.Task[None] | None = None) -> None:
         if controller.job_runs.get(key) is run:
             del controller.job_runs[key]
+
+    def forget(done: asyncio.Task[None]) -> None:
+        controller.job_tasks.discard(done)
+        # The run stays known while its final push is not over.
+        if run.push is None or run.push.done():
+            drop()
+        else:
+            run.push.add_done_callback(drop)
 
     task.add_done_callback(forget)
     return answer
@@ -116,7 +146,8 @@ async def closing_job_run(
     """Hold the final push of a run while its ``job.stop`` or ``job.complete`` runs.
 
     A push that is already on its way ends first, so that Studio gets it before
-    the answer of the handler.
+    the answer of the handler. The task of the work never waits for the handler,
+    so the handler can wait for that task.
 
     Yields the function that takes the answer of the handler.
     """
@@ -131,15 +162,19 @@ async def closing_job_run(
         if _closes(request, result, run):
             run.over = True
 
-    run.stops += 1
-    run.no_stop.clear()
+    run.holds += 1
+    run.free.clear()
+    run.held.set()
     try:
         await run.sent.wait()
+        if run.old_push is not None:
+            await run.old_push.wait()
         yield answered
     finally:
-        run.stops -= 1
-        if not run.stops:
-            run.no_stop.set()
+        run.holds -= 1
+        if not run.holds:
+            run.held.clear()
+            run.free.set()
 
 
 def _closes(request: ActionRequest, result: ActionResult, run: JobRun) -> bool:
@@ -152,6 +187,7 @@ def _closes(request: ActionRequest, result: ActionResult, run: JobRun) -> bool:
 
 
 async def _execute(
+    controller: Controller,
     account: Account,
     job_id: str,
     run: JobRun,
@@ -161,11 +197,17 @@ async def _execute(
 ) -> None:
     reason = None
     try:
+        if run.old_push is not None:
+            # The push of the replaced run can close this one: open it again.
+            await run.old_push.wait()
+            again = {"status": "in_progress"}
+            await _report(controller, run, _push(account, job_id, run, again, None))
         patch = _job_patch(await _run(work))
     except JobFinalError:
         return
     except asyncio.CancelledError:
-        await _push(account, job_id, run, _FAILED, _failed(asyncio.CancelledError))
+        reason = _failed(asyncio.CancelledError)
+        await _report(controller, run, _push(account, job_id, run, _FAILED, reason))
         raise
     except Exception as error:
         # Handler exceptions can contain values supplied to provider SDKs.
@@ -173,7 +215,32 @@ async def _execute(
             "[Job run] The work failed: job_id={}", job_id
         )
         patch, reason = _FAILED, _failed(type(error))
-    await _push(account, job_id, run, patch, reason)
+    await _report(controller, run, _push(account, job_id, run, patch, reason))
+
+
+async def _report(
+    controller: Controller, run: JobRun, push: Coroutine[Any, Any, None]
+) -> None:
+    """Send the final push in its own task, and wait for it while nothing holds it.
+
+    A handler that holds the run can wait for the task of the work, or cancel it:
+    this function then returns or raises at once, and the push stays.
+    """
+    previous = run.push
+
+    async def in_order() -> None:
+        if previous is not None:
+            await asyncio.wait({previous})
+        await push
+
+    task = run.push = asyncio.create_task(in_order())
+    controller.job_pushes.add(task)
+    task.add_done_callback(controller.job_pushes.discard)
+    held = asyncio.create_task(run.held.wait())
+    try:
+        await asyncio.wait({task, held}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        held.cancel()
 
 
 def _failed(error: type[BaseException]) -> str:
@@ -204,9 +271,9 @@ async def _push(
 ) -> None:
     try:
         for _ in range(_FINAL_PUSH_ATTEMPTS):
-            # A second stop can clear the event again before this task resumes.
-            while not run.no_stop.is_set():
-                await run.no_stop.wait()
+            # A second handler can clear the event again before this task resumes.
+            while not run.free.is_set():
+                await run.free.wait()
             if run.over:
                 return
             run.sent.clear()
