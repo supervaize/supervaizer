@@ -26,6 +26,7 @@ from .contracts import (
     ConsumptionReceipt,
 )
 from .event import JobRefreshRequestedEvent, JobUpdatedEvent
+from .job_push import next_job_revision
 from .telemetry import Telemetry
 
 if TYPE_CHECKING:
@@ -244,8 +245,8 @@ class Account(AccountAbstract):
             removed_cases: ``{"id": ..., "reason": ...}`` for each removed case.
             reason: Short text for the Studio event log.
             revision: Integer that increases with each push of this job. Studio
-                drops a push whose revision is not newer. The caller owns the
-                counter. Required for an outbound controller.
+                drops a push whose revision is not newer. Take it from
+                ``next_job_revision``. Required for an outbound controller.
 
         Returns:
             ``ApiSuccess``, or ``StaleRevisionResult`` when Studio holds a newer
@@ -292,6 +293,20 @@ class Account(AccountAbstract):
             revision=revision,
         )
         return self.send_event_sync(sender=None, event=event)
+
+    def next_job_revision(self, job_id: str) -> int:
+        """Return the ``revision`` for the next push of one job.
+
+        The process holds one counter per job of a workspace, so every part that
+        pushes this job can share it. A revision is at least the time in
+        milliseconds, so the counter normally goes on after a restart without
+        storage. A ``stale_revision`` answer raises it to the revision that Studio
+        holds: a push that was dropped and still matters needs a new send.
+
+        Raises:
+            ValueError: when ``job_id`` is blank.
+        """
+        return next_job_revision(self.api_url, self.workspace_id, job_id)
 
     def require_job_revision(self) -> None:
         """Refuse a job push without ``revision``. For a controller that dials out."""
