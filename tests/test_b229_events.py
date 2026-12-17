@@ -22,5 +22,7 @@ def test_send_start_case_sync_passes_case_as_sender(
     result = account_fixture.send_start_case_sync(case)
 
     assert result is expected
-    event_class.assert_called_once_with(case=case, account=account_fixture)
+    event_class.assert_called_once_with(
+        case=case, account=account_fixture, revision=None
+    )
     send.assert_called_once_with(account_fixture, case, event_class.return_value)

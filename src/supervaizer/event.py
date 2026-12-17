@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from .__version__ import VERSION
+from .case_snapshot import case_snapshot
 from .common import SvBaseModel
 from .contracts import CaseSnapshot, EventType
 from .lifecycle import EntityStatus
@@ -141,35 +142,6 @@ class JobFinishedEvent(Event):
         )
 
 
-class CaseStartEvent(Event):
-    def __init__(
-        self, case: "Case", account: Any
-    ) -> None:  # Use Any to avoid type resolution issues
-        super().__init__(
-            type=EventType.CASE_START,
-            account=account,
-            source={"job": case.job_id, "case": case.id},
-            object_type="case",
-            details=case.registration_info,
-        )
-
-
-class CaseUpdateEvent(Event):
-    def __init__(
-        self,
-        case: "Case",
-        account: Any,
-        update: "CaseNodeUpdate",
-    ) -> None:
-        super().__init__(
-            type=EventType.CASE_UPDATE,
-            account=account,
-            source={"job": case.job_id, "case": case.id},
-            object_type="case",
-            details=update.registration_info,
-        )
-
-
 def _job_event_source(job_id: str) -> dict[str, Any]:
     if not job_id or not job_id.strip():
         raise ValueError("A Supervaizer job event requires the Studio job id")
@@ -246,4 +218,47 @@ class JobRefreshRequestedEvent(Event):
             source=_job_event_source(job_id),
             object_type="job",
             details=details,
+        )
+
+
+class CaseStartEvent(JobUpdatedEvent):
+    """Push a new case to Studio, as a ``supervaizer.job.updated`` event.
+
+    Tests in tests/test_case_events.py
+    """
+
+    def __init__(
+        self,
+        case: "Case",
+        account: Any,  # Use Any to avoid type resolution issues
+        revision: int | None = None,
+    ) -> None:
+        super().__init__(
+            job_id=case.job_id,
+            account=account,
+            cases=[case_snapshot(case)],
+            revision=revision,
+        )
+
+
+class CaseUpdateEvent(JobUpdatedEvent):
+    """Push a case with one new or changed step to Studio.
+
+    The event holds the complete case and all its steps.
+
+    Tests in tests/test_case_events.py
+    """
+
+    def __init__(
+        self,
+        case: "Case",
+        account: Any,
+        update: "CaseNodeUpdate",
+        revision: int | None = None,
+    ) -> None:
+        super().__init__(
+            job_id=case.job_id,
+            account=account,
+            cases=[case_snapshot(case, update)],
+            revision=revision,
         )

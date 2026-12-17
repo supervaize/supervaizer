@@ -22,6 +22,7 @@ modules = [
     "controller_registry.py",
     "contracts.py",
     "event.py",
+    "case_snapshot.py",
     "job_push.py",
     "send_log.py",
     "lifecycle.py",

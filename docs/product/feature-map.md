@@ -251,6 +251,18 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_revision_counter.py`, `tests/test_job_push_rejections.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
 
+## Show agent cases and steps in Studio
+
+- Purpose: Let a job author record each unit of work and its steps, and ask a person for input.
+- Entry point: `Case.start`, `update`, `patch_step`, `request_human_input`, `receive_human_input` and `close`, each also as `_sync`.
+- Access: The account of the controller, in its workspace.
+- Preconditions: `job_id` is the Studio job id. To receive an answer, the agent declares and handles `step.awaiting.submit`.
+- Expected result: Studio shows the case, its steps, its status and the form of a step that waits.
+- Important states: Each push holds the complete case. A refused push of a closed job raises `JobFinalError`.
+- Source: `src/supervaizer/case.py`, `src/supervaizer/case_snapshot.py`, [contract](../2026_05_SUPERVAIZER.md#cases-sent-with-the-case-api).
+- Verification: `tests/test_case_events.py`.
+- Known caveats: Concurrent updates of one case are not safe. After a restart, pushes overwrite steps by position.
+
 ## Report billable consumption to Studio
 
 - Purpose: Let an agent bill a workspace for the work it did, per SKU.

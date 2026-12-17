@@ -987,6 +987,7 @@ Rules for a live job page:
 - Push an update at each phase: a step ends, a step starts, a case ends, the job ends.
 - Send `awaiting` when a human must act, on the step (with its `awaiting` object), its case and the job.
 - `stopped` means "not started". A running job or case is `in_progress` or `awaiting`, never `stopped`.
+- On an outbound controller, when a `job.start` handler pushed anything, a `Case` call included, Studio drops the `job_state` of the start answer and the job stays `in_progress`. Such a handler must push the final job status with `push_job_update` and a new `revision`. It must not rely on the `job_state` of the answer. A controller with a public URL must not rely on it either: until Studio fixes this, a start answer that arrives late can replace a status that a push set.
 
 Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `cancelling`, `completed`, `failed`, `cancelled`. Studio ignores an unknown job or case status. Studio refuses the v1 event names (`agent.job.status`, `agent.case.update`, ...) for a v2 job.
 
@@ -1000,6 +1001,25 @@ Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `
 - When Studio answers `stale_revision`, the SDK raises the counter to the revision that Studio holds. The next revision is newer.
 - Do not mix it with a counter of your own for the same job. Studio drops the pushes of the lower one.
 - Each process has its own counter. When two processes push one job, Studio can drop a push of the one that is behind.
+
+### Cases sent with the `Case` API
+
+`Case.start`, `update`, `patch_step`, `request_human_input`, `receive_human_input` and `close`, and their `_sync` forms, send `supervaizer.job.updated` with one case and no job patch. Studio replaces the case fields with what it receives and matches steps by their position, so each push holds the complete case and all its steps.
+
+- Case: `id`, `title` (the case name), `status`, `started_at`, `finished_at`, and `metadata`. The metadata holds `Case.metadata` without the keys that start with `_`, the `description`, and on close the `result`.
+- Step: `id` (its position, from 1), `activity="operation"`, `status`, `title`, `cost`, `is_final`, and `payload` and `error` when set. Studio stores `payload` and `error` but does not show them.
+- `close` adds a last step with `is_final=True` to `case.updates`. Its cost is the part of `final_cost` that the earlier steps do not hold. When `final_cost` is below the sum of the step costs, the latest steps are sent with a lower cost, so that Studio adds up `final_cost`.
+- `close` on a case that still waits for input ends the wait and completes the case.
+- `patch_step` with the next step number adds the step. It raises `ValueError` for a step number that would leave a gap.
+- `request_human_input` sends the step and the case as `awaiting`. A `supervaizer_form` payload with `question` and `answer.fields` also sends the step's `awaiting` form (`surface="case.step.awaiting"`, `action="step.awaiting.submit"`). A `supervaizer_form` of another shape raises `ValueError`. Studio stores the push when the agent did not declare that action, but it can only send the answer to an agent that declares it and handles it. A step that a later step follows is no longer `awaiting`.
+
+An outbound controller sends a `revision` with each case push, from `Account.next_job_revision(job_id)`. When Studio answers `stale_revision`, the SDK sends the case again with a new revision, at most 3 attempts, and then returns the `StaleRevisionResult`. The next push of that case holds all its steps. A controller with a public URL sends no `revision`. `JobFinalError` passes to the caller: stop the run. Studio answers an invalid snapshot with an HTTP error and applies none of it; the SDK raises and does not send it again.
+
+Limits:
+
+- Concurrent updates of one case are not safe.
+- The steps live in the memory of the process. After a restart, a case that you create again with the same id has no step, and its next pushes overwrite the steps in Studio by position.
+- Send the last state of each case before you answer `job.stop`. An outbound controller gets `job_final` for every push after that. A controller with a public URL has no such mark: Studio applies a push that arrives after the stop or the completion, and answers no 409. The `Case` calls do not check whether the job was stopped or completed: your handler must stop them.
 
 ### A job push that must not be sent again
 

@@ -180,11 +180,14 @@ def test_job_start_defaults_to_one_case_when_count_is_empty(
     assert response.status == EntityStatus.COMPLETED
     assert response.message == "Completed 1 cases"
     assert job.case_ids == [case.id]
-    assert [update.name for update in case.updates] == ["Begin", "Progress", "End"]
+    assert [update.name for update in case.updates] == [
+        "Begin",
+        "Progress",
+        "End",
+        None,
+    ]
     assert [
-        update.payload["duration"]
-        for update in case.updates
-        if update.payload is not None
+        update.payload["duration"] for update in case.updates if update.name is not None
     ] == [1.25, 1.25, 1.25]
     assert case.final_delivery == {"result": "Case 1 completed"}
     assert case.status == EntityStatus.COMPLETED
@@ -225,7 +228,7 @@ def test_job_start_clamps_a_large_count_to_one_hundred(
     assert response.message == "Completed 100 cases"
     assert len(job.case_ids) == 100
     assert len(cases) == 100
-    assert all(len(case.updates) == 3 for case in cases)
+    assert all(len(case.updates) == 4 for case in cases)
     assert all(case.status == EntityStatus.COMPLETED for case in cases)
 
 
@@ -366,6 +369,7 @@ def test_job_start_continues_after_any_human_review_answer(
         "Human Review",
         None,
         "End",
+        None,
     ]
     assert case.updates[3].payload == {"approved": approved}
     assert case.final_delivery == {"result": "Case 1 completed"}

@@ -24,6 +24,6 @@ def test_send_update_case_sync_passes_update_as_sender(
 
     assert result is expected
     event_class.assert_called_once_with(
-        case=case, update=update, account=account_fixture
+        case=case, update=update, account=account_fixture, revision=None
     )
     send.assert_called_once_with(account_fixture, update, event_class.return_value)
