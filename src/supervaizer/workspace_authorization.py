@@ -62,8 +62,9 @@ class _CachedKey:
 
 
 _JWKS_KEY_CACHE: OrderedDict[_JwksKeyCacheKey, _CachedKey] = OrderedDict()
-# Per JWKS URL, the last answer that did not have an unknown key id, and its time.
-_JWKS_UNKNOWN_ID: dict[str, tuple[float, Any]] = {}
+# Per JWKS URL, the time and the key ids of the last answer that did not have the
+# asked id. It can only refuse: a key always comes from a new fetch.
+_JWKS_UNKNOWN_ID: dict[str, tuple[float, tuple[Any, ...]]] = {}
 
 
 class WorkspaceAuthorizationError(ValueError):
@@ -536,24 +537,16 @@ def _load_public_key_from_jwks(
             "Workspace authorization token header must include kid for JWKS",
         )
     cached = _get_cached_jwks_key(jwks_url, key_id)
-    miss = None
     if cached is not None:
         now = _clock()
         if now - cached.fetched_at < JWKS_KEY_MAX_AGE_SECONDS:
             return cached.public_key
         if not _claim_fetch(cached, now):
             return cached.public_key
-    else:
-        # A recent answer without an unknown id answers for the next unknown one.
-        miss = _JWKS_UNKNOWN_ID.get(jwks_url)
-        if miss is not None and _clock() - miss[0] >= JWKS_RETRY_SECONDS:
-            miss = None
+    elif _refused_by_last_answer(jwks_url, key_id):
+        raise _unknown_key_id()
     try:
-        if miss is None:
-            jwks = _fetch_jwks(jwks_url)
-            fetched_at = _clock()
-        else:
-            fetched_at, jwks = miss
+        jwks = _fetch_jwks(jwks_url)
         found = _find_jwks_key(jwks, key_id)
     except WorkspaceAuthorizationError:
         # No answer, or one that cannot be read: it says nothing about the key.
@@ -564,15 +557,28 @@ def _load_public_key_from_jwks(
         _log_failed_refresh(cached, now)
         return _stale_jwks_key(cached, now)
     if found is None:
-        if cached is None and miss is None:
-            _JWKS_UNKNOWN_ID[jwks_url] = (fetched_at, jwks)
+        if cached is None:
+            ids = tuple(key.get("kid") for key in jwks["keys"])
+            _JWKS_UNKNOWN_ID[jwks_url] = (_clock(), ids)
         _drop_jwks_key(jwks_url, key_id)
-        raise WorkspaceAuthorizationError(
-            "workspace_authorization_unknown_kid",
-            "Workspace authorization JWKS has no key matching token kid",
-        )
-    _cache_jwks_key(jwks_url, key_id, found, fetched_at)
+        raise _unknown_key_id()
+    _cache_jwks_key(jwks_url, key_id, found)
     return found
+
+
+def _refused_by_last_answer(jwks_url: str, key_id: str) -> bool:
+    """Say whether a recent answer lets this unknown id be refused with no fetch."""
+    last = _JWKS_UNKNOWN_ID.get(jwks_url)
+    if last is None or _clock() - last[0] >= JWKS_RETRY_SECONDS:
+        return False
+    return key_id not in last[1]
+
+
+def _unknown_key_id() -> WorkspaceAuthorizationError:
+    return WorkspaceAuthorizationError(
+        "workspace_authorization_unknown_kid",
+        "Workspace authorization JWKS has no key matching token kid",
+    )
 
 
 def _claim_fetch(cached: _CachedKey, now: float) -> bool:
@@ -698,11 +704,10 @@ def _cache_jwks_key(
     jwks_url: str,
     key_id: str,
     public_key: WorkspaceAuthorizationPublicKey,
-    fetched_at: float,
 ) -> None:
     cache_key = (jwks_url, key_id)
     with _JWKS_KEY_CACHE_LOCK:
-        _JWKS_KEY_CACHE[cache_key] = _CachedKey(public_key, fetched_at=fetched_at)
+        _JWKS_KEY_CACHE[cache_key] = _CachedKey(public_key, fetched_at=_clock())
         _JWKS_KEY_CACHE.move_to_end(cache_key)
         while len(_JWKS_KEY_CACHE) > JWKS_KEY_CACHE_MAX_SIZE:
             _JWKS_KEY_CACHE.popitem(last=False)

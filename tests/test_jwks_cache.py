@@ -352,18 +352,12 @@ def test_made_up_key_ids_do_not_each_fetch(studio: Studio) -> None:
     assert studio.requests == 2
 
 
-def test_a_key_of_the_last_answer_is_accepted_at_once(studio: Studio) -> None:
+def test_a_key_of_the_last_answer_is_fetched_at_once(studio: Studio) -> None:
     entry, public = jwk("key-1")
     studio.keys = [entry]
     studio.refusal("made-up")
-    studio.now += 10
 
     assert studio.load() == public
-    assert studio.requests == 1
-    # Its age counts from the fetch that read it.
-    studio.down = True
-    studio.now += 290
-    studio.load()
     assert studio.requests == 2
 
 
@@ -391,3 +385,15 @@ def test_a_failed_fetch_does_not_delay_the_next_request_for_an_unknown_key(
     studio.down = False
 
     assert studio.load() == public
+
+
+def test_an_older_answer_cannot_bring_back_a_removed_key(studio: Studio) -> None:
+    studio.keys = [jwk("key-1")[0]]
+    studio.load()
+    studio.now += 295
+    studio.refusal("made-up")  # an answer that still has key-1
+    studio.keys = []
+    studio.now += 5
+
+    assert studio.refusal() == "workspace_authorization_unknown_kid"
+    assert studio.refusal() == "workspace_authorization_unknown_kid"
