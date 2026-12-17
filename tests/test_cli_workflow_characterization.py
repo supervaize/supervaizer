@@ -608,7 +608,9 @@ def test_commands_warn_only_when_a_new_version_is_available(
         assert "Warning: You are running Supervaizer" not in result.stdout
 
 
-def test_local_start_shows_urls_and_configured_api_key(mocker: MockerFixture) -> None:
+def test_local_start_shows_urls_and_masks_the_configured_api_key(
+    mocker: MockerFixture,
+) -> None:
     mocker.patch.object(Server, "launch", autospec=True)
 
     with patch.dict(os.environ, {"SUPERVAIZER_API_KEY": "test-key"}, clear=True):
@@ -617,7 +619,29 @@ def test_local_start_shows_urls_and_configured_api_key(mocker: MockerFixture) ->
     assert result.exit_code == 0, result.stdout
     assert "http://127.0.0.1:9012/docs" in result.stdout
     assert "http://127.0.0.1:9012/manage/" in result.stdout
-    assert "test-key" in result.stdout
+    assert "API key for /manage: ********" in result.stdout.splitlines()
+    assert "test-key" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("api_key", "shown"),
+    [
+        ("12345678", "********"),
+        ("123456789", "********6789"),
+        ("made-up-controller-key-abcd", "********abcd"),
+    ],
+)
+def test_local_start_shows_the_last_characters_of_a_long_key_only(
+    mocker: MockerFixture, api_key: str, shown: str
+) -> None:
+    mocker.patch.object(Server, "launch", autospec=True)
+
+    with patch.dict(os.environ, {"SUPERVAIZER_API_KEY": api_key}, clear=True):
+        result = CliRunner().invoke(cli.app, ["start", "--local"])
+
+    assert result.exit_code == 0, result.stdout
+    assert f"API key for /manage: {shown}" in result.stdout.splitlines()
+    assert api_key not in result.stdout
 
 
 def test_local_fallback_passes_access_and_public_url_configuration(
