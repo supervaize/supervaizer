@@ -397,3 +397,36 @@ def test_an_older_answer_cannot_bring_back_a_removed_key(studio: Studio) -> None
 
     assert studio.refusal() == "workspace_authorization_unknown_kid"
     assert studio.refusal() == "workspace_authorization_unknown_kid"
+
+
+def test_the_wait_counts_from_the_failure(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio.keys = [jwk("key-1")[0]]
+    studio.load()
+    studio.down = True
+    studio.now += 300
+    answer = studio.get
+
+    def slow(url: str, *, timeout: int) -> httpx.Response:
+        studio.now += 5  # the fetch hangs until its timeout
+        return answer(url, timeout=timeout)
+
+    monkeypatch.setattr(authorization.httpx, "get", slow)
+    studio.load()
+    studio.now += 29.9
+    studio.load()
+
+    assert studio.requests == 2
+
+
+def test_the_wait_holds_until_the_key_is_20_minutes_old(studio: Studio) -> None:
+    studio.keys = [jwk("key-1")[0]]
+    studio.load()
+    studio.down = True
+    studio.now += 1000
+    studio.load()
+    studio.now += 1
+    studio.load()
+
+    assert studio.requests == 2
