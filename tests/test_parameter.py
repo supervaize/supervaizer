@@ -97,7 +97,7 @@ def test_server_update_reports_unknown_parameter(
     messages: list[str] = []
     monkeypatch.setattr(parameter_module.log, "error", messages.append)
     unknown = {"name": "unknown", "value": "value"}
-    expected = f"Parameter {unknown} not found in definitions"
+    expected = "Parameter 'unknown' not found in definitions"
 
     with pytest.raises(ValueError, match="not found in definitions") as error:
         parameters_setup_fixture.update_values_from_server([unknown])
