@@ -19,7 +19,13 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import shortuuid
 from pydantic import ConfigDict, Field
 
-from supervaizer.common import ApiResult, SvBaseModel, log, singleton
+from supervaizer.common import (
+    ApiResult,
+    SvBaseModel,
+    log,
+    payload_bytes,
+    singleton,
+)
 from supervaizer.lifecycle import EntityEvents, EntityStatus
 from supervaizer.rule_controls import RuleCheckpointGate, run_guarded_step
 from supervaizer.storage import PersistentEntityLifecycle, StorageManager
@@ -290,7 +296,8 @@ class Case(CaseAbstractModel):
                 self, EntityEvents.ERROR_ENCOUNTERED
             )
             log.warning(
-                f"[Case update] CaseRef {self.case_ref} has error {update.error}"
+                f"[Case update] CaseRef {self.case_ref} has an error: "
+                f"error_bytes={payload_bytes(update.error)}"
             )
             assert self.status == EntityStatus.FAILED  # Just to be sure
 
@@ -379,7 +386,9 @@ class Case(CaseAbstractModel):
     ) -> None:
         updateCaseNode.index = len(self.updates) + 1
         log.debug(
-            f"[Update case human_input] CaseRef {self.case_ref} with update {updateCaseNode}"
+            f"[Update case human_input] CaseRef {self.case_ref} "
+            f"index={updateCaseNode.index} "
+            f"payload_bytes={payload_bytes(updateCaseNode.payload)}"
         )
         await self.account.send_update_case(self, updateCaseNode)
         from supervaizer.storage import PersistentEntityLifecycle
@@ -393,7 +402,9 @@ class Case(CaseAbstractModel):
     ) -> None:
         updateCaseNode.index = len(self.updates) + 1
         log.debug(
-            f"[Update case human_input] CaseRef {self.case_ref} with update {updateCaseNode}"
+            f"[Update case human_input] CaseRef {self.case_ref} "
+            f"index={updateCaseNode.index} "
+            f"payload_bytes={payload_bytes(updateCaseNode.payload)}"
         )
         self.account.send_update_case_sync(self, updateCaseNode)
         from supervaizer.storage import PersistentEntityLifecycle
@@ -435,7 +446,8 @@ class Case(CaseAbstractModel):
         else:
             self.total_cost = self.calculated_cost
         log.info(
-            f"[Close case] CaseRef {self.case_ref} with result {case_result} - Case cost is {self.total_cost}"
+            f"[Close case] CaseRef {self.case_ref} "
+            f"result_bytes={payload_bytes(case_result)} - Case cost is {self.total_cost}"
         )
         # Transition from IN_PROGRESS to COMPLETED
         from supervaizer.storage import PersistentEntityLifecycle
@@ -537,7 +549,8 @@ class Case(CaseAbstractModel):
     def _log_start_result(case: "Case", result: ApiResult | None) -> None:
         if result:
             log.debug(
-                f"[Case start] Case {case.id} send to Supervaize with result {result}"
+                f"[Case start] Case {case.id} send to Supervaize with result "
+                f"{type(result).__name__} code={result.code}"
             )
         else:
             log.error(

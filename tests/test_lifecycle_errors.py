@@ -27,5 +27,6 @@ def test_invalid_transition_reports_entity_and_statuses(
         "Invalid transition: EntityStatus.STOPPED → EntityStatus.COMPLETED "
         "for SimpleNamespace job-1 (Example)"
     )
-    assert caplog.messages == [error]
+    # The name is free text (a case name can hold customer data): not in the log.
+    assert caplog.messages == [error.removesuffix(" (Example)")]
     assert entity.status == EntityStatus.STOPPED
