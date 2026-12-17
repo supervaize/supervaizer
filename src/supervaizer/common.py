@@ -151,6 +151,12 @@ class SvBaseModel(BaseModel):
         return json.dumps(self.to_dict)
 
 
+def payload_bytes(value: Any) -> int:
+    """Size of ``value`` as a JSON body: what a log says in place of its text."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    return len(text.encode("utf-8", errors="replace"))
+
+
 class ApiResult:
     def __init__(self, message: str, detail: dict[str, Any] | None, code: str) -> None:
         self.message = message
@@ -236,6 +242,18 @@ class ApiError(ApiResult):
         self.url = url
         self.payload = payload
         self.log_message = f"❌ {message} : {self.exception}"
+
+    def __str__(self) -> str:
+        """Text for logs and messages: sizes, no payload and no response body.
+
+        ``payload``, ``dict`` and ``json_return`` keep both.
+        """
+        result = self.dict
+        payload = result.pop("payload")
+        if payload is not None:
+            result["payload_bytes"] = payload_bytes(payload)
+        result.get("exception", {}).pop("response", None)
+        return json.dumps(result, default=str)
 
     @property
     def dict(self) -> dict[str, Any]:

@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from ..__version__ import VERSION
 from ..account import Account
@@ -272,7 +273,11 @@ class Session:
         try:
             frame = RequestFrame.model_validate(data)
         except ValueError as error:
-            log.error("[Channel] Invalid request frame: {}", str(error)[:500])
+            # Places and types only: the text of the error quotes the request.
+            where: object = type(error).__name__
+            if isinstance(error, ValidationError):
+                where = [(item["type"], item["loc"]) for item in error.errors()]
+            log.error("[Channel] Invalid request frame: {}", str(where)[:500])
             await self._refuse(data, "Invalid request frame", "invalid_request_frame")
             return
         if self.stopping.is_set():
