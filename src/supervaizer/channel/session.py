@@ -272,9 +272,11 @@ class Session:
             return
         try:
             frame = RequestFrame.model_validate(data)
-        except ValidationError as error:
+        except ValueError as error:
             # Places and types only: the text of the error quotes the request.
-            where = [(item["type"], item["loc"]) for item in error.errors()]
+            where: object = type(error).__name__
+            if isinstance(error, ValidationError):
+                where = [(item["type"], item["loc"]) for item in error.errors()]
             log.error("[Channel] Invalid request frame: {}", str(where)[:500])
             await self._refuse(data, "Invalid request frame", "invalid_request_frame")
             return

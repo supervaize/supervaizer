@@ -109,7 +109,7 @@ def _case(account: Account) -> Case:
         job_id="job-1",
         account=account,
         status=EntityStatus.IN_PROGRESS,
-        name=MARKER,
+        name="plain name",  # lifecycle lines print the name on each transition
         description=MARKER,
     )
 

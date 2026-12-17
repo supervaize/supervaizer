@@ -367,15 +367,15 @@ class EntityLifecycle:
         if not Lifecycle.can_transition(current_status, to_status):
             error_msg = (
                 f"Invalid transition: {current_status} → {to_status} "
-                f"for {entity.__class__.__name__} {entity.id}"
+                f"for {entity.__class__.__name__} {entity.id} ({entity.name})"
             )
-            log.warning(error_msg)  # the name is free text: not in the log
-            return False, f"{error_msg} ({entity.name})"
+            log.warning(error_msg)
+            return False, error_msg
 
         # Log the transition
         reason = Lifecycle.get_transition_reason(current_status, to_status)
         log.info(
-            f"{entity.__class__.__name__} {entity.id} "
+            f"{entity.__class__.__name__} {entity.id} ({entity.name}) "
             f"transitioning: {current_status} → {to_status}. Reason: {reason}"
         )
 
@@ -415,9 +415,9 @@ class EntityLifecycle:
         if not to_status:
             error_msg = (
                 f"Invalid event {event} for current status {current_status} "
-                f"in {entity.__class__.__name__} {entity.id}"
+                f"in {entity.__class__.__name__} {entity.id} ({entity.name})"
             )
-            log.warning(error_msg)  # the name is free text: not in the log
-            return False, f"{error_msg} ({entity.name})"
+            log.warning(error_msg)
+            return False, error_msg
 
         return EntityLifecycle.transition(entity, to_status)
