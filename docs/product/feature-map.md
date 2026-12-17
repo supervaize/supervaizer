@@ -1,6 +1,6 @@
 # Product feature map
 
-> **Updated:** 2026-12-08
+> **Updated:** 2026-12-17
 
 Compact index of what a person is trying to do with Supervaizer. Each entry names the workflow, where it starts, who can use it, what should happen, and where the code and pytest evidence live.
 
@@ -14,7 +14,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Entry points:
   - `supervaizer start --local`
   - No control file: Hello World alone. With `supervaizer_control.py`: that server plus Hello World.
-- Access: API key `local-dev` unless `SUPERVAIZER_API_KEY` is set. `--host 0.0.0.0`, `--host ::`, and an empty host bind `127.0.0.1`. Any other `--host` is kept and overrides the control script's `Server.host`.
+- Access: API key `local-dev` unless `SUPERVAIZER_API_KEY` is set. `--host 0.0.0.0`, `--host ::`, and an empty host bind `127.0.0.1`. Any other `--host` is kept and overrides the control script's `Server.host`. The start output shows `local-dev` in clear and masks any other key: `********` and the last 4 characters, or no character for a key of 8 characters or fewer. Read a configured key from `SUPERVAIZER_API_KEY` or `.env`.
 - Preconditions: None. `SUPERVAIZER_DISABLE_HELLO_WORLD=true` skips the built-in agent.
 - Main flow:
   1. Start in local mode.
@@ -22,7 +22,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Expected result: Studio registration is skipped. `/a2a` actions and surfaces run without a workspace token while the bypass below is on.
 - Important states: The bypass is off when the server has a `supervisor_account`, when workspace auth is enabled, or when issuer, audience, public key, or JWKS URL is nonempty. `SUPERVAIZER_WORKSPACE_AUTH_LEEWAY_SECONDS` does not count. `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` leaves the bypass on. A JWKS key is fetched again after 5 minutes; when the fetch fails it serves until it is 20 minutes old, then each request tries a fetch and is refused (`workspace_authorization_jwks_unavailable`) until one works. After an answer without the asked key id, ids that it did not hold are refused for 30 seconds with no fetch. With the verifier enabled, a missing token is JSON-RPC `-32030` and `error.data.code` `workspace_authorization_missing`. With no enabled verifier, `error.data.code` is `workspace_authorization_not_configured`.
 - Source: `src/supervaizer/cli.py`, `src/supervaizer/examples/local_server.py`, `src/supervaizer/workspace_authorization.py`
-- Verification: `tests/test_local_mode_a2a.py`, `tests/test_cli.py`
+- Verification: `tests/test_local_mode_a2a.py`, `tests/test_cli.py`, `tests/test_cli_workflow_characterization.py`
 - Known caveats: The bypass covers `/a2a` actions and surfaces only. Data-resource routes never bypass. Do not expose the port: the key is well known, and a non-loopback `--host` publishes it. The public [supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world) repo follows the registration + action/surface contract.
 
 ## Log in to Studio from the terminal
