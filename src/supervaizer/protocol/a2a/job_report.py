@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 
 from ...common import log
 from ...contracts import ActionRequest, ActionResult
@@ -32,32 +33,69 @@ _REPORTING_ACTIONS = frozenset({"job.start", "step.awaiting.submit"})
 _FINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
 
+@dataclass
+class JobOrder:
+    """In which order the calls of one job came, to tell an old answer."""
+
+    calls: int = 0
+    # Highest call of a start, stop or complete that was answered ``ok``.
+    accepted: int = 0
+    # ``job_run``, ``idempotency_key`` and call of the last ``job.start``.
+    start: tuple[int | None, str | None, int] | None = None
+    # The starts that are not answered yet: call and end.
+    pending: list[tuple[int, asyncio.Event]] = field(default_factory=list)
+
+    def receive_start(self, request: ActionRequest) -> int:
+        """The call of this start. A repeat of the last start keeps its call."""
+        job_run, key = request.job_run, request.idempotency_key
+        if self.start is not None:
+            last_run, last_key, call = self.start
+            if (job_run is not None and job_run == last_run) or (
+                job_run is None and key is not None and key == last_key
+            ):
+                return call
+        self.calls += 1
+        self.start = (job_run, key, self.calls)
+        return self.calls
+
+
 @asynccontextmanager
 async def reporting_job_end(
     controller: Controller, request: ActionRequest
 ) -> AsyncIterator[Callable[[ActionResult], None]]:
     """``closing_job_run``, and then report the end that the answer holds."""
     key = (request.agent_slug, request.job_id or "")
+    order = controller.job_orders.setdefault(key, JobOrder())
+    started = None
+    call = order.accepted
     if request.action == "job.start":
-        controller.job_epochs[key] = controller.job_epochs.get(key, 0) + 1
-    epoch = controller.job_epochs.get(key, 0)
+        call = order.receive_start(request)
+        started = (call, asyncio.Event())
+        order.pending.append(started)
+    try:
+        async with closing_job_run(controller, request) as closing:
 
-    async with closing_job_run(controller, request) as closing:
+            def answered(result: ActionResult) -> None:
+                closing(result)
+                if result.status != "ok" or result.stale_run:
+                    return
+                if request.action in ("job.stop", "job.complete"):
+                    order.calls += 1
+                    order.accepted = order.calls
+                    return
+                # A newer start, stop or complete makes this answer old.
+                if order.accepted > call:
+                    return
+                if request.action == "job.start":
+                    order.accepted = call
+                if _declared(controller, request.agent_slug) == "sdk":
+                    _report_answer(controller, request, result, order, call)
 
-        def answered(result: ActionResult) -> None:
-            closing(result)
-            if result.status != "ok" or result.stale_run:
-                return
-            if request.action in ("job.stop", "job.complete"):
-                controller.job_epochs[key] = controller.job_epochs.get(key, 0) + 1
-                return
-            # A later start, stop or complete of this job makes this answer old.
-            if controller.job_epochs.get(key, 0) != epoch:
-                return
-            if _declared(controller, request.agent_slug) == "sdk":
-                _report_answer(controller, request, result)
-
-        yield answered
+            yield answered
+    finally:
+        if started is not None:
+            order.pending.remove(started)
+            started[1].set()
 
 
 def _declared(controller: Controller, slug: str) -> str | None:
@@ -69,7 +107,11 @@ def _declared(controller: Controller, slug: str) -> str | None:
 
 
 def _report_answer(
-    controller: Controller, request: ActionRequest, result: ActionResult
+    controller: Controller,
+    request: ActionRequest,
+    result: ActionResult,
+    order: JobOrder,
+    call: int,
 ) -> None:
     if request.action not in _REPORTING_ACTIONS or request._reports_run:
         return
@@ -122,6 +164,11 @@ def _report_answer(
     async def send() -> None:
         if run.old_push is not None:
             await run.old_push.wait()
+        # A newer start that is not answered yet can still replace this run.
+        while newer := [done for other, done in order.pending if other > call]:
+            await newer[0].wait()
+        if order.accepted > call:
+            return
         await _push(account, job_id, run, {"status": status}, None, cases)
 
     def drop(_: asyncio.Task[None]) -> None:

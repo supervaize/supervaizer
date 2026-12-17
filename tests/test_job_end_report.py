@@ -50,6 +50,7 @@ from .fake_studio import (
     mock_events,
     until,
 )
+from .test_core_manifest import MODULES
 
 PUSH = "supervaizer.job.updated"
 
@@ -475,6 +476,79 @@ async def test_a_stop_holds_the_report(studio: respx.Route) -> None:
     assert pushes(studio) == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["error", "stale"])
+async def test_a_refused_start_keeps_the_answer_that_is_still_coming(
+    answer: str, studio: respx.Route
+) -> None:
+    agent = Agent()
+    agent.gate = gate = asyncio.Event()
+    first = asyncio.create_task(agent.call(job_run=1))
+    await asyncio.sleep(0.01)
+
+    async def refuse(request: ActionRequest) -> ActionResult:
+        if answer == "stale":
+            return ActionResult.stale()
+        return ActionResult(status="error")
+
+    agent.controller.register_action("job.start", refuse)
+    await agent.call(job_run=2)
+    gate.set()
+    await first
+    await agent.settle()
+
+    assert statuses(studio) == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_start_keeps_the_answer_that_is_still_coming(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    agent.gate = gate = asyncio.Event()
+    first = asyncio.create_task(agent.call(job_run=1))
+    await asyncio.sleep(0.01)
+
+    agent.gate = None
+    agent.status = None
+    await agent.call(job_run=1)
+    gate.set()
+    await first
+    await agent.settle()
+
+    assert statuses(studio) == ["completed"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("accepted", [True, False])
+async def test_an_answer_waits_for_a_newer_start_that_is_not_answered(
+    accepted: bool, studio: respx.Route
+) -> None:
+    agent = Agent()
+    old_gate, new_gate = asyncio.Event(), asyncio.Event()
+    agent.gate = old_gate
+    old = asyncio.create_task(agent.call(job_run=1))
+    await asyncio.sleep(0.01)
+
+    async def newer(request: ActionRequest) -> ActionResult:
+        await new_gate.wait()
+        return ActionResult(status="ok" if accepted else "error")
+
+    agent.controller.register_action("job.start", newer)
+    new = asyncio.create_task(agent.call(job_run=2))
+    await asyncio.sleep(0.01)
+    old_gate.set()
+    await old
+    await asyncio.sleep(0.05)
+    assert pushes(studio) == []
+
+    new_gate.set()
+    await new
+    await agent.settle()
+
+    assert statuses(studio) == ([] if accepted else ["completed"])
+
+
 # The outbound channel
 
 
@@ -498,6 +572,4 @@ async def test_the_channel_pushes_the_end_of_a_run(studio: respx.Route) -> None:
 
 
 def test_the_core_manifest_holds_the_report() -> None:
-    from .test_core_manifest import MODULES
-
     assert "protocol/a2a/job_report.py" in MODULES

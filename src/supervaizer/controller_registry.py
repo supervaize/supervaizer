@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
     from .account import Account
+    from .protocol.a2a.job_report import JobOrder
     from .protocol.a2a.job_run import JobRun
     from .server import Server
 
@@ -156,8 +157,8 @@ class Controller:
         self.job_runs: dict[tuple[str, str], JobRun] = {}
         self.job_tasks: set[asyncio.Task[None]] = set()
         self.job_pushes: set[asyncio.Task[None]] = set()
-        # Per (agent slug, job id): grows with each start, stop and complete.
-        self.job_epochs: dict[tuple[str, str], int] = {}
+        # Order of the calls of each job: (agent slug, job id) -> order.
+        self.job_orders: dict[tuple[str, str], JobOrder] = {}
         # (agent slug, kind) of the end-of-run warnings that are already logged.
         self.job_report_warnings: set[tuple[str, str]] = set()
         _warn_undeclared_job_end_report(agents)

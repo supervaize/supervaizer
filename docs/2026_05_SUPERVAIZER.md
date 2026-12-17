@@ -1020,7 +1020,7 @@ For `"sdk"`:
 - A `job.stop` or `job.complete` answer is not pushed: Studio applies it.
 - A `job.start` answered `ok` with no run of `start_job_run`, and a state that is not final and not `awaiting`, logs one error per agent.
 - A push needs an account. Without one, the SDK logs one warning.
-- A later start, stop or complete of the job drops the push of an older answer. A repeated start keeps it: same `job_run`, or with no number the same `idempotency_key`. When the old push is already on its way, the SDK waits for it, opens the job again with `in_progress`, then runs the handler. If that handler refuses the start, the job stays `in_progress`.
+- A later accepted start, stop or complete of the job drops the push of an older answer. A refused or stale start does not. A push waits while a newer start is not answered yet. A repeated start keeps it: same `job_run`, or with no number the same `idempotency_key`. When the old push is already on its way, the SDK waits for it, opens the job again with `in_progress`, then runs the handler. If that handler refuses the start, the job stays `in_progress`.
 - Still possible: a request on the wire cannot be called back, and a push carries no run number, so Studio cannot tell which run it is for. The SDK does not see a new run that another process serves, or one from before a restart. A process that dies reports nothing.
 
 Keep `"agent"` when your code passes its own `revision` to `push_job_update`: a push of the SDK takes a higher one, and Studio would then drop yours as stale.
