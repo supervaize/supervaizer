@@ -23,7 +23,7 @@ def _selected_value(name: str) -> str:
         return "[NOT SET]"
     if value == "":
         return "[EMPTY STRING]"
-    if "KEY" in name or "SECRET" in name:
+    if "KEY" in name or "SECRET" in name or "TOKEN" in name:
         return _masked_value(value)
     return value
 
@@ -58,7 +58,7 @@ def debug_environment_variables() -> None:
     print()
     print("=== All Environment Variables ===")
     for key, value in sorted(os.environ.items()):
-        if "KEY" in key or "SECRET" in key or "PASSWORD" in key:
+        if any(word in key for word in ("KEY", "SECRET", "PASSWORD", "TOKEN")):
             value = _masked_value(value)
         print(f"{key}: {value}")
 

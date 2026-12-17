@@ -175,7 +175,9 @@ class ParametersSetup(SvBaseModel):
                 def_parameter = self.definitions[parameter["name"]]
                 def_parameter.set_value(parameter["value"])
             else:
-                message = f"Parameter {parameter} not found in definitions"
+                # The name only: the value can be a secret.
+                name = parameter.get("name")
+                message = f"Parameter {name!r} not found in definitions"
                 log.error(message)
                 raise ValueError(message)
 

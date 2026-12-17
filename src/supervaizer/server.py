@@ -259,7 +259,9 @@ def _create_server_app(server: "Server", debug: bool) -> FastAPI:
     async def validation_exception_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        log.error(f"[422 Error] {exc.errors()}")
+        # Type and place only: an error holds the input that the caller sent.
+        where = [(error.get("type"), error.get("loc")) for error in exc.errors()]
+        log.error(f"[422 Error] {where}")
         return JSONResponse(
             status_code=422,
             content={"detail": exc.errors(), "body": exc.body},

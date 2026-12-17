@@ -75,6 +75,7 @@ def configure_controller_logging(
         colorize=True,
         format=_DEFAULT_LOG_FORMAT,
         level=log_level,
+        diagnose=False,  # a traceback must not print the values of variables
     )
 
 
