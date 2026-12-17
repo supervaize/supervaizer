@@ -47,7 +47,7 @@ class RequestFrame(ContractModel):
     type: Literal["request"]
     id: str
     deadline_ms: int = Field(gt=0, le=MAX_DEADLINE_MS)
-    workspace_authorization: str | None = None
+    workspace_authorization: str | None = Field(default=None, repr=False)
     body: dict[str, Any]
 
 
