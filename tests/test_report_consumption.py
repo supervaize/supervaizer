@@ -242,12 +242,11 @@ def test_report_consumption_logs_the_redacted_body_of_a_4xx(
 
     errors = [str(call.args[0]) for call in mock_log.error.call_args_list]
 
-    assert any(
-        f"status=400 request_id={request_id[:80]!r}" in error for error in errors
-    )
+    assert any("status=400 request_id_chars=81" in error for error in errors)
     assert any("6 decimal places" in error for error in errors)
     assert all("leaked-value" not in error for error in errors)
-    assert any(str(failure.value) in error for error in errors)
+    assert any("error=HTTPStatusError" in error for error in errors)
+    assert all(str(failure.value) not in error for error in errors)
 
 
 @pytest.mark.parametrize(
