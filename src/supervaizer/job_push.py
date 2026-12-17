@@ -14,6 +14,7 @@ refresh request. Every other answer is a plain HTTP error. A controller reads
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Any
@@ -28,6 +29,8 @@ from .event import Event
 # of the process.
 _revisions: dict[tuple[str, str, str], int] = {}
 _revisions_lock = threading.Lock()
+# A final status of Studio is a short word. Anything else can be quoted text.
+_STATUS_WORD = re.compile(r"[a-z0-9_]{1,32}")
 
 
 def next_job_revision(api_url: str, workspace_id: str, job_id: str) -> int:
@@ -137,7 +140,7 @@ def rejected_job_push(
     revision = event.details.get("revision")
     if code == "job_final":
         final = JobFinalError(job_id, body.get("final_status"), revision)
-        log.info(f"[Job push] {str(final)[:300]}")
+        log.info(f"[Job push] {_final_log_text(final)}")
         # The HTTP error adds nothing, and its text would end up in tracebacks.
         raise final from None
     # Studio answers a refresh request only with job_final.
@@ -154,6 +157,19 @@ def rejected_job_push(
         f"revision={revision} current_revision={current}"
     )
     return StaleRevisionResult(job_id, revision, current, url=url, exception=error)
+
+
+def _final_log_text(final: JobFinalError) -> str:
+    """Return the text of the error without free text of Studio."""
+    text = str(final)
+    status: Any = final.final_status  # as received: not always a string
+    if status is not None and not (
+        isinstance(status, str) and _STATUS_WORD.fullmatch(status)
+    ):
+        text = text.replace(
+            f"final_status={status}", f"final_status_chars={len(str(status))}"
+        )
+    return text[:300]
 
 
 def _json_object(response: httpx.Response) -> dict[str, Any]:

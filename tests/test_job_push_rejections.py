@@ -328,3 +328,34 @@ async def test_an_event_with_no_job_id_does_not_raise_key_error(
     else:
         assert isinstance(result, StaleRevisionResult)
         assert result.job_id == ""
+
+
+@pytest.mark.parametrize(
+    ("final_status", "shown"),
+    [
+        ("a" * 32, f"final_status={'a' * 32}"),
+        ("a" * 33, "final_status_chars=33"),
+        ("Studio said no", "final_status_chars=14"),
+        ("done\n", "final_status_chars=5"),
+        ({"text": "quoted"}, "final_status_chars=18"),
+        (7, "final_status_chars=1"),
+    ],
+    ids=["at the limit", "too long", "sentence", "newline", "object", "number"],
+)
+async def test_job_final_logs_only_a_short_word_as_status(
+    account: Account,
+    studio: respx.Route,
+    logs: Logs,
+    final_status: Any,
+    shown: str,
+) -> None:
+    studio.respond(409, json={"code": "job_final", "final_status": final_status})
+
+    with pytest.raises(JobFinalError) as raised:
+        await push(account, False)
+
+    assert raised.value.final_status == final_status
+    assert f"final_status={final_status}" in str(raised.value)
+    assert logs.at("info") == [
+        f"[Job push] Job push rejected: code=job_final job_id=job-7 {shown} revision=4"
+    ]

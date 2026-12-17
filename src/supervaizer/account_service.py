@@ -39,7 +39,7 @@ from .contracts import (
 )
 from .job_push import rejected_job_push
 from .logging_interface import is_server_install
-from .send_log import describe_failed_send
+from .send_log import describe_failed_send, loggable_request_id
 
 logger = logging.getLogger("httpx")
 if is_server_install():
@@ -330,17 +330,23 @@ def _handle_consumption_error(url: str, error: httpx.HTTPError) -> NoReturn:
             "Connection refused or timed out."
         )
     elif isinstance(error, httpx.HTTPStatusError):
-        request_id = error.response.headers.get("X-Request-ID", "unavailable")[:80]
         log.error(
             f"[Report consumption] Remote response "
-            f"status={error.response.status_code} request_id={request_id!r}"
+            f"status={error.response.status_code} "
+            f"{loggable_request_id(error.response)}"
         )
         if error.response.is_client_error:
             body = _redact_sensitive_value(_response_body(error.response))
             log.error(
                 f"[Report consumption] Response body: {str(body)[:_MAX_BODY_CHARS]}"
             )
-    log.error(f"❌ Error reporting consumption: {error!s}")
+    # The text of a status error holds the reason phrase that Studio sent.
+    detail = (
+        f"error={type(error).__name__}"
+        if isinstance(error, httpx.HTTPStatusError)
+        else str(error)
+    )
+    log.error(f"❌ Error reporting consumption: {detail}")
     raise error
 
 

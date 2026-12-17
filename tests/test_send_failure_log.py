@@ -263,3 +263,62 @@ def test_the_answer_to_a_refused_consumption_report_is_cut(
 
     assert "x" * 400 in sdk_log.getvalue()
     assert "x" * 501 not in sdk_log.getvalue()
+
+
+def _status_error(status: int, request_id: str) -> httpx.HTTPStatusError:
+    """A refusal whose reason phrase and request id hold text of Studio."""
+    request = httpx.Request("POST", "https://x")
+    response = httpx.Response(
+        status,
+        headers={"X-Request-ID": request_id},
+        request=request,
+        extensions={"reason_phrase": MARKER.encode()},
+    )
+    with pytest.raises(httpx.HTTPStatusError) as failed:
+        response.raise_for_status()
+    assert MARKER in str(failed.value)
+    return failed.value
+
+
+@pytest.mark.parametrize("status", [302, 409, 503])
+def test_a_status_error_logs_no_reason_phrase(
+    status: int, account_fixture: Account, sdk_log: io.StringIO
+) -> None:
+    error = _status_error(status, REQUEST_ID)
+
+    account_service._log_failed_send(
+        _job_updated(account_fixture), "https://x", {}, error
+    )
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        account_service._handle_consumption_error("https://x", error)
+
+    assert raised.value is error
+    log_text = sdk_log.getvalue()
+    assert log_text.count("error=HTTPStatusError") == 2
+    assert log_text.count(f"status={status}") == 2
+    assert "message=" not in log_text
+    _assert_clean(log_text)
+
+
+@pytest.mark.parametrize(
+    ("request_id", "shown"),
+    [
+        ("A" * 61 + "._-", f"request_id='{'A' * 61}._-'"),
+        ("r" * 65, "request_id_chars=65"),
+        ("see the log", "request_id_chars=11"),
+        ("", "request_id_chars=0"),
+    ],
+    ids=["at the limit", "too long", "sentence", "empty"],
+)
+def test_the_log_holds_only_a_plain_request_id(
+    request_id: str, shown: str, account_fixture: Account, sdk_log: io.StringIO
+) -> None:
+    error = _status_error(503, request_id)
+
+    account_service._log_failed_send(
+        _job_updated(account_fixture), "https://x", {}, error
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        account_service._handle_consumption_error("https://x", error)
+
+    assert sdk_log.getvalue().count(shown) == 2

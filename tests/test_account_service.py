@@ -327,10 +327,12 @@ def test_send_event_sync_keeps_http_error_without_exposing_response_headers(
 
     assert raised.value.response is response
     messages = [str(call.args[0]) for call in logger.error.call_args_list]
-    expected_id = request_id[:80] if request_id else "unavailable"
-    assert any(
-        f"status=503 request_id={expected_id!r}" in message for message in messages
+    expected_id = (
+        f"request_id_chars={len(request_id)}"
+        if request_id
+        else "request_id='unavailable'"
     )
+    assert any(f"status=503 {expected_id}" in message for message in messages)
     assert all("do-not-log-this" not in message for message in messages)
 
 

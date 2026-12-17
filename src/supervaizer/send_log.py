@@ -7,7 +7,8 @@
 """What the log says about an event that Studio did not take.
 
 The line holds what identifies the event. It never holds the text of the payload
-or of the answer of Studio, which can quote the request.
+or of the answer of Studio, which can quote the request. A header or a reason
+phrase of the answer is such text too.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ _MAX_IDS = 10
 _MAX_MESSAGE_CHARS = 300
 # The error code of Studio is a short word. Anything else can be quoted text.
 _ERROR_CODE = re.compile(r"[a-z0-9_.-]{1,64}")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 def describe_failed_send(
@@ -36,15 +38,29 @@ def describe_failed_send(
     parts = [f"type={event.type.name}", *_ids(event)]
     if isinstance(error, httpx.HTTPStatusError):
         response = error.response
-        request_id = response.headers.get("X-Request-ID", "unavailable")[:80]
-        parts.append(f"status={response.status_code} request_id={request_id!r}")
+        parts.append(f"status={response.status_code} {loggable_request_id(response)}")
         if code := _error_code(response):
             parts.append(f"code={code}")
     parts.append(f"url={url}")
     parts.append(f"error={type(error).__name__}")
-    parts.append(f"message={str(error)[:_MAX_MESSAGE_CHARS]!r}")
+    # The text of a status error holds the reason phrase that Studio sent.
+    if not isinstance(error, httpx.HTTPStatusError):
+        parts.append(f"message={str(error)[:_MAX_MESSAGE_CHARS]!r}")
     parts.append(f"payload_bytes={payload_bytes(payload)}")
     return " ".join(parts)
+
+
+def loggable_request_id(response: httpx.Response) -> str:
+    """Return the ``X-Request-ID`` of an answer as a log field.
+
+    A value that is not a plain id is given by its length only.
+    """
+    value = response.headers.get("X-Request-ID")
+    if value is None:
+        return "request_id='unavailable'"
+    if _REQUEST_ID.fullmatch(value):
+        return f"request_id={value!r}"
+    return f"request_id_chars={len(value)}"
 
 
 def _ids(event: Event) -> list[str]:
