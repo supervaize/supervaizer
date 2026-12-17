@@ -197,6 +197,7 @@ something the caller controls.
 | `job_id` | `str` | `None` |  |
 | `case_id` | `str` | `None` |  |
 | `step_id` | `str` | `None` |  |
+| `job_run` | `int` | `None` | Run number of the job on `job.start`, `job.stop` and `job.complete`: a start names the run it starts, a stop or complete the run it closes. |
 | `mission` | `MissionContext` | `None` |  |
 | `workspace_authorization` | `VerifiedWorkspaceContext` | `None` |  |
 | `encrypted_agent_parameters` | `str` | `None` |  |
@@ -623,6 +624,7 @@ A2UI-shaped resource import surface consumed by Studio.
 | `setup_plan` | `dict[str, typing.Any]` \| `SetupPlan` | `None` |  |
 | `draft` | `FieldDraft` | `None` |  |
 | `dry_run` | `DryRunOutcome` | `None` |  |
+| `stale_run` | `bool` | `None` | True when the call belongs to a run of the job that is over, so the controller changed nothing. |
 
 ### `contracts.ActorContext`
 

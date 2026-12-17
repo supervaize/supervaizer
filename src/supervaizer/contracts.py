@@ -1934,6 +1934,14 @@ class ActionRequest(ContractModel):
     job_id: str | None = None
     case_id: str | None = None
     step_id: str | None = None
+    job_run: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Run number of the job on `job.start`, `job.stop` and `job.complete`: "
+            "a start names the run it starts, a stop or complete the run it closes."
+        ),
+    )
     mission: MissionContext | None = None
     workspace_authorization: VerifiedWorkspaceContext | None = None
     encrypted_agent_parameters: str | None = Field(
@@ -2065,6 +2073,30 @@ class DryRunOutcome(ContractModel):
     cost_incurred: CostEstimate | None = Field(default=None, exclude_if=_is_none)
 
 
+def job_run_is_stale(
+    action: str,
+    job_run: int | None,
+    last_started: int | None,
+    highest_stopped: int | None,
+) -> bool:
+    """Whether a job call belongs to a run that is over, so it must change nothing.
+
+    ``last_started`` is the ``job_run`` of the last accepted start of the job and
+    ``highest_stopped`` the highest ``job_run`` that was stopped or completed. The
+    caller keeps both; ``None`` means not known.
+    """
+    if job_run is None:
+        return False
+    older_than_start = last_started is not None and job_run < last_started
+    if action in ("job.stop", "job.complete"):
+        return older_than_start
+    if action == "job.start":
+        return older_than_start or (
+            highest_stopped is not None and job_run <= highest_stopped
+        )
+    return False
+
+
 class ActionResult(ContractModel):
     status: Literal["ok", "error"]
     effects: list[Effect] = Field(default_factory=list)
@@ -2076,6 +2108,19 @@ class ActionResult(ContractModel):
     )
     draft: FieldDraft | None = Field(default=None, exclude_if=_is_none)
     dry_run: DryRunOutcome | None = Field(default=None, exclude_if=_is_none)
+    stale_run: bool | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "True when the call belongs to a run of the job that is over, so the "
+            "controller changed nothing."
+        ),
+    )
+
+    @classmethod
+    def stale(cls) -> ActionResult:
+        """The answer to a call of a run that is over: ok, with no effects."""
+        return cls(status="ok", stale_run=True)
 
 
 class SurfaceResult(ContractModel):
