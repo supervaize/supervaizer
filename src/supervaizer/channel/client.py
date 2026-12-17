@@ -32,6 +32,7 @@ from .frames import (
     CLOSE_REPLACED,
     CLOSE_SERVICE_RESTART,
     CLOSE_UNSUPPORTED_VERSION,
+    MAX_ENVIRONMENT_CHARS,
     MAX_OTHER_FRAME_BYTES,
     bounded_reason,
     encode_frame,
@@ -138,6 +139,11 @@ class OutboundChannel:
             plain_scheme="ws",
             name="ws_url",
         )
+        if environment is not None and len(environment) > MAX_ENVIRONMENT_CHARS:
+            raise ValueError(
+                f"OutboundChannel needs an environment of at most "
+                f"{MAX_ENVIRONMENT_CHARS} characters: Studio cannot store a longer one"
+            )
         self.controller = controller
         self.stop_grace_seconds = stop_grace_seconds
         self._delay = delay

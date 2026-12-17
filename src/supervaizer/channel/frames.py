@@ -34,6 +34,8 @@ MAX_DEADLINE_MS = 600_000
 MAX_OTHER_FRAME_BYTES = 64 * 1024
 # Studio keeps this much of the reason of a degraded heartbeat.
 MAX_REASON_CHARS = 500
+# Studio stores the registration ``environment`` in a column of this size.
+MAX_ENVIRONMENT_CHARS = 255
 
 JSON_RPC_INTERNAL_ERROR = -32603
 

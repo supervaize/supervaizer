@@ -12,6 +12,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from supervaizer.channel import OutboundChannel
+from supervaizer.channel.frames import encode_frame
 
 from .fake_controller import HandlerLog, build_controller
 from .fake_studio import FakeStudio, Running, until
@@ -33,11 +34,15 @@ async def _sent_reason(reason: str | BaseException) -> str:
 
 
 def _validation_error() -> ValidationError:
+    class Inner(BaseModel):
+        count: int
+
     class Quota(BaseModel):
         left: int
+        inner: Inner
 
     try:
-        Quota.model_validate({"left": "payload-value"})
+        Quota.model_validate({"left": "payload-value", "inner": {"count": "x"}})
     except ValidationError as error:
         return error
     raise AssertionError("not raised")
@@ -66,7 +71,7 @@ async def test_degraded_reason_is_bounded(
 async def test_validation_error_reason_holds_no_input_value() -> None:
     sent = await _sent_reason(_validation_error())
 
-    assert sent == "ValidationError: int_parsing at left"
+    assert sent == "ValidationError: int_parsing at left; int_parsing at inner.count"
 
 
 @pytest.mark.parametrize(
@@ -86,3 +91,29 @@ async def test_hello_above_the_frame_limit_is_refused(
             OutboundChannel(
                 build_controller(HandlerLog()), ws_url=studio.ws_url, **settings
             )
+
+
+async def test_hello_at_the_frame_limit_is_accepted() -> None:
+    async with FakeStudio() as studio:
+
+        def channel(name: str) -> OutboundChannel:
+            return OutboundChannel(
+                build_controller(HandlerLog()),
+                ws_url=studio.ws_url,
+                client_name=name,
+            )
+
+        hello = channel("n")._session._hello("0" * 64)
+        longest = 1 + 65536 - len(encode_frame(hello).encode())
+
+        channel("n" * longest)
+        with pytest.raises(ValueError, match="65536 bytes"):
+            channel("n" * (longest + 1))
+
+
+async def test_environment_above_the_studio_column_is_refused() -> None:
+    async with FakeStudio() as studio:
+        controller = build_controller(HandlerLog())
+        OutboundChannel(controller, ws_url=studio.ws_url, environment="e" * 255)
+        with pytest.raises(ValueError, match="255 characters"):
+            OutboundChannel(controller, ws_url=studio.ws_url, environment="e" * 256)

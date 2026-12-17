@@ -78,7 +78,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 
 `stop()` and `set_state` belong to the event loop that runs `run()`. From another thread, use `loop.call_soon_threadsafe`.
 
-Studio closes the socket on a frame above 64 KiB that is not a `response`. The channel cuts the degraded reason, and `OutboundChannel(...)` raises `ValueError` when `client_name`, `client_version`, `capabilities` and the agent slugs make a `hello` above that size.
+Studio closes the socket on a frame above 64 KiB that is not a `response`. The channel cuts the degraded reason, and `OutboundChannel(...)` raises `ValueError` when `client_name`, `client_version`, `capabilities` and the agent slugs make a `hello` above that size. It also raises it for an `environment` above 255 characters, which Studio cannot store.
 
 ## Dedupe
 
