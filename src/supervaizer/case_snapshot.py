@@ -21,7 +21,6 @@ from .contracts import (
     StepSnapshot,
 )
 from .lifecycle import EntityStatus
-from .logging_interface import log
 
 if TYPE_CHECKING:
     from .case import Case, CaseNodeUpdate
@@ -126,7 +125,11 @@ def _step(number: int, update: "CaseNodeUpdate", *, waiting: bool) -> StepSnapsh
 
 
 def _awaiting_form(update: "CaseNodeUpdate") -> AwaitingState | None:
-    """Map a ``supervaizer_form`` payload to the form that Studio shows."""
+    """Map a ``supervaizer_form`` payload to the form that Studio shows.
+
+    Raises:
+        ValueError: when Studio cannot show the form. No payload text in it.
+    """
     payload = update.payload or {}
     form = payload.get("supervaizer_form")
     if form is None:
@@ -140,10 +143,10 @@ def _awaiting_form(update: "CaseNodeUpdate") -> AwaitingState | None:
         )
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         # The type only: the error text can quote the payload.
-        log.warning(
-            f"[Case] supervaizer_form not sent to Studio: {type(error).__name__}"
-        )
-        return None
+        raise ValueError(
+            "supervaizer_form needs 'answer.fields', a list of valid fields that "
+            f"each hold a 'name' ({type(error).__name__})"
+        ) from None
 
 
 def _awaiting_field(field: dict[str, Any]) -> AwaitingFieldDefinition:

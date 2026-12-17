@@ -76,6 +76,7 @@ class CaseNodeUpdate(SvBaseModel):
         scheduled_method: str | None = None,
         scheduled_params: dict[str, Any] | None = None,
         scheduled_status: str | None = None,
+        awaiting_input: bool = False,
     ) -> None:
         """Initialize a CaseNodeUpdate.
 
@@ -122,7 +123,7 @@ class CaseNodeUpdate(SvBaseModel):
             "scheduled_method": scheduled_method,
             "scheduled_params": scheduled_params,
             "scheduled_status": scheduled_status,
-            "awaiting_input": False,
+            "awaiting_input": awaiting_input,
         }
         object.__setattr__(self, "__dict__", {})
         object.__setattr__(self, "__pydantic_fields_set__", set())
@@ -372,6 +373,9 @@ class Case(CaseAbstractModel):
             if existing.index == index:
                 self.updates[i] = updateCaseNode
                 break
+        else:
+            # Studio now holds this step: later pushes must send it too.
+            self.updates.append(updateCaseNode)
         self._persist()
 
     def patch_step_sync(self, index: int, updateCaseNode: CaseNodeUpdate) -> None:
@@ -383,6 +387,9 @@ class Case(CaseAbstractModel):
             if existing.index == index:
                 self.updates[i] = updateCaseNode
                 break
+        else:
+            # Studio now holds this step: later pushes must send it too.
+            self.updates.append(updateCaseNode)
         self._persist()
 
     async def request_human_input(

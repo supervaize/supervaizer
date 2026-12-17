@@ -361,19 +361,54 @@ async def test_a_refused_case_push_is_not_sent_again(
 
 
 @pytest.mark.asyncio
-async def test_a_form_that_studio_cannot_show_logs_no_payload_text(
-    account: Account, studio: respx.Route, mocker: Any
+@pytest.mark.parametrize(
+    "form",
+    [
+        {"question": "s3cret", "answer": {"oops": "s3cret"}},
+        {"question": "s3cret", "answer": {"fields": [{"label": "s3cret"}]}},
+        "s3cret",
+    ],
+    ids=["no_fields", "no_name", "not_a_dict"],
+)
+async def test_a_form_that_studio_cannot_show_is_refused(
+    account: Account, studio: respx.Route, form: Any
 ) -> None:
-    warning = mocker.patch("supervaizer.case_snapshot.log.warning")
-    form = {"supervaizer_form": {"question": "s3cret", "answer": {"oops": "s3cret"}}}
     case = await _start(account)
-    await case.request_human_input(CaseNodeUpdate(name="review", payload=form), "?")
 
-    step = _case_sent(studio)["steps"][0]
-    assert step["status"] == "awaiting"
-    assert "awaiting" not in step
-    warning.assert_called_once()
-    assert "s3cret" not in warning.call_args.args[0]
+    with pytest.raises(ValueError, match="answer.fields") as refused:
+        await case.request_human_input(
+            CaseNodeUpdate(name="review", payload={"supervaizer_form": form}), "?"
+        )
+
+    assert "s3cret" not in str(refused.value)
+    assert refused.value.__suppress_context__
+    assert studio.call_count == 1
+    assert case.updates == []
+    assert case.status == EntityStatus.IN_PROGRESS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sync", [False, True])
+async def test_a_step_added_by_patch_step_stays_in_later_pushes(
+    account: Account, studio: respx.Route, sync: bool
+) -> None:
+    case = await _start(account)
+    await case.update(CaseNodeUpdate(name="one"))
+    if sync:
+        case.patch_step_sync(2, CaseNodeUpdate(name="two"))
+    else:
+        await case.patch_step(2, CaseNodeUpdate(name="two"))
+    await case.update(CaseNodeUpdate(name="three"))
+
+    steps = _case_sent(studio)["steps"]
+    assert [s["title"] for s in steps] == ["one", "two", "three"]
+
+
+def test_an_update_can_be_rebuilt_from_its_stored_fields() -> None:
+    update = CaseNodeUpdate(name="review", payload=FORM)
+    update.awaiting_input = True
+
+    assert CaseNodeUpdate(**update.model_dump()).awaiting_input is True
 
 
 @pytest.mark.asyncio
