@@ -103,7 +103,7 @@ The default `MemoryDedupeStore` is lost when the process stops. A host that must
 - A response that cannot be sent leaves on the next connection, unless its deadline is more than 5 s past. There is no acknowledgement frame, so a response that the socket accepted and then lost is not sent again.
 - The reconnect delay grows from 1-2 s to 15-30 s, with jitter. After close code `1012` it is under 1 s.
 - The controller registers at its first connection, and after a reconnect only when `registration_digest` changed since the last successful registration. Requests wait for that answer.
-- A `job.start` handler answers `status: ok` before the deadline, with `job_state.job.status` `in_progress`. The work goes on after the answer. The result type has no `in_progress` status.
+- A `job.start` handler answers `status: ok` before the deadline, with `job_state.job.status` `in_progress`. The work goes on after the answer. The result type has no `in_progress` status. A handler can return the answer of [`start_job_run`](2026_05_SUPERVAIZER.md#report-the-end-of-a-run) instead: it names no job status, and the SDK pushes the end of the work.
 
 ## Know that the channel is connected
 

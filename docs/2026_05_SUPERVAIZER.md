@@ -983,12 +983,51 @@ Case and step snapshots also accept optional `tags`. Omit `tags` to preserve the
 
 Rules for a live job page:
 
-- Return `status="in_progress"` from `job.start`. Create the case at once, with one `in_progress` step.
+- Return `status="in_progress"` from `job.start`, or use [`start_job_run`](#report-the-end-of-a-run). Create the case at once, with one `in_progress` step.
 - Push an update at each phase: a step ends, a step starts, a case ends, the job ends.
 - Send `awaiting` when a human must act, on the step (with its `awaiting` object), its case and the job.
 - `stopped` means "not started". A running job or case is `in_progress` or `awaiting`, never `stopped`.
 
 Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `cancelling`, `completed`, `failed`, `cancelled`. Studio ignores an unknown job or case status. Studio refuses the v1 event names (`agent.job.status`, `agent.case.update`, ...) for a v2 job.
+
+### Report the end of a run
+
+Studio does not poll. A job that ends in the background stays open until the controller pushes its status. `start_job_run` does that push.
+
+```python
+from supervaizer import start_job_run
+
+
+@controller.action("job.start", agent_slug=agent.slug)
+async def start(request: ActionRequest) -> ActionResult:
+    async def work() -> None:
+        await build_report(request.job_id)  # your code
+
+    return start_job_run(controller, request, work)
+```
+
+- The first argument is a `Controller` or a `Server`, with an account.
+- `work` takes no argument. A sync function runs in a thread.
+- When `work` returns `None`, the SDK pushes `completed`. It can return a job patch such as `{"status": "awaiting"}` or `{"metadata": {...}}`.
+- When `work` raises, or is cancelled, the SDK pushes `failed`. The push names the exception class, not its message.
+- Return the answer of `start_job_run` unchanged. It names no job status on purpose: Studio could apply that status after the final push and reopen the job.
+- Do not rely on the `job_state` of a `job.start` answer after a push. A push during `job.start`, also a case push, makes Studio drop that `job_state` for an outbound controller, and the job stays `in_progress`. Push the final status.
+- The SDK never asks Studio for a refresh.
+- The final push takes its revision from [`next_job_revision`](#job-revision). A stale answer is sent again at most 3 times. Any other failure is logged and not sent again.
+- A repeated start with the same `job_run`, while that run is not over, starts nothing. A later start of the same job ends the earlier run: its final push is not sent.
+
+The SDK does not push cases or steps. Push them in `work` with `push_job_update`. Send the full case snapshot each time: Studio resets the case fields that you leave out, and it merges steps by position.
+
+**Stop and complete.** The SDK does not cancel `work`: your `job.stop` handler stops it.
+
+- When the handler of `job.stop` or `job.complete` answers `status: ok` and not `stale_run`, the SDK does not send the final push of that run. A run that ends during the handler waits for the answer.
+- Return the final `job_state` from the handler. A `job.stop` sent as a generic action on a controller with a public URL changes the status in Studio only with it.
+- Push the last case and step state before the handler answers. An outbound controller gets `job_final` on every push after a stop or complete.
+- A controller with a public URL can have no such refusal: a push after a stop can then reopen the job. Stop your own pushes first. When Studio does answer `job_final`, it is final there too: the SDK raises `JobFinalError` on every controller.
+
+The runs are in the memory of one process. A process that dies pushes nothing. The event loop must outlive the run: a loop that ends after each request cancels it.
+
+A full handler pair is in `supervaizer/examples/job_run_example.py`.
 
 ### Job revision
 
