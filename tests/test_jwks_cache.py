@@ -428,3 +428,94 @@ def test_the_wait_holds_until_the_key_is_20_minutes_old(studio: Studio) -> None:
     studio.load()
 
     assert studio.requests == 2
+
+
+@pytest.mark.parametrize("held_before", [False, True], ids=["new", "aged"])
+def test_an_older_answer_is_not_stored_after_a_removal(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch, held_before: bool
+) -> None:
+    entry, public = jwk("key-1")
+    studio.keys = [entry]
+    if held_before:
+        studio.load()
+        studio.now += 1200
+    answer = studio.get
+
+    def overtaken(url: str, *, timeout: int) -> httpx.Response:
+        """Answer late: a second fetch sees the removal in the meantime."""
+        monkeypatch.setattr(authorization.httpx, "get", answer)
+        response = answer(url, timeout=timeout)
+        studio.keys = []
+        studio.now += 1
+        assert studio.refusal() == "workspace_authorization_unknown_kid"
+        studio.now += 3
+        return response
+
+    monkeypatch.setattr(authorization.httpx, "get", overtaken)
+    # The request that was in flight gets the answer of its own fetch.
+    assert studio.load() == public
+
+    studio.now += 1
+    assert studio.refusal() == "workspace_authorization_unknown_kid"
+
+
+def test_an_older_answer_does_not_replace_a_newer_key(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio.keys = [jwk("key-1")[0]]
+    replacement, public = jwk("key-1")
+    answer = studio.get
+
+    def overtaken(url: str, *, timeout: int) -> httpx.Response:
+        monkeypatch.setattr(authorization.httpx, "get", answer)
+        response = answer(url, timeout=timeout)
+        studio.keys = [replacement]
+        studio.now += 1
+        studio.load()
+        return response
+
+    monkeypatch.setattr(authorization.httpx, "get", overtaken)
+    studio.load()
+
+    assert studio.load() == public
+
+
+def test_an_older_answer_does_not_drop_a_newer_key(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, public = jwk("key-1")
+    answer = studio.get
+
+    def overtaken(url: str, *, timeout: int) -> httpx.Response:
+        """Answer from before a rotation, and after the fetch that saw it."""
+        monkeypatch.setattr(authorization.httpx, "get", answer)
+        response = answer(url, timeout=timeout)
+        studio.keys = [entry]
+        studio.load()
+        return response
+
+    monkeypatch.setattr(authorization.httpx, "get", overtaken)
+    assert studio.refusal() == "workspace_authorization_unknown_kid"
+
+    assert studio.load() == public
+    assert studio.requests == 2
+
+
+def test_the_age_of_a_key_counts_from_the_start_of_its_fetch(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio.keys = [jwk("key-1")[0]]
+    answer = studio.get
+
+    def slow(url: str, *, timeout: int) -> httpx.Response:
+        response = answer(url, timeout=timeout)
+        studio.now += 4
+        return response
+
+    monkeypatch.setattr(authorization.httpx, "get", slow)
+    studio.load()
+    studio.now += 296
+
+    studio.load()
+
+    assert studio.requests == 2

@@ -110,6 +110,7 @@ def mock_entity_repository(
 def no_remembered_unknown_key_id(monkeypatch: pytest.MonkeyPatch) -> None:
     """A JWKS answer of one test must not refuse a key id in the next one."""
     monkeypatch.setattr(workspace_authorization, "_JWKS_UNKNOWN_ID", {})
+    monkeypatch.setattr(workspace_authorization, "_JWKS_LAST_REMOVAL", {})
 
 
 @pytest.fixture
