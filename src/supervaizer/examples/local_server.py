@@ -58,6 +58,7 @@ def build_default_local_registration(
         ],
         case_lanes=[{"id": "work", "label": "Work", "default": True}],
         job_policy={"sync": {"action": "job.sync"}},
+        job_end_report="sdk",
         resources=[
             ResourceDefinition(
                 id="hello_messages",

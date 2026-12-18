@@ -145,6 +145,8 @@ agent = Agent(
         a2ui_catalog_version="my-agent-ui.1",  # bump when your surfaces change
         surfaces=["job.start"],
         actions=["job.start"],
+        # The handler answers the final job_state: the SDK pushes it too.
+        job_end_report="sdk",
     ),
 )
 
@@ -227,7 +229,7 @@ Rules that prevent the usual first errors:
 Add these when you need them:
 
 - Status convergence: declare `job_policy={"sync": {"action": "job.sync"}}` and register a `job.sync` handler.
-- Live job progress: Studio does not poll. `start_job_run(controller, request, work)` in a `job.start` handler runs the work and pushes how it ended. See [Report the end of a run](docs/2026_05_SUPERVAIZER.md#report-the-end-of-a-run). To do it yourself, return `status="in_progress"` from `job.start`, create the case at once with one `in_progress` step, then call `await account.push_job_update(job_id, job=..., cases=[...])` at each phase. Send `awaiting` when a human must act. `stopped` means "not started". A push for a job that has ended raises `JobFinalError`: stop the run. `account.request_job_refresh(job_id)` asks Studio to call `job.sync`. See [Job Progress Events](docs/2026_05_SUPERVAIZER.md#job-progress-events).
+- Live job progress: Studio does not poll. `start_job_run(controller, request, work)` in a `job.start` handler runs the work and pushes how it ended. Declare `job_end_report` (`"sdk"` or `"agent"`) with `job.start`: 3.0.0 will refuse an agent without it. See [Report the end of a run](docs/2026_05_SUPERVAIZER.md#report-the-end-of-a-run). To do it yourself, return `status="in_progress"` from `job.start`, create the case at once with one `in_progress` step, then call `await account.push_job_update(job_id, job=..., cases=[...])` at each phase. Send `awaiting` when a human must act. `stopped` means "not started". A push for a job that has ended raises `JobFinalError`: stop the run. `account.request_job_refresh(job_id)` asks Studio to call `job.sync`. See [Job Progress Events](docs/2026_05_SUPERVAIZER.md#job-progress-events).
 - Human review: return a step with `status="awaiting"` and an `awaiting` object. Declare the `case.step.awaiting` surface and the `step.awaiting.submit` action.
 - Business objects: declare `resources=[...]`. The SDK derives the `resource.<id>.<operation>` actions; you register their handlers.
 

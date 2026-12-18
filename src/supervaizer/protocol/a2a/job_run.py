@@ -39,8 +39,18 @@ _FAILED = {"status": "failed"}
 class JobRun:
     """One run that the helper started and has not yet reported."""
 
-    def __init__(self, job_run: int | None) -> None:
+    def __init__(
+        self,
+        job_run: int | None,
+        *,
+        report: bool = False,
+        start_key: str | None = None,
+    ) -> None:
         self.job_run = job_run
+        # True for the push of a final job_state that a handler answered.
+        self.report = report
+        # ``idempotency_key`` of the call that was answered.
+        self.start_key = start_key
         # True when the run is over in Studio, so its end must change nothing.
         self.over = False
         # The handlers that hold the final push: ``held`` or ``free`` is set.
@@ -89,27 +99,21 @@ def start_job_run(
     if not job_id:
         raise ValueError("start_job_run needs the job_id of the request")
 
+    request._reports_run = True
     answer = ActionResult(
         status="ok", effects=[Effect(type="job.started", job_id=job_id)]
     )
     key = (request.agent_slug, job_id)
     active = controller.job_runs.get(key)
     if active is not None and not active.over:
-        if request.job_run is not None and active.job_run == request.job_run:
+        same = request.job_run is not None and active.job_run == request.job_run
+        if same and not active.report:
             return answer
         active.over = True
 
     run = JobRun(request.job_run)
     if active is not None:
-        # A request that is already on its way cannot be called back.
-        run.old_push = next(
-            (
-                sent
-                for sent in (active.sent, active.old_push)
-                if sent is not None and not sent.is_set()
-            ),
-            None,
-        )
+        run.old_push = _push_on_its_way(active)
     controller.job_runs[key] = run
     task = asyncio.get_running_loop().create_task(
         _execute(
@@ -139,11 +143,30 @@ def start_job_run(
     return answer
 
 
+def _push_on_its_way(run: JobRun) -> asyncio.Event | None:
+    """The ``sent`` event of a request that cannot be called back, if there is one."""
+    for sent in (run.sent, run.old_push):
+        if sent is not None and not sent.is_set():
+            return sent
+    return None
+
+
+def _starts_a_new_run(request: ActionRequest, run: JobRun) -> bool:
+    """Whether a ``job.start`` is another run than the one that ``run`` reports."""
+    if request.job_run is not None and run.job_run is not None:
+        return request.job_run > run.job_run
+    return request.idempotency_key is None or request.idempotency_key != run.start_key
+
+
 @asynccontextmanager
 async def closing_job_run(
     controller: Controller, request: ActionRequest
 ) -> AsyncIterator[Callable[[ActionResult], None]]:
     """Hold the final push of a run while its ``job.stop`` or ``job.complete`` runs.
+
+    A new ``job.start`` of the job also holds the push of an answered final
+    ``job_state``, so that the report of the old run cannot close the new one.
+    When that push is already on its way, the job is opened again.
 
     A push that is already on its way ends first, so that Studio gets it before
     the answer of the handler. The task of the work never waits for the handler,
@@ -152,9 +175,15 @@ async def closing_job_run(
     Yields the function that takes the answer of the handler.
     """
     run = None
-    if request.action in _CLOSING_ACTIONS and request.job_id:
+    if request.job_id:
         run = controller.job_runs.get((request.agent_slug, request.job_id))
-    if run is None:
+    new_start = (
+        run is not None
+        and run.report
+        and request.action == "job.start"
+        and _starts_a_new_run(request, run)
+    )
+    if run is None or not (new_start or request.action in _CLOSING_ACTIONS):
         yield lambda result: None
         return
 
@@ -162,6 +191,7 @@ async def closing_job_run(
         if _closes(request, result, run):
             run.over = True
 
+    on_its_way = _push_on_its_way(run) is not None
     run.holds += 1
     run.free.clear()
     run.held.set()
@@ -169,6 +199,11 @@ async def closing_job_run(
         await run.sent.wait()
         if run.old_push is not None:
             await run.old_push.wait()
+        account = controller.account
+        if new_start and on_its_way and account is not None and request.job_id:
+            again = JobRun(request.job_run)
+            patch = {"status": "in_progress"}
+            await _push(account, request.job_id, again, patch, None)
         yield answered
     finally:
         run.holds -= 1
@@ -181,6 +216,8 @@ def _closes(request: ActionRequest, result: ActionResult, run: JobRun) -> bool:
     """Whether the answer to a stop or complete ends this run in Studio."""
     if result.status != "ok" or result.stale_run:
         return False
+    if request.action == "job.start":
+        return _starts_a_new_run(request, run)
     if request.job_run is None or run.job_run is None:
         return True
     return request.job_run >= run.job_run
@@ -270,6 +307,8 @@ async def _push(
     run: JobRun,
     patch: dict[str, Any],
     reason: str | None,
+    cases: list[Any] | None = None,
+    removed_cases: list[Any] | None = None,
 ) -> None:
     try:
         for _ in range(_FINAL_PUSH_ATTEMPTS):
@@ -283,6 +322,8 @@ async def _push(
                 result = await account.push_job_update(
                     job_id,
                     job=patch,
+                    cases=cases,
+                    removed_cases=removed_cases,
                     reason=reason,
                     revision=account.next_job_revision(job_id),
                 )

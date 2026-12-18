@@ -995,6 +995,38 @@ Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `
 
 Studio does not poll. A job that ends in the background stays open until the controller pushes its status. `start_job_run` does that push.
 
+#### Say how a run ends: `job_end_report`
+
+An agent that declares `job.start` says in its registration how Studio learns that a run ended:
+
+```python
+registration = build_agent_registration(
+    ...,
+    actions=["job.start", "job.stop"],
+    job_end_report="sdk",
+)
+```
+
+| Value | Meaning |
+|---|---|
+| `"sdk"` | The SDK reports: `start_job_run`, or a final `job_state` that a handler answers. |
+| `"agent"` | Your code pushes the end. The SDK pushes nothing for it and cannot check it. |
+
+Without the value the agent starts and logs a warning. **Supervaizer 3.0.0 will refuse it.** Studio will require a version with this capability later.
+
+For `"sdk"`:
+
+- When a `job.start` or `step.awaiting.submit` answer is `ok`, not `stale_run`, and its `job_state.job.status` is `completed`, `failed` or `cancelled`, the SDK pushes that `job_state` after the answer: the job fields, the cases and `removed_cases`, with `information.finished_at` set to the time of the answer when you give none. When your answer has `information`, the SDK sets the same `finished_at` in it. You write no push code. After this push, Studio may apply only part of the answer, so put every result in `job_state` or `removed_cases`. A push does not set `job.display` or other keys that a job patch does not have, and Studio merges `metadata` where an answer replaces it. `stopped` means "not started" and is not pushed.
+- A `job.stop` or `job.complete` answer is not pushed: Studio applies it.
+- A `job.start` answered `ok` with no run of `start_job_run`, and a state that is not final and not `awaiting`, logs one error per agent.
+- A push needs an account. Without one, the SDK logs one warning.
+- A later accepted start, stop or complete of the job drops the push of an older answer. A refused or stale start does not, and neither does a stop or complete with a lower `job_run`. Calls with no `job_id` are not ordered. A push waits while a newer start is not answered yet. A repeated start keeps it: same `job_run`, or with no number the same `idempotency_key`. When the old push is already on its way, the SDK waits for it, opens the job again with `in_progress`, then runs the handler. If that handler refuses the start, the job stays `in_progress`.
+- Still possible: a request on the wire cannot be called back, and a push carries no run number, so Studio cannot tell which run it is for. The SDK does not see a new run that another process serves, or one from before a restart. A process that dies reports nothing.
+
+Keep `"agent"` when your code passes its own `revision` to `push_job_update`: a push of the SDK takes a higher one, and Studio would then drop yours as stale.
+
+#### Run work in the background
+
 ```python
 from supervaizer import start_job_run
 

@@ -486,3 +486,28 @@ def test_migrate_removed_api_summary_names_replacement(
         "1 removed-API hit(s) need a manual delete "
         "(AgentMethod / methods=). Use registration + action/surface."
     ) in capsys.readouterr().out
+
+
+_REGISTRATION = """
+registration = build_agent_registration(
+    agent_slug="a",
+    display_name="A",
+    a2ui_catalog_version="1",
+    actions=["job.start", "job.stop"],{extra}
+)
+"""
+
+
+@pytest.mark.parametrize(
+    ("extra", "advised"), [("", True), ("\n    job_end_report='sdk',", False)]
+)
+def test_migrate_main_advises_job_end_report_without_failing(
+    extra: str, advised: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _REGISTRATION.replace("{extra}", extra)
+    (tmp_path / "agent.py").write_text(source)
+
+    assert main([str(tmp_path), "--write"]) == 0
+
+    assert ("job_end_report" in capsys.readouterr().out) is advised
+    assert (tmp_path / "agent.py").read_text() == source

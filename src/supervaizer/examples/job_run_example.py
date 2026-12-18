@@ -7,7 +7,8 @@
 """A job that runs in the background and reports its end with ``start_job_run``.
 
 ``register_job_run_example(controller, agent_slug)`` adds ``job.start`` and
-``job.stop`` to a controller that has an account.
+``job.stop`` to a controller that has an account. Declare the agent with
+``job_end_report="sdk"``.
 """
 
 from __future__ import annotations
