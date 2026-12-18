@@ -817,6 +817,70 @@ async def test_the_logs_name_the_agent_the_doc_and_the_level(
         assert "#report-the-end-of-a-run" in line
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "stop_run", "expected"),
+    [
+        ("job.stop", 1, ["completed"]),
+        ("job.stop", 3, []),
+        ("job.stop", 4, []),
+        ("job.stop", None, []),
+    ],
+)
+async def test_a_stop_of_an_older_run_keeps_the_report(
+    action: str, stop_run: int | None, expected: list[str], studio: respx.Route
+) -> None:
+    agent = Agent()
+    agent.gate = gate = asyncio.Event()
+    first = asyncio.create_task(agent.call(job_run=3))
+    await agent.held.wait()
+
+    async def stopped(request: ActionRequest) -> ActionResult:
+        return ActionResult(status="ok")
+
+    agent.controller.register_action(action, stopped)
+    await agent.call(action, job_run=stop_run)
+    gate.set()
+    await first
+    await agent.settle()
+
+    assert statuses(studio) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_step_answered_after_a_stop_is_pushed(studio: respx.Route) -> None:
+    agent = Agent()
+    agent.status = "awaiting"
+    await agent.run(job_run=1)
+    agent.status = "cancelled"
+    await agent.run("job.stop", job_run=1)
+
+    agent.status = "completed"
+    await agent.run("step.awaiting.submit")
+    await agent.settle()
+
+    assert statuses(studio) == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_starts_with_no_job_id_do_not_drop_each_other(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+
+    for job_id in ("job-a", "job-b"):
+        agent.job_id = job_id
+        request = ActionRequest.model_validate(action_body()["params"])
+        async with reporting_job_end(agent.controller, request) as answered:
+            answered(await agent.handle(request))
+    await agent.settle()
+
+    assert [event["source"]["job"] for event in events_of(studio, PUSH)] == [
+        "job-a",
+        "job-b",
+    ]
+
+
 # The outbound channel
 
 

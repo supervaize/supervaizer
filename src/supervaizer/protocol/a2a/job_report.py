@@ -17,6 +17,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from ...common import log
@@ -42,8 +43,11 @@ class JobOrder:
     """In which order the calls of one job came, to tell an old answer."""
 
     calls: int = 0
-    # Highest call of a start, stop or complete that was answered ``ok``.
+    # Highest call of a start that was answered ``ok``, and its ``job_run``.
     accepted: int = 0
+    accepted_run: int | None = None
+    # The stops and completes that were answered ``ok``: call and ``job_run``.
+    closed: list[tuple[int, int | None]] = field(default_factory=list)
     # ``job_run``, ``idempotency_key`` and call of the last ``job.start``.
     start: tuple[int | None, str | None, int] | None = None
     # The starts that are not answered yet: call and end.
@@ -62,6 +66,24 @@ class JobOrder:
         self.start = (job_run, key, self.calls)
         return self.calls
 
+    def close(self, job_run: int | None) -> None:
+        self.calls += 1
+        self.closed.append((self.calls, job_run))
+
+    def replaced(self, call: int, since: int, job_run: int | None) -> bool:
+        """Whether a newer start, stop or complete makes an answer old.
+
+        Args:
+            call: The start that the answer belongs to.
+            since: The calls that had come when the answered one did.
+            job_run: The run of the answer, when it is known.
+        """
+        return self.accepted > call or any(
+            closing > since
+            and (closed_run is None or job_run is None or closed_run >= job_run)
+            for closing, closed_run in self.closed
+        )
+
 
 @asynccontextmanager
 async def reporting_job_end(
@@ -73,11 +95,15 @@ async def reporting_job_end(
             yield closing
         return
     key = (request.agent_slug, request.job_id or "")
-    order = controller.job_orders.setdefault(key, JobOrder())
+    # With no job id, nothing says which calls belong to the same job.
+    order = JobOrder()
+    if request.job_id:
+        order = controller.job_orders.setdefault(key, order)
     started = None
-    call = order.accepted
+    call, since, job_run = order.accepted, order.calls, order.accepted_run
     if request.action == "job.start":
-        call = order.receive_start(request)
+        call = since = order.receive_start(request)
+        job_run = request.job_run
         started = (call, asyncio.Event())
         order.pending.append(started)
     try:
@@ -88,15 +114,14 @@ async def reporting_job_end(
                 if result.status != "ok" or result.stale_run:
                     return
                 if request.action in ("job.stop", "job.complete"):
-                    order.calls += 1
-                    order.accepted = order.calls
+                    order.close(request.job_run)
                     return
-                # A newer start, stop or complete makes this answer old.
-                if order.accepted > call:
+                if order.replaced(call, since, job_run):
                     return
                 if request.action == "job.start":
-                    order.accepted = call
-                _report_answer(controller, request, result, order, call)
+                    order.accepted, order.accepted_run = call, job_run
+                replaced = partial(order.replaced, call, since, job_run)
+                _report_answer(controller, request, result, order, call, replaced)
 
             yield answered
     finally:
@@ -119,6 +144,7 @@ def _report_answer(
     result: ActionResult,
     order: JobOrder,
     call: int,
+    replaced: Callable[[], bool],
 ) -> None:
     if request.action not in _REPORTING_ACTIONS or request._reports_run:
         return
@@ -174,7 +200,7 @@ def _report_answer(
         # A newer start that is not answered yet can still replace this run.
         while newer := [done for other, done in order.pending if other > call]:
             await newer[0].wait()
-        if order.accepted > call:
+        if replaced():
             return
         await _push(account, job_id, run, patch, None, cases, removed_cases)
 
