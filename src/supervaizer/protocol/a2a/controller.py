@@ -291,7 +291,7 @@ async def _run_action(
             if isawaitable(handler_result):
                 handler_result = await handler_result
             result = _validated_result(ActionResult, handler_result)
-            answered(result)
+            result = answered(result) or result
         controller.publish_event(
             A2A_EFFECT_EVENT,
             {

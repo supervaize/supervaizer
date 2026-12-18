@@ -88,8 +88,12 @@ class JobOrder:
 @asynccontextmanager
 async def reporting_job_end(
     controller: Controller, request: ActionRequest
-) -> AsyncIterator[Callable[[ActionResult], None]]:
-    """``closing_job_run``, and then report the end that the answer holds."""
+) -> AsyncIterator[Callable[[ActionResult], ActionResult | None]]:
+    """``closing_job_run``, and then report the end that the answer holds.
+
+    The yielded function returns the answer to send when it differs from the one
+    that it took.
+    """
     if _declared(controller, request.agent_slug) != "sdk":
         async with closing_job_run(controller, request) as closing:
             yield closing
@@ -109,19 +113,21 @@ async def reporting_job_end(
     try:
         async with closing_job_run(controller, request) as closing:
 
-            def answered(result: ActionResult) -> None:
+            def answered(result: ActionResult) -> ActionResult | None:
                 closing(result)
                 if result.status != "ok" or result.stale_run:
-                    return
+                    return None
                 if request.action in ("job.stop", "job.complete"):
                     order.close(request.job_run)
-                    return
+                    return None
                 if order.replaced(call, since, job_run):
-                    return
+                    return None
                 if request.action == "job.start":
                     order.accepted, order.accepted_run = call, job_run
                 replaced = partial(order.replaced, call, since, job_run)
-                _report_answer(controller, request, result, order, call, replaced)
+                return _report_answer(
+                    controller, request, result, order, call, replaced
+                )
 
             yield answered
     finally:
@@ -145,17 +151,18 @@ def _report_answer(
     order: JobOrder,
     call: int,
     replaced: Callable[[], bool],
-) -> None:
+) -> ActionResult | None:
+    """Push the end that ``result`` holds. Return the answer with its time."""
     if request.action not in _REPORTING_ACTIONS or request._reports_run:
-        return
+        return None
     state = result.job_state
     job_id = request.job_id or (state.job.id if state else None)
     if not job_id:
-        return
+        return None
     key = (request.agent_slug, job_id)
     active = controller.job_runs.get(key)
     if active is not None and not active.over and not active.report:
-        return  # the run of start_job_run reports its own end
+        return None  # the run of start_job_run reports its own end
     status = state.job.status if state else None
     if state is None or status not in _FINAL_STATUSES:
         if request.action == "job.start" and status != "awaiting":
@@ -167,14 +174,14 @@ def _report_answer(
                 "start_job_run and no final job_state: nothing tells Studio how "
                 "this run ends. Use start_job_run, or declare 'agent': {}",
             )
-        return
+        return None
     if state.job.id != job_id:
         log.error(
             "[Job report] The job_state is of another job, its end is not pushed: "
             "job_id={}",
             job_id,
         )
-        return
+        return None
     account = controller.account
     if account is None:
         _warn_once(
@@ -185,14 +192,16 @@ def _report_answer(
             "pushed. See {}",
             level="WARNING",
         )
-        return
+        return None
 
     run = JobRun(request.job_run, report=True, start_key=request.idempotency_key)
     if active is not None:
         active.over = True
         run.old_push = _push_on_its_way(active)
     controller.job_runs[key] = run
-    patch, cases, removed_cases = _push_payload(result)
+    finished_at = datetime.now(UTC).isoformat()
+    result = _with_finished_at(result, finished_at)
+    patch, cases, removed_cases = _push_payload(result, finished_at)
 
     async def send() -> None:
         if run.old_push is not None:
@@ -212,10 +221,35 @@ def _report_answer(
     controller.job_pushes.add(task)
     task.add_done_callback(controller.job_pushes.discard)
     task.add_done_callback(drop)
+    return result
+
+
+def _with_finished_at(result: ActionResult, finished_at: str) -> ActionResult:
+    """Give the ``information`` of the answer the ``finished_at`` of the push.
+
+    Studio reads a missing ``finished_at`` of an ``information`` as none, and
+    would empty the one that the push set. An answer with no ``information`` is
+    left alone: adding one would empty ``started_at`` and ``cost`` the same way.
+    """
+    state = result.job_state
+    assert state is not None
+    information = (state.job.model_extra or {}).get("information")
+    if not isinstance(information, dict) or information.get("finished_at"):
+        return result
+    job = state.job.model_dump() | {
+        "information": information | {"finished_at": finished_at}
+    }
+    return result.model_copy(
+        update={
+            "job_state": state.model_copy(
+                update={"job": type(state.job).model_validate(job)}
+            )
+        }
+    )
 
 
 def _push_payload(
-    result: ActionResult,
+    result: ActionResult, finished_at: str
 ) -> tuple[dict[str, Any], list[Any] | None, list[Any] | None]:
     """The job patch, cases and removed cases of the push of an answer.
 
@@ -227,7 +261,7 @@ def _push_payload(
     patch = {k: v for k, v in state["job"].items() if k not in _JOB_IDENTITY}
     information = patch.get("information")
     information = dict(information) if isinstance(information, dict) else {}
-    information.setdefault("finished_at", datetime.now(UTC).isoformat())
+    information.setdefault("finished_at", finished_at)
     patch["information"] = information
     removed = answer.get("removed_cases") or state.get("removed_cases")
     return patch, state.get("cases") or None, removed or None

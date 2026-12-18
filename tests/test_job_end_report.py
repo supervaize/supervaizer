@@ -175,6 +175,11 @@ class Agent:
         async with reporting_job_end(self.controller, request) as answered:
             answered(await self.handle(request))
 
+    async def run_without_job_id(self) -> None:
+        request = ActionRequest.model_validate(action_body()["params"])
+        async with reporting_job_end(self.controller, request) as answered:
+            answered(await self.handle(request))
+
     async def settle(self) -> None:
         controller = self.controller
         await until(lambda: not (controller.job_tasks or controller.job_pushes))
@@ -350,12 +355,11 @@ async def test_the_push_carries_all_that_the_answer_job_state_carries(
     await agent.settle()
 
     [details] = pushes(studio)
-    sent = dict(details["job"]["information"])
-    finished_at = sent.pop("finished_at")
     answered = dict(answer["job_state"]["job"])
     for identity in ("id", "agent_slug", "mission_id", "source"):
         del answered[identity]
-    assert details["job"] | {"information": sent} == answered
+    assert details["job"] == answered
+    finished_at = details["job"]["information"]["finished_at"]
     assert datetime.fromisoformat(finished_at).tzinfo is not None
     assert details["cases"] == answer["job_state"]["cases"]
     assert details["removed_cases"] == answer["removed_cases"]
@@ -376,6 +380,55 @@ async def test_the_finished_at_of_the_handler_is_kept(studio: respx.Route) -> No
 
     [details] = pushes(studio)
     assert details["job"]["information"] == state["job"]["information"]
+
+
+@pytest.mark.asyncio
+async def test_the_answer_and_the_push_carry_the_same_finished_at(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    state = agent.state("completed")
+    state["job"]["information"] = {"cost": {"total": 1.5}}
+    cached = ActionResult.model_validate({"status": "ok", "job_state": state})
+
+    async def handle(request: ActionRequest) -> ActionResult:
+        return cached
+
+    agent.controller.register_action("job.start", handle)
+    answer = await agent.call()
+    await agent.settle()
+
+    [details] = pushes(studio)
+    information = answer["job_state"]["job"]["information"]
+    assert information == details["job"]["information"]
+    assert information["cost"] == {"total": 1.5}
+    assert datetime.fromisoformat(information["finished_at"]).tzinfo is not None
+    # The result that the handler keeps is not changed.
+    assert cached.job_state is not None
+    assert cached.job_state.job.model_extra == {"information": {"cost": {"total": 1.5}}}
+
+
+@pytest.mark.asyncio
+async def test_an_answer_with_no_information_gets_none(studio: respx.Route) -> None:
+    agent = Agent()
+
+    answer = await agent.call()
+    await agent.settle()
+
+    assert "information" not in answer["job_state"]["job"]
+
+
+@pytest.mark.asyncio
+async def test_a_start_with_no_job_id_and_no_job_state_pushes_nothing(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    agent.status = None
+
+    await agent.run_without_job_id()
+    await agent.settle()
+
+    assert pushes(studio) == []
 
 
 # The missed report

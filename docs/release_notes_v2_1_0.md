@@ -6,6 +6,7 @@
 
 - An agent can declare `capabilities.job_end_report`: `"sdk"` or `"agent"`.
 - For `"sdk"`, the SDK pushes a final `job_state` that a `job.start` or `step.awaiting.submit` handler answers. A `job.start` handler returns `start_job_run(...)` for work in the background.
+- The push carries the whole `job_state` (job fields, cases) and `removed_cases`, with `information.finished_at`. Studio may apply only part of the answer after it: put every result in `job_state` or `removed_cases`.
 - An agent with `job.start` and no value starts and logs a warning.
 - `supervaizer migrate` prints advice for such a registration.
 
