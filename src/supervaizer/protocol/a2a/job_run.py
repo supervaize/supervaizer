@@ -20,7 +20,7 @@ from inspect import isawaitable, iscoroutinefunction
 from typing import TYPE_CHECKING, Any
 
 from ...common import log
-from ...contracts import ActionRequest, ActionResult, CaseSnapshot, Effect
+from ...contracts import ActionRequest, ActionResult, Effect
 from ...controller_registry import Controller, resolve_controller
 from ...job_push import JobFinalError, StaleRevisionResult
 
@@ -307,7 +307,8 @@ async def _push(
     run: JobRun,
     patch: dict[str, Any],
     reason: str | None,
-    cases: list[CaseSnapshot] | None = None,
+    cases: list[Any] | None = None,
+    removed_cases: list[Any] | None = None,
 ) -> None:
     try:
         for _ in range(_FINAL_PUSH_ATTEMPTS):
@@ -322,6 +323,7 @@ async def _push(
                     job_id,
                     job=patch,
                     cases=cases,
+                    removed_cases=removed_cases,
                     reason=reason,
                     revision=account.next_job_revision(job_id),
                 )

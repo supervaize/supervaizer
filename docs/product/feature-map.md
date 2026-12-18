@@ -260,7 +260,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. For work in the background, return the answer of `start_job_run` from the handler, and push cases and steps from `work`.
   3. For work that ends in the request, return the final `job_state`.
   4. In `job.stop`, stop the work, push the last case state and return the final `job_state`.
-- Expected result: When the work ends, Studio gets one job push with `completed`, or `failed` when the work raises. For `"sdk"`, a final `job_state` of a `job.start` or `step.awaiting.submit` answer is pushed with its cases after the answer.
+- Expected result: When the work ends, Studio gets one job push with `completed`, or `failed` when the work raises. For `"sdk"`, a final `job_state` of a `job.start` or `step.awaiting.submit` answer is pushed after the answer with its job fields, cases, removed cases and `finished_at`.
 - Important states: With no value, an agent with `job.start` starts with a warning; 3.0.0 will refuse it. A `"sdk"` start that reports nothing logs one error per agent; no account logs one warning. `start_job_run` raises `ValueError` with no account, no `job_id` or another action. A newer accepted start, or an `ok` stop or complete, ends the run with no push; a refused or repeated start does not. A stale push is sent again at most 3 times. `job_final` ends the run.
 - Source: `src/supervaizer/protocol/a2a/job_run.py`, `src/supervaizer/protocol/a2a/job_report.py`, `src/supervaizer/controller_registry.py`, `src/supervaizer/examples/job_run_example.py`
 - Verification: `tests/test_job_run_helper.py`, `tests/test_job_end_report.py`, `tests/test_migrate.py`

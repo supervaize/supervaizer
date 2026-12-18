@@ -16,6 +16,8 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
 
 from ...common import log
 from ...contracts import ActionRequest, ActionResult
@@ -31,6 +33,8 @@ from .job_run import JobRun, _push, _push_on_its_way, closing_job_run
 _REPORTING_ACTIONS = frozenset({"job.start", "step.awaiting.submit"})
 # ``stopped`` is not here: it means "not started".
 _FINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+# Who the job is, not what happened to it: a push names the job in its source.
+_JOB_IDENTITY = frozenset({"id", "agent_slug", "mission_id", "source"})
 
 
 @dataclass
@@ -64,6 +68,10 @@ async def reporting_job_end(
     controller: Controller, request: ActionRequest
 ) -> AsyncIterator[Callable[[ActionResult], None]]:
     """``closing_job_run``, and then report the end that the answer holds."""
+    if _declared(controller, request.agent_slug) != "sdk":
+        async with closing_job_run(controller, request) as closing:
+            yield closing
+        return
     key = (request.agent_slug, request.job_id or "")
     order = controller.job_orders.setdefault(key, JobOrder())
     started = None
@@ -88,8 +96,7 @@ async def reporting_job_end(
                     return
                 if request.action == "job.start":
                     order.accepted = call
-                if _declared(controller, request.agent_slug) == "sdk":
-                    _report_answer(controller, request, result, order, call)
+                _report_answer(controller, request, result, order, call)
 
             yield answered
     finally:
@@ -159,7 +166,7 @@ def _report_answer(
         active.over = True
         run.old_push = _push_on_its_way(active)
     controller.job_runs[key] = run
-    cases = state.cases or None
+    patch, cases, removed_cases = _push_payload(result)
 
     async def send() -> None:
         if run.old_push is not None:
@@ -169,7 +176,7 @@ def _report_answer(
             await newer[0].wait()
         if order.accepted > call:
             return
-        await _push(account, job_id, run, {"status": status}, None, cases)
+        await _push(account, job_id, run, patch, None, cases, removed_cases)
 
     def drop(_: asyncio.Task[None]) -> None:
         if controller.job_runs.get(key) is run:
@@ -179,6 +186,25 @@ def _report_answer(
     controller.job_pushes.add(task)
     task.add_done_callback(controller.job_pushes.discard)
     task.add_done_callback(drop)
+
+
+def _push_payload(
+    result: ActionResult,
+) -> tuple[dict[str, Any], list[Any] | None, list[Any] | None]:
+    """The job patch, cases and removed cases of the push of an answer.
+
+    After the push, Studio may apply only part of the answer, so the push carries
+    every result of it, as the answer serializes it.
+    """
+    answer = result.model_dump(mode="json", exclude_none=True)
+    state = answer["job_state"]
+    patch = {k: v for k, v in state["job"].items() if k not in _JOB_IDENTITY}
+    information = patch.get("information")
+    information = dict(information) if isinstance(information, dict) else {}
+    information.setdefault("finished_at", datetime.now(UTC).isoformat())
+    patch["information"] = information
+    removed = answer.get("removed_cases") or state.get("removed_cases")
+    return patch, state.get("cases") or None, removed or None
 
 
 def _warn_once(

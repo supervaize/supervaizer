@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -28,7 +29,7 @@ from supervaizer.contracts import (
     build_agent_registration,
 )
 from supervaizer.protocol.a2a.controller import dispatch_json_rpc
-from supervaizer.protocol.a2a.job_report import reporting_job_end
+from supervaizer.protocol.a2a.job_report import JobOrder, reporting_job_end
 
 from .fake_controller import (
     AGENT_SLUG,
@@ -94,6 +95,8 @@ class Agent:
         self.status: str | None = "completed"
         self.stale = False
         self.gate: asyncio.Event | None = None
+        # Set when a handler waits on the gate.
+        self.held = asyncio.Event()
         self.work: Any = None
         built = build_controller(
             HandlerLog(), audience=f"supervaizer-server:{STUDIO_SERVER_PK}"
@@ -119,6 +122,7 @@ class Agent:
             return start_job_run(self.controller, request, self.work)
         status = self.status
         if self.gate is not None:
+            self.held.set()
             await self.gate.wait()
         if self.stale:
             return ActionResult(
@@ -157,9 +161,14 @@ class Agent:
         assert response.result is not None
         return response.result
 
-    async def run(self, action: str = "job.start", job_run: int | None = None) -> None:
+    async def run(
+        self,
+        action: str = "job.start",
+        job_run: int | None = None,
+        key: str | None = None,
+    ) -> None:
         """Run one call with no authorization, so that no other task runs first."""
-        body = action_body(action)
+        body = action_body(action, idempotency_key=key)
         request = ActionRequest.model_validate(
             body["params"] | {"job_id": self.job_id, "job_run": job_run}
         )
@@ -234,7 +243,7 @@ async def test_a_final_job_state_is_pushed_with_its_cases(
 
     assert answer["job_state"]["job"]["status"] == status
     [details] = pushes(studio)
-    assert details["job"] == {"status": status}
+    assert details["job"]["status"] == status
     assert [case["id"] for case in details["cases"]] == ["case-1"]
     assert details["revision"] > 0
 
@@ -311,6 +320,62 @@ async def test_a_run_of_start_job_run_reports_its_end_once(
     await agent.settle()
 
     assert statuses(studio) == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_the_push_carries_all_that_the_answer_job_state_carries(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    state = agent.state("completed")
+    state["job"] |= {
+        "information": {
+            "started_at": "2026-12-18T10:00:00+00:00",
+            "cost": {"total": 1.5},
+        },
+        "metadata": {"rows": 3},
+        "details": {"note": "done"},
+        "display": {"title": "Report"},
+    }
+    state["cases"][0] |= {
+        "cost": 1.5,
+        "steps": [{"id": "s1", "activity": "operation", "status": "completed"}],
+    }
+
+    async def handle(request: ActionRequest) -> dict[str, Any]:
+        return {"status": "ok", "job_state": state, "removed_cases": [{"id": "old"}]}
+
+    agent.controller.register_action("job.start", handle)
+    answer = await agent.call()
+    await agent.settle()
+
+    [details] = pushes(studio)
+    sent = dict(details["job"]["information"])
+    finished_at = sent.pop("finished_at")
+    answered = dict(answer["job_state"]["job"])
+    for identity in ("id", "agent_slug", "mission_id", "source"):
+        del answered[identity]
+    assert details["job"] | {"information": sent} == answered
+    assert datetime.fromisoformat(finished_at).tzinfo is not None
+    assert details["cases"] == answer["job_state"]["cases"]
+    assert details["removed_cases"] == answer["removed_cases"]
+
+
+@pytest.mark.asyncio
+async def test_the_finished_at_of_the_handler_is_kept(studio: respx.Route) -> None:
+    agent = Agent()
+    state = agent.state("failed")
+    state["job"]["information"] = {"finished_at": "2026-12-18T11:00:00+00:00"}
+
+    async def handle(request: ActionRequest) -> dict[str, Any]:
+        return {"status": "ok", "job_state": state}
+
+    agent.controller.register_action("job.start", handle)
+    await agent.call()
+    await agent.settle()
+
+    [details] = pushes(studio)
+    assert details["job"]["information"] == state["job"]["information"]
 
 
 # The missed report
@@ -452,7 +517,7 @@ async def test_a_late_answer_of_an_old_call_is_not_pushed(
     agent.status = "completed"
     agent.gate = gate = asyncio.Event()
     old = asyncio.create_task(agent.call("step.awaiting.submit"))
-    await asyncio.sleep(0.01)
+    await agent.held.wait()
 
     agent.gate = None
     agent.status = "in_progress"
@@ -484,7 +549,7 @@ async def test_a_refused_start_keeps_the_answer_that_is_still_coming(
     agent = Agent()
     agent.gate = gate = asyncio.Event()
     first = asyncio.create_task(agent.call(job_run=1))
-    await asyncio.sleep(0.01)
+    await agent.held.wait()
 
     async def refuse(request: ActionRequest) -> ActionResult:
         if answer == "stale":
@@ -507,7 +572,7 @@ async def test_a_repeated_start_keeps_the_answer_that_is_still_coming(
     agent = Agent()
     agent.gate = gate = asyncio.Event()
     first = asyncio.create_task(agent.call(job_run=1))
-    await asyncio.sleep(0.01)
+    await agent.held.wait()
 
     agent.gate = None
     agent.status = None
@@ -528,7 +593,7 @@ async def test_an_answer_waits_for_a_newer_start_that_is_not_answered(
     old_gate, new_gate = asyncio.Event(), asyncio.Event()
     agent.gate = old_gate
     old = asyncio.create_task(agent.call(job_run=1))
-    await asyncio.sleep(0.01)
+    await agent.held.wait()
 
     async def newer(request: ActionRequest) -> ActionResult:
         await new_gate.wait()
@@ -547,6 +612,209 @@ async def test_an_answer_waits_for_a_newer_start_that_is_not_answered(
     await agent.settle()
 
     assert statuses(studio) == ([] if accepted else ["completed"])
+
+
+# Which call is which, and what the report leaves behind
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "same"),
+    [
+        ((1, None), (1, None), True),
+        ((None, "a"), (None, "a"), True),
+        ((1, "a"), (2, "a"), False),
+        ((None, "a"), (None, "b"), False),
+        ((None, None), (None, None), False),
+        ((1, None), (None, None), False),
+    ],
+)
+def test_the_call_of_a_start(
+    first: tuple[int | None, str | None],
+    second: tuple[int | None, str | None],
+    same: bool,
+) -> None:
+    order = JobOrder()
+
+    def receive(job_run: int | None, key: str | None) -> int:
+        body = action_body(idempotency_key=key)
+        return order.receive_start(
+            ActionRequest.model_validate(body["params"] | {"job_run": job_run})
+        )
+
+    assert receive(*first) == 1
+    assert receive(*second) == (1 if same else 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("job_run", "key"), [(1, None), (None, "start-1")])
+async def test_a_repeated_start_keeps_a_report_that_is_not_sent(
+    job_run: int | None, key: str | None, studio: respx.Route
+) -> None:
+    agent = Agent()
+
+    await agent.run(job_run=job_run, key=key)
+    agent.status = None
+    await agent.run(job_run=job_run, key=key)
+    await agent.settle()
+
+    assert statuses(studio) == ["completed"]
+    assert agent.controller.job_runs == {}
+
+
+@pytest.mark.asyncio
+async def test_a_newer_answer_replaces_a_report_that_is_not_sent(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    await agent.run()
+
+    agent.status = "failed"
+    await agent.run("step.awaiting.submit")
+    await agent.settle()
+
+    assert statuses(studio) == ["failed"]
+
+
+@pytest.mark.asyncio
+async def test_a_newer_answer_goes_out_after_the_report_on_its_way(
+    studio: respx.Route,
+) -> None:
+    sending, landed = asyncio.Event(), asyncio.Event()
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if json.loads(request.content)["event_type"] == PUSH and not sending.is_set():
+            sending.set()
+            await landed.wait()
+        return handshake_response(request)
+
+    studio.mock(side_effect=slow)
+    agent = Agent()
+    await agent.call()
+    await sending.wait()
+
+    agent.status = "failed"
+    await agent.call("step.awaiting.submit")
+    await asyncio.sleep(0.05)
+    assert len(agent.controller.job_pushes) == 2
+    assert statuses(studio) == []  # the second push waits for the first one
+    landed.set()
+    await agent.settle()
+
+    assert statuses(studio) == ["completed", "failed"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_still_works_reports_its_own_end(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    ends = asyncio.Event()
+
+    async def work() -> None:
+        await ends.wait()
+
+    agent.work = work
+    await agent.call()
+
+    await agent.call("step.awaiting.submit")
+    assert agent.controller.job_pushes == set()
+
+    ends.set()
+    await agent.settle()
+    assert statuses(studio) == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_a_final_job_state_with_start_job_run_is_not_pushed_twice(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+
+    async def handle(request: ActionRequest) -> ActionResult:
+        answer = start_job_run(agent.controller, request, lambda: None)
+        await agent.settle()  # the run is over and forgotten
+        return ActionResult.model_validate(
+            answer.model_dump() | {"job_state": agent.state("completed")}
+        )
+
+    agent.controller.register_action("job.start", handle)
+    await agent.call()
+    await agent.settle()
+
+    assert statuses(studio) == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_a_job_state_of_another_job_is_not_pushed(
+    studio: respx.Route, logged: list[str]
+) -> None:
+    agent = Agent()
+    state = agent.state("completed")
+    state["job"]["id"] = "another"
+
+    async def handle(request: ActionRequest) -> dict[str, Any]:
+        return {"status": "ok", "job_state": state}
+
+    agent.controller.register_action("job.start", handle)
+    await agent.call()
+    await agent.settle()
+
+    assert pushes(studio) == []
+    assert any(f"job_id={agent.job_id}" in line for line in logged)
+
+
+@pytest.mark.asyncio
+async def test_a_request_with_no_job_id_takes_it_from_the_job_state(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    request = ActionRequest.model_validate(action_body()["params"])
+
+    async with reporting_job_end(agent.controller, request) as answered:
+        answered(await agent.handle(request))
+    await agent.settle()
+
+    [event] = events_of(studio, PUSH)
+    assert event["source"]["job"] == agent.job_id
+
+
+@pytest.mark.asyncio
+async def test_removed_cases_of_the_job_state_and_datetimes_are_pushed(
+    studio: respx.Route,
+) -> None:
+    agent = Agent()
+    state = agent.state("completed")
+    state["removed_cases"] = [{"id": "old"}]
+    state["cases"][0]["started_at"] = datetime(2026, 12, 18, tzinfo=UTC)
+
+    async def handle(request: ActionRequest) -> dict[str, Any]:
+        return {"status": "ok", "job_state": state}
+
+    agent.controller.register_action("job.start", handle)
+    await agent.call()
+    await agent.settle()
+
+    [details] = pushes(studio)
+    assert details["removed_cases"] == [{"id": "old"}]
+    assert details["cases"][0]["started_at"].startswith("2026-12-18T00:00:00")
+
+
+@pytest.mark.asyncio
+async def test_the_logs_name_the_agent_the_doc_and_the_level(
+    studio: respx.Route, logged: list[str]
+) -> None:
+    missed_start = Agent()
+    missed_start.status = None
+    await missed_start.call()
+    no_account = Agent(account=False)
+    await no_account.run()
+
+    [missed_line] = missed(logged)
+    [account_line] = [line for line in logged if "has no account" in line]
+    for line, level in ((missed_line, "ERROR"), (account_line, "WARNING")):
+        assert level in line
+        assert f"'{AGENT_SLUG}'" in line
+        assert "#report-the-end-of-a-run" in line
 
 
 # The outbound channel
@@ -573,3 +841,15 @@ async def test_the_channel_pushes_the_end_of_a_run(studio: respx.Route) -> None:
 
 def test_the_core_manifest_holds_the_report() -> None:
     assert "protocol/a2a/job_report.py" in MODULES
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [None, "agent"])
+async def test_no_call_order_is_kept_for_the_other_agents(
+    mode: str | None, studio: respx.Route
+) -> None:
+    agent = Agent(mode)
+
+    await agent.call()
+
+    assert agent.controller.job_orders == {}

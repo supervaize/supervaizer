@@ -1016,7 +1016,7 @@ Without the value the agent starts and logs a warning. **Supervaizer 3.0.0 will 
 
 For `"sdk"`:
 
-- When a `job.start` or `step.awaiting.submit` answer is `ok`, not `stale_run`, and its `job_state.job.status` is `completed`, `failed` or `cancelled`, the SDK pushes that status and the cases after the answer. You write no push code. `stopped` means "not started" and is not pushed.
+- When a `job.start` or `step.awaiting.submit` answer is `ok`, not `stale_run`, and its `job_state.job.status` is `completed`, `failed` or `cancelled`, the SDK pushes that `job_state` after the answer: the job fields, the cases and `removed_cases`, with `information.finished_at` set to the time of the push when you give none. You write no push code. After this push, Studio may apply only part of the answer, so put every result in `job_state` or `removed_cases`. A push does not set `job.display` or other keys that a job patch does not have, and Studio merges `metadata` where an answer replaces it. `stopped` means "not started" and is not pushed.
 - A `job.stop` or `job.complete` answer is not pushed: Studio applies it.
 - A `job.start` answered `ok` with no run of `start_job_run`, and a state that is not final and not `awaiting`, logs one error per agent.
 - A push needs an account. Without one, the SDK logs one warning.
