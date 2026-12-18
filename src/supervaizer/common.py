@@ -16,6 +16,7 @@ import base64
 import builtins
 import json
 import os
+import re
 import sys
 import traceback
 from collections.abc import Callable
@@ -178,6 +179,17 @@ class ApiResult:
         return json.dumps(self.dict)
 
 
+# The id of an answer of Studio is a short token. Anything else can be quoted text.
+_PLAIN_ID = re.compile(r"[A-Za-z0-9._:-]{1,80}")
+
+
+def _loggable_id(value: Any) -> str:
+    """Return the id as a log field, or only its length when it is not a plain id."""
+    if isinstance(value, str) and _PLAIN_ID.fullmatch(value):
+        return value
+    return f"<id_chars={len(str(value))}>"
+
+
 class ApiSuccess(ApiResult):
     """
     ApiSuccess is a class that extends ApiResult.
@@ -202,7 +214,7 @@ class ApiSuccess(ApiResult):
             detail = {"object": decoded}
             id = decoded.get("id") or None
             if id is not None:
-                log_message += f"{message} : {id}"
+                log_message += f"{message} : {_loggable_id(id)}"
             else:
                 log_message += f"{message}"
         else:

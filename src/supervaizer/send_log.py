@@ -26,6 +26,8 @@ _NUMBER_KEYS = ("revision", "index")
 _MAX_ID_CHARS = 80
 _MAX_IDS = 10
 _MAX_MESSAGE_CHARS = 300
+# These errors come before any byte of an answer: the text is not from Studio.
+_NO_ANSWER_ERRORS = (httpx.ConnectError, httpx.TimeoutException)
 # The error code of Studio is a short word. Anything else can be quoted text.
 _ERROR_CODE = re.compile(r"[a-z0-9_.-]{1,64}")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -43,9 +45,13 @@ def describe_failed_send(
             parts.append(f"code={code}")
     parts.append(f"url={url}")
     parts.append(f"error={type(error).__name__}")
-    # The text of a status error holds the reason phrase that Studio sent.
-    if not isinstance(error, httpx.HTTPStatusError):
+    # The text of a status error holds the reason phrase of Studio. The text of
+    # a protocol or decoding error can quote the bytes of a malformed answer.
+    # Only an error that fails before Studio answers keeps its text.
+    if isinstance(error, _NO_ANSWER_ERRORS):
         parts.append(f"message={str(error)[:_MAX_MESSAGE_CHARS]!r}")
+    elif not isinstance(error, httpx.HTTPStatusError):
+        parts.append(f"message_chars={len(str(error))}")
     parts.append(f"payload_bytes={payload_bytes(payload)}")
     return " ".join(parts)
 
