@@ -95,3 +95,12 @@ async def test_a_stale_answer_entry_goes_when_the_job_ends(account: Account) -> 
             await account.push_job_update("job-7", revision=5, cases=[])
 
     assert key not in job_push._revisions
+
+
+def test_an_entry_ahead_of_the_clock_is_not_evicted() -> None:
+    job_push._raise_job_revision(("u", "w", "ahead"), 10**15)
+    for number in range(job_push._MAX_REVISIONS + 50):
+        job_push.next_job_revision("u", "w", f"job-{number}")
+
+    assert job_push._revisions[("u", "w", "ahead")] == 10**15
+    assert job_push.next_job_revision("u", "w", "ahead") == 10**15 + 1

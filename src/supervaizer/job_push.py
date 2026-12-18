@@ -28,9 +28,10 @@ from .event import Event
 
 # Last revision per (api_url, workspace_id, job_id), for every Account instance
 # of the process. An entry goes when Studio says the job has ended. At
-# _MAX_REVISIONS entries, the job that was used longest ago goes. A job that
-# lost its entry restarts from the clock, which is never lower than a revision
-# that this process pushed.
+# _MAX_REVISIONS entries, the jobs that were used longest ago go, but only those
+# whose revision is below the clock: a job that lost its entry restarts from the
+# clock, so its next revision is still higher. A revision ahead of the clock
+# (learned from a stale answer) stays until the clock passes it.
 _MAX_REVISIONS = 1024
 _revisions: OrderedDict[tuple[str, str, str], int] = OrderedDict()
 _revisions_lock = threading.Lock()
@@ -62,8 +63,14 @@ def _store_revision(key: tuple[str, str, str], revision: int) -> None:
     """Set the revision of a job. The caller holds ``_revisions_lock``."""
     _revisions[key] = revision
     _revisions.move_to_end(key)
-    while len(_revisions) > _MAX_REVISIONS:
-        _revisions.popitem(last=False)
+    # Drop only an entry that the clock has passed: the next revision of that
+    # job is then still higher. An entry ahead of the clock stays until it is.
+    now = time.time_ns() // 1_000_000
+    for old in list(_revisions):
+        if len(_revisions) <= _MAX_REVISIONS:
+            break
+        if _revisions[old] < now:
+            del _revisions[old]
 
 
 class JobFinalError(RuntimeError):
