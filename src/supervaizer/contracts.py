@@ -47,6 +47,11 @@ WORKSPACE_BINDING_CREATE_SURFACE = "workspace_binding.create"
 AGENT_REFRESH_ACTION = "agent.refresh"
 AGENT_REFRESH_EFFECT = "agent.refreshed"
 RULE_CHECKPOINT_RESUME_ACTION = "rule.checkpoint.resume"
+CHAT_MESSAGE_ACTION = "job.message"
+CHAT_STOP_ACTION = "job.message.stop"
+CHAT_BUSY_CODE = "chat.busy"
+CHAT_MESSAGE_MAX_CHARS = 64_000
+CHAT_DEFAULT_MAX_MESSAGE_CHARS = 16_000
 AGENT_CUSTOM_ACTION_PREFIX = "agent.custom."
 _AGENT_CUSTOM_METHOD_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _BASE64URL_RE = re.compile(r"^[A-Za-z0-9_-]*={0,2}$")
@@ -130,6 +135,8 @@ class EventType(StrEnum):
     JOB_UPDATED = "supervaizer.job.updated"
     JOB_REFRESH_REQUESTED = "supervaizer.job.refresh_requested"
     EFFECT = "supervaizer.effect"
+    CHAT_DELTA = "supervaizer.chat.delta"
+    CHAT_MESSAGE = "supervaizer.chat.message"
 
 
 class MissionContext(ContractModel):
@@ -675,6 +682,31 @@ class SurfaceDefinition(ContractModel):
         return _strip_display_text(value)
 
 
+class ChatCapability(ContractModel):
+    """The agent talks with people: one thread is one job.
+
+    It needs the declared actions `job.start` and `job.message`. The optional
+    action `job.message.stop` lets a person stop the running turn.
+    """
+
+    max_message_chars: int = Field(
+        default=CHAT_DEFAULT_MAX_MESSAGE_CHARS,
+        ge=1,
+        le=CHAT_MESSAGE_MAX_CHARS,
+        description=(
+            "The longest message of a person that the agent takes, in characters. "
+            "Studio refuses a longer text before it sends it."
+        ),
+    )
+    streams: bool = Field(
+        default=True,
+        description=(
+            "Whether the agent sends `supervaizer.chat.delta` events before the "
+            "`supervaizer.chat.message` that ends a reply."
+        ),
+    )
+
+
 class AgentCapabilities(ContractModel):
     surfaces: list[str] = Field(default_factory=list)
     surface_definitions: list[SurfaceDefinition] = Field(
@@ -704,6 +736,14 @@ class AgentCapabilities(ContractModel):
             "code of the agent pushes it. 3.0.0 will require it with job.start."
         ),
     )
+    chat: ChatCapability | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "Set when the agent is a chat agent: Studio shows it as a chat, and "
+            "one thread is one job. Omitted from the registration when not set."
+        ),
+    )
 
     @field_validator("actions", mode="before")
     @classmethod
@@ -722,6 +762,7 @@ class AgentCapabilities(ContractModel):
         _add_rule_checkpoint_resume_action(self)
         _validate_scheduled_start_action(self)
         _validate_job_end_report_action(self)
+        _validate_chat_actions(self)
         if self.encrypted_job_parameters and not any(
             action.id == "job.start" for action in self.actions
         ):
@@ -881,6 +922,23 @@ def _validate_job_end_report_action(capabilities: AgentCapabilities) -> None:
     ):
         raise ValueError(
             "capabilities.job_end_report requires a declared job.start action"
+        )
+
+
+def _validate_chat_actions(capabilities: AgentCapabilities) -> None:
+    """Require the actions that a chat needs: a thread starts and takes messages."""
+    if capabilities.chat is None:
+        return
+    declared = {action.id for action in capabilities.actions}
+    missing = [
+        action
+        for action in ("job.start", CHAT_MESSAGE_ACTION)
+        if action not in declared
+    ]
+    if missing:
+        raise ValueError(
+            "capabilities.chat requires the declared actions job.start and "
+            f"{CHAT_MESSAGE_ACTION}; missing: {', '.join(missing)}"
         )
 
 
@@ -1591,6 +1649,7 @@ def build_agent_registration(
     scheduled_start: bool = False,
     encrypted_job_parameters: bool = False,
     job_end_report: Literal["sdk", "agent"] | None = None,
+    chat: ChatCapability | dict[str, Any] | None = None,
     presentation: AgentPresentation | dict[str, Any] | None = None,
     job_policy: JobPolicy | dict[str, Any] | None = None,
     a2ui_version: str = SUPERVAIZER_A2UI_VERSION,
@@ -1672,6 +1731,7 @@ def build_agent_registration(
             scheduled_start=scheduled_start,
             encrypted_job_parameters=encrypted_job_parameters,
             job_end_report=job_end_report,
+            chat=_contract_or_none(chat, ChatCapability),
         ),
         presentation=presentation_definition,
         job_policy=job_policy_definition,
@@ -2125,6 +2185,16 @@ class ActionResult(ContractModel):
     status: Literal["ok", "error"]
     effects: list[Effect] = Field(default_factory=list)
     job_state: JobStateSnapshot | None = None
+    errors: list[Any] = Field(
+        default_factory=list,
+        exclude_if=_is_empty,
+        description=(
+            "Why a `status: error` answer failed: objects with `code` and "
+            "`message`. For example `chat.busy`, or `idempotency_conflict` of a "
+            "`job.start`. Omitted when empty. Not typed per item: agents sent "
+            "this field before it was declared."
+        ),
+    )
     replay_safety: ReplaySafetyMetadata | None = None
     # dict first, left to right: see JobSetupPolicy.plan.
     setup_plan: dict[str, Any] | SetupPlan | None = Field(

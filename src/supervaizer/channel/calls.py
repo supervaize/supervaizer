@@ -26,6 +26,7 @@ from ..protocol.a2a.controller import (
     prepare_json_rpc,
 )
 from .dedupe import (
+    JOB_MESSAGE_TTL_SECONDS,
     JOB_START_TTL_SECONDS,
     REQUEST_TTL_SECONDS,
     DedupeStore,
@@ -174,8 +175,10 @@ class CallRunner:
             return _store_failure(rpc_id), None
         if cached is not None:
             return cached, None
-        job_key = _job_start_key(frame.body)
-        execution = self._execution(frame, prepared, job_key or request_key, job_key)
+        job_key = _idempotency_key(frame.body)
+        execution = self._execution(
+            frame, prepared, job_key[0] if job_key else request_key, job_key
+        )
         return {**await execution, "id": rpc_id}, request_key
 
     def _execution(
@@ -183,7 +186,7 @@ class CallRunner:
         frame: RequestFrame,
         prepared: PreparedCall,
         key: str,
-        job_key: str | None,
+        job_key: tuple[str, float] | None,
     ) -> asyncio.Task[dict[str, Any]]:
         running = self._running.get(key)
         if running is None:
@@ -193,11 +196,14 @@ class CallRunner:
         return running
 
     async def _execute(
-        self, frame: RequestFrame, prepared: PreparedCall, job_key: str | None
+        self,
+        frame: RequestFrame,
+        prepared: PreparedCall,
+        job_key: tuple[str, float] | None,
     ) -> dict[str, Any]:
         if job_key is not None:
             try:
-                cached = await self._lookup(job_key)
+                cached = await self._lookup(job_key[0])
             except Exception:
                 log.exception("[Channel] Dedupe store read failed. id={}", frame.id)
                 return _store_failure(frame.body.get("id"))
@@ -208,9 +214,10 @@ class CallRunner:
         except Exception:
             log.exception("[Channel] Dispatch failed. id={}", frame.id)
             return _dispatch_failure(frame.body.get("id"))
-        # A failed job.start is not kept: Studio may try the same key again.
+        # A failed job.start or job.message is not kept: Studio may try the same
+        # key again. A job.message that got chat.busy is such an answer.
         if job_key is not None and body.get("result", {}).get("status") == "ok":
-            await self._remember(job_key, body, JOB_START_TTL_SECONDS)
+            await self._remember(job_key[0], body, job_key[1])
         return body
 
     async def _lookup(self, key: str) -> dict[str, Any] | None:
@@ -257,24 +264,33 @@ def _store_failure(rpc_id: Any) -> dict[str, Any]:
     return error_body(rpc_id, "Dedupe store failed", code="dedupe_store_failed")
 
 
-def _job_start_key(body: dict[str, Any]) -> str | None:
-    """Return the dedupe key of a ``job.start`` with an ``idempotency_key``."""
+# Actions that the channel deduplicates by ``idempotency_key``, and for how long.
+_IDEMPOTENT_ACTIONS = {
+    "job.start": JOB_START_TTL_SECONDS,
+    "job.message": JOB_MESSAGE_TTL_SECONDS,
+}
+
+
+def _idempotency_key(body: dict[str, Any]) -> tuple[str, float] | None:
+    """Return the dedupe key and time to live of a ``job.start`` or ``job.message``.
+
+    The call needs an ``idempotency_key``. The key holds the action name, the
+    workspace id, the agent slug and the idempotency key; its ``job.start`` form
+    did not change.
+    """
     if body.get("method") != SUPERVAIZER_ACTION_INVOKE_METHOD:
         return None
     params = body.get("params")
     if not isinstance(params, dict):
         return None
     action = params.get("action_request", params)
-    if not isinstance(action, dict) or action.get("action") != "job.start":
+    if not isinstance(action, dict) or action.get("action") not in _IDEMPOTENT_ACTIONS:
         return None
     idempotency_key = action.get("idempotency_key")
     if not isinstance(idempotency_key, str) or not idempotency_key:
         return None
     workspace = action.get("workspace")
     workspace_id = workspace.get("id") if isinstance(workspace, dict) else None
-    return json.dumps([
-        "job.start",
-        workspace_id,
-        action.get("agent_slug"),
-        idempotency_key,
-    ])
+    name = action["action"]
+    key = json.dumps([name, workspace_id, action.get("agent_slug"), idempotency_key])
+    return key, _IDEMPOTENT_ACTIONS[name]

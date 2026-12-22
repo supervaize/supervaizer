@@ -8,7 +8,7 @@
 
 Studio answers HTTP 409 with ``code``: ``job_final`` when the job has ended, or
 ``stale_revision`` when it holds a newer push. ``job_final`` also answers a
-refresh request. Every other answer is a plain HTTP error. A controller reads
+refresh request and a chat event. Every other answer is a plain HTTP error. A controller reads
 ``code`` and ignores fields that it does not know.
 """
 
@@ -35,6 +35,14 @@ from .event import Event
 _MAX_REVISIONS = 1024
 _revisions: OrderedDict[tuple[str, str, str], int] = OrderedDict()
 _revisions_lock = threading.Lock()
+# Studio answers ``job_final`` to these events when the job has ended. A chat
+# event never gets ``stale_revision``: it holds no revision.
+_JOB_EVENT_TYPES = frozenset({
+    EventType.JOB_UPDATED,
+    EventType.JOB_REFRESH_REQUESTED,
+    EventType.CHAT_DELTA,
+    EventType.CHAT_MESSAGE,
+})
 # A final status of Studio is a short word. Anything else can be quoted text.
 _STATUS_WORD = re.compile(r"[a-z0-9_]{1,32}")
 
@@ -147,7 +155,7 @@ def rejected_job_push(
     Raises:
         JobFinalError: when Studio says that the job has ended.
     """
-    if event.type not in {EventType.JOB_UPDATED, EventType.JOB_REFRESH_REQUESTED}:
+    if event.type not in _JOB_EVENT_TYPES:
         return None
     if (
         not isinstance(error, httpx.HTTPStatusError)
@@ -166,7 +174,7 @@ def rejected_job_push(
         log.info(f"[Job push] {_final_log_text(final)}")
         # The HTTP error adds nothing, and its text would end up in tracebacks.
         raise final from None
-    # Studio answers a refresh request only with job_final.
+    # Studio answers a refresh request or a chat event only with job_final.
     if code != "stale_revision" or event.type != EventType.JOB_UPDATED:
         return None
     current = body.get("current_revision")

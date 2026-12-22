@@ -734,6 +734,8 @@ Common action IDs:
 | `job.start` | Commit a new Job and start agent work. |
 | `job.stop` | Stop or cancel agent work. |
 | `job.sync` | Return a convergent state snapshot for Studio. |
+| `job.message` | Chat agents: a later message of a person in a thread. Answer `ok` at once, one turn at a time, repeat-safe by `idempotency_key` (`msg:<message id>`). See [Chat agents](2026_12_CHAT_AGENTS.md). |
+| `job.message.stop` | Chat agents, optional: stop the running turn of the message in `input.message_id`. |
 | `step.awaiting.submit` | Submit operator input for a HITL step. |
 | `context.assign` | Assign a frozen Studio context selection to a job; agent fetches content via `ContextClient` and stores provenance (`ref`, `version`, `hash`, `synced_at`). |
 | `resource.<id>.<operation>` | Run a resource operation. |
@@ -948,6 +950,8 @@ Studio does not poll a running job. The agent pushes its progress with two contr
 | `supervaizer.job.updated` | `push_job_update(job_id, job=, cases=, removed_cases=, reason=, revision=)` | Push a job, case and step patch. Studio applies it and updates the open job page. |
 | `supervaizer.job.refresh_requested` | `request_job_refresh(job_id, input=, reason=)` | Ask Studio to call `job.sync`. `input` becomes the `job.sync` input. |
 
+A chat agent also sends `supervaizer.chat.delta` and `supervaizer.chat.message`, with `Account.push_chat_delta` and `Account.push_chat_message`. They hold no `revision`. See [Chat agents](2026_12_CHAT_AGENTS.md#events).
+
 Each method has a `_sync` variant for sync-only code. Local mode sends nothing.
 
 ```python
@@ -1141,7 +1145,7 @@ Confirming a setup (`job.start`) must be safe to retry. These rules are part of 
 
 - The **operation key** is `ActionRequest.idempotency_key`. Studio's `job_setup` already requires it on preview and confirm; it stays the same value across preview, confirm and every retry.
 - The **identities** are `mission_id` and `job_id`, allocated by Studio before confirm and sent unchanged on every retry.
-- Agent rules for `job.start`: same key + same identities → return the original result, create nothing. Same key + different input or identities → `status: "error"` with `errors[0].code = "idempotency_conflict"`. Result sets `replay_safety.strictly_idempotent_response = True`.
+- Agent rules for `job.start`: same key + same identities → return the original result, create nothing. Same key + different input or identities → `status: "error"` with top-level `errors[0].code = "idempotency_conflict"` (`ActionResult.errors`, a list that is left out when empty). Result sets `replay_safety.strictly_idempotent_response = True`.
 - Client rules after an uncertain result (timeout, expired token): reuse the same key and identities. Never mint a new key for a retry. Resolve the outcome before offering a new setup.
 - Conformance helper in the SDK test utilities: `assert_confirm_idempotent(handler, request)` (exported from `supervaizer`, implemented in `supervaizer.testing`) calls the handler twice and asserts equal results and no new effects on the second call. Agents must ship a test that calls it.
 

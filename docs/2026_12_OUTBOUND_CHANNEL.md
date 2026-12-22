@@ -85,13 +85,13 @@ Studio closes the socket on a frame above 64 KiB that is not a `response`. The c
 | Key | Applies to | Kept |
 | --- | --- | --- |
 | `request.id` | every request | 150 s |
-| `idempotency_key`, with workspace and agent | `job.start` only | 24 h, when the result has `status: ok` |
+| `idempotency_key`, with workspace and agent | `job.start` and `job.message` only | 24 h, when the result has `status: ok` |
 
-`job.sync` and generic actions are never deduplicated by `idempotency_key`. A `job.start` that fails, or that answers `status: error`, is not kept, so Studio can try the same key again. The SDK checks the workspace token of each request before it reads the store or joins a running call, so a repeat needs a valid token too. A refused request gets the refusal, and nothing is stored for it. A stored answer is bound to the request id, method, workspace id, agent slug and action or surface.
+`job.sync` and other generic actions are never deduplicated by `idempotency_key`. The key holds the action name, so a `job.start` and a `job.message` with one `idempotency_key` do not merge. A `job.start` or `job.message` that fails, or that answers `status: error` (`chat.busy` included), is not kept, so Studio can try the same key again. The SDK checks the workspace token of each request before it reads the store or joins a running call, so a repeat needs a valid token too. A refused request gets the refusal, and nothing is stored for it. A stored answer is bound to the request id, method, workspace id, agent slug and action or surface.
 
 A stale answer to a `job.start` has `status: ok`, so it is kept like any other. Studio can send one automatic `job.stop` for a closed run, and send it again after a reconnect: apply the [run number rules](2026_05_SUPERVAIZER.md#run-number-and-stale-runs).
 
-The default `MemoryDedupeStore` is lost when the process stops. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs. When it raises on `put`, the SDK logs the error and keeps that answer in the process memory until it expires or the process stops.
+The default `MemoryDedupeStore` holds at most 100,000 entries (`max_entries`). It drops expired entries on each write. When a write would pass the bound, it drops the entries that were written first, and logs one warning for the store: a repeat of a dropped key runs again. The memory store is lost when the process stops, and a durable store has no such bound. A host that must not start a job twice across restarts passes a durable store. A crash during a `job.start` handler leaves no entry. When the store raises on `get`, the request gets a JSON-RPC error and no handler runs. When it raises on `put`, the SDK logs the error and keeps that answer in the process memory until it expires or the process stops.
 
 ## Frames, deadline and reconnect
 
@@ -134,7 +134,7 @@ Every other close or network failure leads to a reconnect.
 
 `StudioEventSink` posts each dispatch event to `ctrl-events` with the controller credential, in order, without delaying the action result. A failed or dropped event is logged and counted in `failed_event_count`. It is not an outbox: nothing is retried. Studio currently stores `supervaizer.effect` events and does not act on them; the action response carries the same effects.
 
-Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`.
+Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`. A chat agent sends `supervaizer.chat.delta` and `supervaizer.chat.message` with `account.push_chat_delta` and `account.push_chat_message`, in the same way and with no `revision`: see [Chat agents](2026_12_CHAT_AGENTS.md).
 
 The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. Take it from `account.next_job_revision(job_id)`: the host needs no counter of its own (see [Job revision](2026_05_SUPERVAIZER.md#job-revision)). `push_job_update` does not add it by itself (the [`Case` calls](2026_05_SUPERVAIZER.md#cases-sent-with-the-case-api) do): an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
 

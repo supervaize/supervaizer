@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from .__version__ import VERSION
 from .case_snapshot import case_snapshot
+from .chat import ChatDeltaDetails, ChatMessageDetails, ChatMessageStatus
 from .common import SvBaseModel
 from .contracts import CaseSnapshot, EventType
 from .lifecycle import EntityStatus
@@ -218,6 +219,67 @@ class JobRefreshRequestedEvent(Event):
             source=_job_event_source(job_id),
             object_type="job",
             details=details,
+        )
+
+
+class ChatDeltaEvent(Event):
+    """Send the new part of a streamed chat reply to Studio.
+
+    Tests in tests/test_chat_events.py
+    """
+
+    def __init__(
+        self,
+        job_id: str,
+        account: Any,
+        *,
+        reply_to: str,
+        message_id: str,
+        seq: int,
+        text: str,
+    ) -> None:
+        details = ChatDeltaDetails(
+            reply_to=reply_to, message_id=message_id, seq=seq, text=text
+        )
+        super().__init__(
+            type=EventType.CHAT_DELTA,
+            account=account,
+            source=_job_event_source(job_id),
+            object_type="job",
+            details=details.model_dump(mode="json"),
+        )
+
+
+class ChatMessageEvent(Event):
+    """Send the full chat message of the agent to Studio. Studio stores it.
+
+    Tests in tests/test_chat_events.py
+    """
+
+    def __init__(
+        self,
+        job_id: str,
+        account: Any,
+        *,
+        reply_to: str,
+        message_id: str,
+        text: str,
+        status: ChatMessageStatus = "done",
+        awaiting_reply: bool = False,
+    ) -> None:
+        details = ChatMessageDetails(
+            reply_to=reply_to,
+            message_id=message_id,
+            text=text,
+            status=status,
+            awaiting_reply=awaiting_reply,
+        )
+        super().__init__(
+            type=EventType.CHAT_MESSAGE,
+            account=account,
+            source=_job_event_source(job_id),
+            object_type="job",
+            details=details.model_dump(mode="json"),
         )
 
 

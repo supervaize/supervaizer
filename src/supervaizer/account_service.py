@@ -36,6 +36,7 @@ from .contracts import (
     ConsumptionReceipt,
     ConsumptionReport,
     ConsumptionReportResponse,
+    EventType,
 )
 from .job_push import rejected_job_push
 from .logging_interface import is_server_install
@@ -162,7 +163,11 @@ def _event_success(event: "Event", response: httpx.Response) -> ApiSuccess:
     result = ApiSuccess(
         message=f"POST Event {event.type.name} sent", detail=response.text
     )
-    log.success(result.log_message)
+    # A reply streams up to 4 deltas per second: they log at debug level only.
+    if event.type == EventType.CHAT_DELTA:
+        log.debug(result.log_message)
+    else:
+        log.success(result.log_message)
     return result
 
 
