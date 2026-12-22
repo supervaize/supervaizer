@@ -16,7 +16,7 @@ import respx
 from supervaizer.channel import MemoryDedupeStore, calls
 from supervaizer.protocol.a2a.controller import PreparedCall
 
-from .fake_controller import HandlerLog, action_body, build_controller
+from .fake_controller import HandlerLog, action_body, build_controller, signed_token
 from .fake_studio import FakeStudio, Running, mock_events, until
 
 pytestmark = pytest.mark.asyncio
@@ -27,6 +27,8 @@ REQUEST_KEY = (
     '"embedded-agent", "job.start"]'
 )
 JOB_KEY = '["job.start", "workspace-1", "embedded-agent", "job:7:start"]'
+MESSAGE_KEY = '["job.message", "workspace-1", "embedded-agent", "msg:m-1"]'
+MESSAGE_TOKEN_SCOPES = ("job.message",)
 
 
 @pytest.fixture(autouse=True)
@@ -148,12 +150,25 @@ async def test_an_empty_idempotency_key_merges_nothing() -> None:
     assert handler.calls == ["job.start", "job.start"]
 
 
-def test_the_job_start_key_without_a_workspace_or_a_text_key() -> None:
+async def test_the_job_start_key_without_a_workspace_or_a_text_key() -> None:
     body = action_body(idempotency_key="k")
     del body["params"]["workspace"]
-    assert calls._job_start_key(body) == '["job.start", null, "embedded-agent", "k"]'
+    assert calls._idempotency_key(body) == (
+        '["job.start", null, "embedded-agent", "k"]',
+        24 * 3600.0,
+    )
     body["params"]["idempotency_key"] = 7
-    assert calls._job_start_key(body) is None
+    assert calls._idempotency_key(body) is None
+
+
+async def test_the_job_message_key_has_the_action_name_and_a_day() -> None:
+    body = action_body("job.message", idempotency_key="msg:m-1")
+    assert calls._idempotency_key(body) == (MESSAGE_KEY, 24 * 3600.0)
+
+
+@pytest.mark.parametrize("action", ["job.sync", "job.stop", "job.message.stop"])
+async def test_other_actions_have_no_idempotency_key(action: str) -> None:
+    assert calls._idempotency_key(action_body(action, idempotency_key="k")) is None
 
 
 class NoJobKeyReads(MemoryDedupeStore):
@@ -242,3 +257,197 @@ async def test_a_late_request_that_shares_a_run_keeps_its_own_rpc_id() -> None:
     assert (stored["id"], stored["body"]["id"]) == ("req-b", "rpc-b")
     assert stored["body"]["result"]["status"] == "ok"
     assert handler.calls == ["job.start"]
+
+
+def message_controller(handler: HandlerLog) -> Any:
+    controller = build_controller(handler)
+    controller.register_action("job.message", handler)
+    return controller
+
+
+async def send_message(
+    connection: Any, request_id: str, key: str = "msg:m-1"
+) -> dict[str, Any]:
+    await connection.request(
+        request_id,
+        action_body("job.message", idempotency_key=key),
+        token=signed_token(*MESSAGE_TOKEN_SCOPES),
+    )
+    response: dict[str, Any] = await connection.response()
+    return response
+
+
+async def test_a_job_message_is_stored_under_both_keys_with_their_lifetimes() -> None:
+    store = RecordingStore()
+    async with (
+        FakeStudio() as studio,
+        Running(
+            studio, message_controller(HandlerLog()), dedupe_store=store
+        ) as running,
+    ):
+        connection = await running.connection()
+        await send_message(connection, "req-1")
+
+    assert store.writes == {
+        MESSAGE_KEY: 24 * 3600.0,
+        REQUEST_KEY.replace("job.start", "job.message"): 150.0,
+    }
+
+
+async def test_a_repeated_job_message_gets_the_stored_ok_and_runs_once() -> None:
+    handler = HandlerLog()
+    async with (
+        FakeStudio() as studio,
+        Running(studio, message_controller(handler)) as running,
+    ):
+        connection = await running.connection()
+        first = await send_message(connection, "req-a")
+        # A new request id, as Studio sends after a reconnect: only the key matches.
+        second = await send_message(connection, "req-b")
+
+    assert first["body"]["result"]["status"] == "ok"
+    assert second["body"]["result"] == first["body"]["result"]
+    assert handler.calls == ["job.message"]
+
+
+async def test_a_repeat_while_the_first_runs_joins_it() -> None:
+    handler = HandlerLog()
+    handler.release.clear()
+    async with (
+        FakeStudio() as studio,
+        Running(studio, message_controller(handler)) as running,
+    ):
+        connection = await running.connection()
+        for request_id in ("req-a", "req-b"):
+            await connection.request(
+                request_id,
+                action_body("job.message", idempotency_key="msg:m-1"),
+                token=signed_token("job.message"),
+            )
+        await until(lambda: len(running.channel._calls._answering) == 2)
+        await until(lambda: handler.calls)
+        handler.release.set()
+        await connection.response()
+        await connection.response()
+
+    assert handler.calls == ["job.message"]
+
+
+async def test_a_job_message_that_got_an_error_is_not_kept() -> None:
+    handler = HandlerLog()
+    handler.status = "error"  # for example chat.busy
+    async with (
+        FakeStudio() as studio,
+        Running(studio, message_controller(handler)) as running,
+    ):
+        connection = await running.connection()
+        busy = await send_message(connection, "req-a")
+        handler.status = "ok"
+        retried = await send_message(connection, "req-b")
+
+    assert busy["body"]["result"]["status"] == "error"
+    assert retried["body"]["result"]["status"] == "ok"
+    assert handler.calls == ["job.message", "job.message"]
+
+
+async def test_two_messages_with_two_keys_both_run() -> None:
+    handler = HandlerLog()
+    async with (
+        FakeStudio() as studio,
+        Running(studio, message_controller(handler)) as running,
+    ):
+        connection = await running.connection()
+        await send_message(connection, "req-a", key="msg:m-1")
+        await send_message(connection, "req-b", key="msg:m-2")
+
+    assert handler.calls == ["job.message", "job.message"]
+
+
+async def test_a_job_start_and_a_job_message_with_one_key_do_not_merge() -> None:
+    handler = HandlerLog()
+    async with (
+        FakeStudio() as studio,
+        Running(studio, message_controller(handler)) as running,
+    ):
+        connection = await running.connection()
+        await connection.request("req-a", action_body(idempotency_key="same"))
+        await connection.response()
+        await send_message(connection, "req-b", key="same")
+
+    assert handler.calls == ["job.start", "job.message"]
+
+
+async def test_the_memory_store_drops_expired_entries_first() -> None:
+    now = [0.0]
+    store = MemoryDedupeStore(clock=lambda: now[0], max_entries=2)
+    await store.put("a", {"n": 1}, 10.0)
+    await store.put("b", {"n": 2}, 100.0)
+    now[0] = 11.0
+    await store.put("c", {"n": 3}, 100.0)
+
+    assert [await store.get(key) for key in "abc"] == [None, {"n": 2}, {"n": 3}]
+
+
+async def test_the_memory_store_drops_the_oldest_write_at_its_bound(
+    mocker: Any,
+) -> None:
+    warning = mocker.patch("supervaizer.channel.dedupe.log.warning")
+    store = MemoryDedupeStore(max_entries=3)
+    for index in range(3):
+        await store.put(f"k{index}", {"n": index}, 100.0)
+    await store.put("k0", {"n": 10}, 100.0)  # a rewrite is the newest write
+    assert warning.call_count == 0
+    await store.put("k3", {"n": 3}, 100.0)
+    await store.put("k4", {"n": 4}, 100.0)
+
+    assert [await store.get(f"k{i}") for i in range(5)] == [
+        {"n": 10},
+        None,
+        None,
+        {"n": 3},
+        {"n": 4},
+    ]
+    assert warning.call_count == 1  # one warning for each store
+    assert warning.call_args.args == (
+        (
+            "[Channel] The dedupe store holds {} entries and drops the "
+            "oldest. A repeat of a dropped key runs again."
+        ),
+        3,
+    )
+
+
+async def test_the_memory_store_refuses_a_bound_below_one() -> None:
+    with pytest.raises(ValueError, match="max_entries"):
+        MemoryDedupeStore(max_entries=0)
+
+
+async def test_the_memory_store_can_hold_a_single_entry() -> None:
+    store = MemoryDedupeStore(max_entries=1)
+    await store.put("a", {"n": 1}, 100.0)
+    await store.put("b", {"n": 2}, 100.0)
+
+    assert [await store.get("a"), await store.get("b")] == [None, {"n": 2}]
+
+
+async def test_the_bound_is_named_in_the_error() -> None:
+    with pytest.raises(ValueError) as caught:
+        MemoryDedupeStore(max_entries=0)
+    assert str(caught.value) == "max_entries must be 1 or more"
+
+
+async def test_an_entry_that_expires_now_is_dropped_before_the_bound_is_checked() -> (
+    None
+):
+    now = [0.0]
+    store = MemoryDedupeStore(clock=lambda: now[0], max_entries=2)
+    await store.put("long", {"n": 1}, 100.0)
+    await store.put("short", {"n": 2}, 10.0)
+    now[0] = 10.0  # "short" ends exactly now
+    await store.put("new", {"n": 3}, 100.0)
+
+    assert [await store.get(key) for key in ("long", "short", "new")] == [
+        {"n": 1},
+        None,
+        {"n": 3},
+    ]

@@ -18,6 +18,7 @@ import httpx
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from .__version__ import VERSION
+from .chat import ChatMessageStatus
 from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel, payload_bytes
 from .context import ContextClient
 from .contracts import (
@@ -25,7 +26,12 @@ from .contracts import (
     CaseSnapshot,
     ConsumptionReceipt,
 )
-from .event import JobRefreshRequestedEvent, JobUpdatedEvent
+from .event import (
+    ChatDeltaEvent,
+    ChatMessageEvent,
+    JobRefreshRequestedEvent,
+    JobUpdatedEvent,
+)
 from .job_push import StaleRevisionResult, next_job_revision
 from .telemetry import Telemetry
 
@@ -381,6 +387,128 @@ class Account(AccountAbstract):
         """
         event = JobRefreshRequestedEvent(
             job_id=job_id, account=self, input=input, reason=reason
+        )
+        return self.send_event_sync(sender=None, event=event)
+
+    async def push_chat_delta(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        seq: int,
+        text: str,
+    ) -> ApiResult:
+        """Send the new part of a streamed chat reply: ``supervaizer.chat.delta``.
+
+        Args:
+            job_id: Studio job id (``ActionRequest.job_id``): the thread.
+            reply_to: Id of the message of the person that the agent answers.
+            message_id: Id of the message of the agent.
+            seq: 1, 2, 3 ... for one ``message_id``. Studio drops a delta whose
+                ``seq`` is not the next one.
+            text: The new part only, 1 to 2,000 characters.
+
+        Raises:
+            ValueError: when ``job_id`` is blank or a field is out of its limits.
+            JobFinalError: when the job has ended in Studio. Stop the run.
+            httpx.HTTPError: when the request fails otherwise.
+
+        Tested in tests/test_chat_events.py
+        """
+        event = ChatDeltaEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            seq=seq,
+            text=text,
+        )
+        return await self.send_event(sender=None, event=event)
+
+    def push_chat_delta_sync(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        seq: int,
+        text: str,
+    ) -> ApiResult:
+        """Send a chat delta from sync-only contexts. See ``push_chat_delta``."""
+        event = ChatDeltaEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            seq=seq,
+            text=text,
+        )
+        return self.send_event_sync(sender=None, event=event)
+
+    async def push_chat_message(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        text: str,
+        status: ChatMessageStatus = "done",
+        awaiting_reply: bool = False,
+    ) -> ApiResult:
+        """Send the full chat message of the agent: ``supervaizer.chat.message``.
+
+        Studio stores this event. It repairs the text of a delta that was lost.
+        The SDK does not send it again: the host does, with the same
+        ``message_id``.
+
+        Args:
+            job_id: Studio job id (``ActionRequest.job_id``): the thread.
+            reply_to: Id of the message of the person that the agent answers.
+            message_id: Id of the message of the agent.
+            text: The full text, at most 64,000 characters. It may be empty
+                when the turn stops or fails.
+            status: ``done``, ``stopped`` or ``error``.
+            awaiting_reply: True when the agent asks the person and the turn
+                stays open.
+
+        Raises:
+            ValueError: when ``job_id`` is blank or a field is out of its limits.
+            JobFinalError: when the job has ended in Studio. Stop the run.
+            httpx.HTTPError: when the request fails otherwise.
+
+        Tested in tests/test_chat_events.py
+        """
+        event = ChatMessageEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            text=text,
+            status=status,
+            awaiting_reply=awaiting_reply,
+        )
+        return await self.send_event(sender=None, event=event)
+
+    def push_chat_message_sync(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        text: str,
+        status: ChatMessageStatus = "done",
+        awaiting_reply: bool = False,
+    ) -> ApiResult:
+        """Send a chat message from sync-only contexts. See ``push_chat_message``."""
+        event = ChatMessageEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            text=text,
+            status=status,
+            awaiting_reply=awaiting_reply,
         )
         return self.send_event_sync(sender=None, event=event)
 

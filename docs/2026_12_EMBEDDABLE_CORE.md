@@ -83,6 +83,10 @@ The listed modules change no global state at import:
 - `account_service` sets the `httpx` logger to `DEBUG` at import only when `logging_interface.is_server_install()` is true. `import supervaizer` sets that flag (`mark_server_install`, called by `install_loguru_backend`). A vendored copy has its own `logging_interface` and never sets it, so it changes no logger level. Server installs keep the same logs: the level is set exactly when `account_service` is imported, as before.
 - The lazy clients are built under a lock, so threads that send their first event together share one client.
 
+## Chat agents
+
+`chat.py` is in the manifest: the chat models, `ChatReply` and the helpers `read_chat_message`, `read_chat_stop` and `chat_busy_result`. The events are in `event.py` and the senders are on `Account`. A copy that was made before this change must copy the manifest again. See [Chat agents](2026_12_CHAT_AGENTS.md).
+
 ## Dial-out
 
 The channel client, the pairing client and `StudioEventSink` are in the manifest. See [Outbound controller channel](2026_12_OUTBOUND_CHANNEL.md). `websockets` is imported only when `OutboundChannel.run()` starts.

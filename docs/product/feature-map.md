@@ -43,6 +43,25 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_studio_login.py`
 - Known caveats: The command never prints a value; it prints variable names. The environment file must stay out of git. `start` loads an environment file only with `--env-file` or `--local`. With `--env-file`, values already in the shell stay; explicit flags override the file; other file values override command defaults.
 
+## Chat agents
+
+- Purpose: An agent that talks with people shows in Studio as a chat. One thread is one job, with no artificial steps.
+- Entry points:
+  - Declare `capabilities.chat` with `build_agent_registration(..., chat=ChatCapability(...))`.
+  - Actions `job.start` (first message), `job.message` (later messages) and optional `job.message.stop` (stop a turn).
+  - Events `supervaizer.chat.delta` and `supervaizer.chat.message` with `ChatReply`, `Account.push_chat_delta` and `Account.push_chat_message`.
+- Access: The workspace token needs the scope of each action (`job.message`, `job.message.stop`).
+- Preconditions: The registration declares `job.start` and `job.message`, and `job_end_report="agent"`.
+- Main flow:
+  1. Studio sends `job.start` with `input.message = {"id", "text"}`. The agent answers `ok`.
+  2. The agent streams `supervaizer.chat.delta` events and ends the turn with one `supervaizer.chat.message`.
+  3. Studio sends each later message with `job.message`. The agent answers `ok` at once, or `chat.busy` while a turn is open.
+- Expected result: The person sees the streamed answer. Studio stores the final message of each turn.
+- Important states: A turn is open until a chat message with `awaiting_reply` false. A repeat of a message (same `idempotency_key`) starts no second turn.
+- Source: `src/supervaizer/chat.py`, `src/supervaizer/contracts.py`, `src/supervaizer/event.py`, `src/supervaizer/account.py`, `src/supervaizer/channel/calls.py`, `docs/2026_12_CHAT_AGENTS.md`
+- Verification: `tests/test_chat_contract.py`, `tests/test_chat_events.py`, `tests/test_chat_reply.py`, `tests/test_chat_routing.py`, `tests/test_chat_example.py`, `tests/test_channel_dedupe.py`
+- Known caveats: Studio and the plugin do not use this yet. A chat event for a job that has ended gets `job_final`: this answer is not proven against Studio. The SDK does not redact text.
+
 ## Integrate an agent with the coding-agent skill
 
 - Purpose: Wire an existing Python agent to Supervaizer and production Studio using the bundled integration skill and CLI helper (for humans and coding agents).
