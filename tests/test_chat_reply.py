@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
-from supervaizer import ChatReply, JobFinalError
+from supervaizer import ChatReply, ChatUsage, JobFinalError
 from supervaizer.chat import CHAT_DELTA_MAX_CHARS
 
 SECRET = "my-private-answer"
@@ -204,3 +204,16 @@ async def test_a_failed_finish_raises_and_can_be_sent_again_with_the_same_id() -
     await reply.finish("Hello")
 
     assert [m["message_id"] for m in account.messages] == ["a-1"]
+
+
+@pytest.mark.asyncio
+async def test_finish_passes_the_usage_of_the_turn_and_only_when_it_is_set() -> None:
+    account = FakeAccount()
+    usage = ChatUsage(case_id="case-1", models=[])
+    reply = make(account, Clock())
+
+    await reply.finish("Hello", usage=usage)
+    await reply.finish("Hello")
+
+    assert account.messages[0]["usage"] is usage
+    assert "usage" not in account.messages[1]

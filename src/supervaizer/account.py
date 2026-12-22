@@ -18,7 +18,7 @@ import httpx
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from .__version__ import VERSION
-from .chat import ChatMessageStatus
+from .chat import ChatMessageStatus, ChatUsage
 from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel, payload_bytes
 from .context import ContextClient
 from .contracts import (
@@ -455,6 +455,7 @@ class Account(AccountAbstract):
         text: str,
         status: ChatMessageStatus = "done",
         awaiting_reply: bool = False,
+        usage: ChatUsage | None = None,
     ) -> ApiResult:
         """Send the full chat message of the agent: ``supervaizer.chat.message``.
 
@@ -471,6 +472,9 @@ class Account(AccountAbstract):
             status: ``done``, ``stopped`` or ``error``.
             awaiting_reply: True when the agent asks the person and the turn
                 stays open.
+            usage: The usage of the turn (``ChatUsage``). Give it on the message
+                that ends the turn, for every status. It is refused, before
+                anything is sent, when ``awaiting_reply`` is true.
 
         Raises:
             ValueError: when ``job_id`` is blank or a field is out of its limits.
@@ -487,6 +491,7 @@ class Account(AccountAbstract):
             text=text,
             status=status,
             awaiting_reply=awaiting_reply,
+            usage=usage,
         )
         return await self.send_event(sender=None, event=event)
 
@@ -499,6 +504,7 @@ class Account(AccountAbstract):
         text: str,
         status: ChatMessageStatus = "done",
         awaiting_reply: bool = False,
+        usage: ChatUsage | None = None,
     ) -> ApiResult:
         """Send a chat message from sync-only contexts. See ``push_chat_message``."""
         event = ChatMessageEvent(
@@ -509,6 +515,7 @@ class Account(AccountAbstract):
             text=text,
             status=status,
             awaiting_reply=awaiting_reply,
+            usage=usage,
         )
         return self.send_event_sync(sender=None, event=event)
 
