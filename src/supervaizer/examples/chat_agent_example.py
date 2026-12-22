@@ -107,10 +107,16 @@ def register_chat_example(
             return  # the job has ended in Studio: send nothing more
         except Exception:
             status = "error"
+        # The full text repairs any delta that was lost. A failed send raises:
+        # a real agent sends it again with the same message id.
+        final = asyncio.ensure_future(reply.finish("".join(parts), status=status))
         try:
-            # The full text repairs any delta that was lost. A failed send raises:
-            # a real agent sends it again with the same message id.
-            await reply.finish("".join(parts), status=status)
+            try:
+                await asyncio.shield(final)
+            except asyncio.CancelledError:
+                # A stop arrived while the last message is on its way. The turn
+                # must end with that message, so wait for the send.
+                await final
         except JobFinalError:
             pass
 

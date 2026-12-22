@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import respx
 
+from supervaizer.chat import ChatReply
 from supervaizer.examples.chat_agent_example import (
     build_chat_example_registration,
     register_chat_example,
@@ -205,3 +206,24 @@ async def test_job_stop_sends_the_last_message_before_it_answers(
 
     assert result["job_state"]["job"]["status"] == "cancelled"
     assert [m["status"] for m in chat_messages(studio)] == ["stopped"]
+
+
+async def test_a_stop_while_the_last_message_is_on_its_way_does_not_lose_it(
+    studio: respx.Route, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sending = asyncio.Event()
+    original = ChatReply.finish
+
+    async def slow_finish(self: ChatReply, text: str, **kwargs: Any) -> None:
+        sending.set()
+        await asyncio.sleep(0.1)  # the last message is slow to reach Studio
+        await original(self, text, **kwargs)
+
+    monkeypatch.setattr(ChatReply, "finish", slow_finish)
+    controller = build(Backend())
+    await call(controller, "job.start", message=message("m-1", "Hi"))
+    await until(sending.is_set)
+    await call(controller, "job.message.stop", message_id="m-1")
+    await until(lambda: len(chat_messages(studio)) == 1)
+
+    assert [m["status"] for m in chat_messages(studio)] == ["done"]
