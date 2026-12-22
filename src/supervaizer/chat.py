@@ -20,19 +20,23 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
 import httpx
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_serializer, model_validator
 
 from .common import ApiResult, log
 from .contracts import (
+    BILLING_DECIMAL_MAX_DIGITS,
+    BILLING_DECIMAL_PLACES,
     CHAT_BUSY_CODE,
     CHAT_MESSAGE_MAX_CHARS,
     ActionRequest,
     ActionResult,
     ChatCapability,
     ContractModel,
+    _is_none,
 )
 
 if TYPE_CHECKING:
@@ -41,6 +45,12 @@ if TYPE_CHECKING:
 CHAT_DELTA_MAX_CHARS = 2000
 CHAT_DELTA_MIN_INTERVAL_SECONDS = 0.25
 ChatMessageStatus = Literal["done", "stopped", "error"]
+
+# Limits of the `usage` of a turn (see docs/2026_12_CHAT_AGENTS.md).
+CHAT_USAGE_TEXT_MAX_CHARS = 200  # provider, model
+CHAT_USAGE_CASE_ID_MAX_CHARS = 128
+CHAT_USAGE_MAX_MODELS = 32
+CHAT_USAGE_MAX_TOKENS = 2**53 - 1  # the largest integer that JSON carries exactly
 
 
 def _is_false(value: bool) -> bool:
@@ -81,6 +91,78 @@ class ChatDeltaDetails(ContractModel):
     )
 
 
+class ChatModelUsage(ContractModel):
+    """The usage of one model in one turn: an entry of `ChatUsage.models`."""
+
+    provider: str = Field(
+        min_length=1,
+        max_length=CHAT_USAGE_TEXT_MAX_CHARS,
+        description="The provider id that the host gives.",
+    )
+    model: str = Field(
+        min_length=1,
+        max_length=CHAT_USAGE_TEXT_MAX_CHARS,
+        description="The model id that the host gives.",
+    )
+    input_tokens: int = Field(
+        ge=0,
+        le=CHAT_USAGE_MAX_TOKENS,
+        description="Input tokens. The cache tokens are not inside this count.",
+    )
+    output_tokens: int = Field(ge=0, le=CHAT_USAGE_MAX_TOKENS)
+    cache_read_tokens: int | None = Field(
+        default=None, ge=0, le=CHAT_USAGE_MAX_TOKENS, exclude_if=_is_none
+    )
+    cache_write_tokens: int | None = Field(
+        default=None, ge=0, le=CHAT_USAGE_MAX_TOKENS, exclude_if=_is_none
+    )
+    amount: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=BILLING_DECIMAL_MAX_DIGITS,
+        decimal_places=BILLING_DECIMAL_PLACES,
+        exclude_if=_is_none,
+        description=(
+            "The money that the host gives for this model, sent as the text of a "
+            "decimal such as '0.012300'. Only together with `currency`."
+        ),
+    )
+    currency: str | None = Field(
+        default=None,
+        pattern=r"^[A-Z]{3}$",
+        exclude_if=_is_none,
+        description="ISO 4217 code of `amount`, for example USD.",
+    )
+
+    @model_validator(mode="after")
+    def _amount_comes_with_currency(self) -> ChatModelUsage:
+        if (self.amount is None) != (self.currency is None):
+            raise ValueError("amount and currency go together: set both or neither")
+        return self
+
+    @field_serializer("amount")
+    def _amount_as_text(self, value: Decimal | None) -> str | None:
+        # Plain digits, never an exponent: format(Decimal("1E+2"), "f") is "100".
+        return None if value is None else format(value, "f")
+
+
+class ChatUsage(ContractModel):
+    """The usage of one turn: `usage` of the message that ends the turn."""
+
+    case_id: str = Field(
+        min_length=1,
+        max_length=CHAT_USAGE_CASE_ID_MAX_CHARS,
+        description=(
+            "Id of the case of the turn, the one that the agent pushes in "
+            "`supervaizer.job.updated`."
+        ),
+    )
+    models: list[ChatModelUsage] = Field(
+        max_length=CHAT_USAGE_MAX_MODELS,
+        description="One entry for each model of the turn, subagents included.",
+    )
+
+
 class ChatMessageDetails(ContractModel):
     """`details` of `supervaizer.chat.message`. `source.job` holds the job id."""
 
@@ -101,6 +183,23 @@ class ChatMessageDetails(ContractModel):
             "next message of the person answers it. Omitted when false."
         ),
     )
+    usage: ChatUsage | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "The usage of the turn. Only on the message that ends the turn "
+            "(`awaiting_reply` false), for every status. Omitted when not set."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _usage_only_on_the_last_message(self) -> ChatMessageDetails:
+        if self.usage is not None and self.awaiting_reply:
+            raise ValueError(
+                "usage goes on the message that ends the turn: it cannot come "
+                "with awaiting_reply true"
+            )
+        return self
 
 
 def read_chat_message(
@@ -220,9 +319,16 @@ class ChatReply:
         *,
         status: ChatMessageStatus = "done",
         awaiting_reply: bool = False,
+        usage: ChatUsage | None = None,
     ) -> ApiResult:
-        """Send the final message of the reply with the full text."""
+        """Send the final message of the reply with the full text.
+
+        ``usage`` is the usage of the turn. Give it on the message that ends the
+        turn, for every status; it is refused with ``awaiting_reply`` true.
+        """
         self._pending = ""
+        # `usage` goes only when set: a call without it is the call of before.
+        extra = {} if usage is None else {"usage": usage}
         return await self.account.push_chat_message(
             self.job_id,
             reply_to=self.reply_to,
@@ -230,6 +336,7 @@ class ChatReply:
             text=text,
             status=status,
             awaiting_reply=awaiting_reply,
+            **extra,
         )
 
     def _due(self) -> bool:
@@ -245,8 +352,10 @@ __all__ = [
     "ChatDeltaDetails",
     "ChatMessage",
     "ChatMessageDetails",
+    "ChatModelUsage",
     "ChatReply",
     "ChatStopInput",
+    "ChatUsage",
     "chat_busy_result",
     "read_chat_message",
     "read_chat_stop",

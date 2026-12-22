@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from .__version__ import VERSION
 from .case_snapshot import case_snapshot
-from .chat import ChatDeltaDetails, ChatMessageDetails, ChatMessageStatus
+from .chat import ChatDeltaDetails, ChatMessageDetails, ChatMessageStatus, ChatUsage
 from .common import SvBaseModel
 from .contracts import CaseSnapshot, EventType
 from .lifecycle import EntityStatus
@@ -266,6 +266,7 @@ class ChatMessageEvent(Event):
         text: str,
         status: ChatMessageStatus = "done",
         awaiting_reply: bool = False,
+        usage: ChatUsage | None = None,
     ) -> None:
         details = ChatMessageDetails(
             reply_to=reply_to,
@@ -273,6 +274,7 @@ class ChatMessageEvent(Event):
             text=text,
             status=status,
             awaiting_reply=awaiting_reply,
+            usage=usage,
         )
         super().__init__(
             type=EventType.CHAT_MESSAGE,

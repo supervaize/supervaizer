@@ -50,6 +50,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   - Declare `capabilities.chat` with `build_agent_registration(..., chat=ChatCapability(...))`.
   - Actions `job.start` (first message), `job.message` (later messages) and optional `job.message.stop` (stop a turn).
   - Events `supervaizer.chat.delta` and `supervaizer.chat.message` with `ChatReply`, `Account.push_chat_delta` and `Account.push_chat_message`.
+  - Optional `usage` of a turn (`ChatUsage`) on the `supervaizer.chat.message` that ends the turn, for every status; refused with `awaiting_reply` true.
 - Access: The workspace token needs the scope of each action (`job.message`, `job.message.stop`).
 - Preconditions: The registration declares `job.start` and `job.message`, and `job_end_report="agent"`.
 - Main flow:
