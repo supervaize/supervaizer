@@ -387,6 +387,24 @@ def start_job(request: ActionRequest) -> ActionResult:
     )
 ```
 
+`Server` keeps its handlers in a `Controller` (`server.controller`). `@server.action`, `@server.surface`, `register_action` and `register_surface` delegate to it. A program that has no FastAPI app, such as a controller that dials out to Studio, builds a `Controller` itself and registers the same handlers; see [Embeddable core](2026_12_EMBEDDABLE_CORE.md#controller-without-fastapi).
+
+```python
+from supervaizer import Controller
+from supervaizer.protocol.a2a.controller import dispatch_json_rpc
+
+controller = Controller(agents=[agent], account=account, server_id=server_id)
+
+
+@controller.action("job.start", agent_slug=agent.slug)
+async def start(request: ActionRequest) -> ActionResult: ...
+
+
+response = await dispatch_json_rpc(
+    controller, body, workspace_authorization_token=token
+)
+```
+
 Surface handlers return A2UI documents. Action handlers perform business logic and return typed effects, optionally with a full `job_state` snapshot for sync convergence.
 
 A handler can return the typed model or a plain dict; the SDK validates both. A surface result needs `surface` and `document`; `a2ui_version` and `a2ui_catalog_version` are optional. An action result needs `status` (`ok` or `error`).
@@ -716,6 +734,8 @@ Common action IDs:
 | `job.start` | Commit a new Job and start agent work. |
 | `job.stop` | Stop or cancel agent work. |
 | `job.sync` | Return a convergent state snapshot for Studio. |
+| `job.message` | Chat agents: a later message of a person in a thread. Answer `ok` at once, one turn at a time, repeat-safe by `idempotency_key` (`msg:<message id>`). See [Chat agents](2026_12_CHAT_AGENTS.md). |
+| `job.message.stop` | Chat agents, optional: stop the running turn of the message in `input.message_id`. |
 | `step.awaiting.submit` | Submit operator input for a HITL step. |
 | `context.assign` | Assign a frozen Studio context selection to a job; agent fetches content via `ContextClient` and stores provenance (`ref`, `version`, `hash`, `synced_at`). |
 | `resource.<id>.<operation>` | Run a resource operation. |
@@ -726,6 +746,48 @@ Common action IDs:
 | `agent.refresh`, `agent.custom.<method>` | Agent-level methods declared through `ActionMethods`. |
 
 Action requests include `request_id`, `actor`, `workspace`, `mission_id`, `agent_slug`, `surface`, `action`, `input`, and optional correlation fields such as `job_id`, `case_id`, `step_id`, `draft_session_id`, and `idempotency_key`. After verification the SDK injects `workspace_authorization` (a `VerifiedWorkspaceContext`) so handlers use verified claims rather than headers.
+
+### Run number and stale runs
+
+A person can start a closed job again: a new run of the same job id. A `job.stop` of the old run can arrive after the `job.start` of the new one, so the calls carry the run number.
+
+- `ActionRequest.job_run` (optional integer, 0 or more): Studio sets it on `job.start`, `job.stop` and `job.complete`. It grows each time Studio closes the job, possibly by more than 1, so only the order counts. A start carries the number of the run that it starts. A stop or complete carries the number of the run that it closes.
+- `ActionResult.stale_run` (left out of the JSON when not set): the call belongs to a run that is over. Answer with `ActionResult.stale()`: `{"status": "ok", "effects": [], "stale_run": true}`.
+
+The controller applies four rules:
+
+1. Keep, per job, the `job_run` of the last accepted start, and the highest `job_run` that was stopped or completed.
+2. A `job.stop` or `job.complete` whose `job_run` is lower than that of the last accepted start changes nothing and gets the stale answer.
+3. A `job.start` whose `job_run` is lower than that of the last accepted start, or lower than or equal to the highest stopped one, starts nothing and gets the stale answer. A start equal to the running one is not stale.
+4. A call with no `job_run` behaves as before. A job with no known start number (the controller started it itself, or an older Studio did) accepts a stop as before. So when a run starts with no number, clear the kept start number.
+
+The SDK does not apply these rules for you: it keeps no job state at dispatch. `supervaizer.contracts.job_run_is_stale(action, job_run, last_started, highest_stopped)` decides rules 2 to 4. Keep the two numbers where you keep the job, durably if the job survives a restart. Check and update them in one step, so two calls of one job cannot pass the check together.
+
+```python
+from supervaizer.contracts import ActionRequest, ActionResult, job_run_is_stale
+
+runs: dict[str, tuple[int | None, int | None]] = {}  # job id -> (started, stopped)
+
+
+def stop_job(request: ActionRequest) -> ActionResult:
+    started, stopped = runs.get(request.job_id, (None, None))
+    if job_run_is_stale(request.action, request.job_run, started, stopped):
+        return ActionResult.stale()
+    ...  # stop the work
+    if request.job_run is not None:
+        stopped = max(request.job_run, -1 if stopped is None else stopped)
+        runs[request.job_id] = (started, stopped)
+    return ActionResult(status="ok")
+
+
+def start_job(request: ActionRequest) -> ActionResult:
+    started, stopped = runs.get(request.job_id, (None, None))
+    if job_run_is_stale(request.action, request.job_run, started, stopped):
+        return ActionResult.stale()
+    ...  # start the work
+    runs[request.job_id] = (request.job_run, stopped)
+    return ActionResult(status="ok")
+```
 
 ### Mission context
 
@@ -885,8 +947,10 @@ Studio does not poll a running job. The agent pushes its progress with two contr
 
 | Event type | `Account` method | Use |
 | --- | --- | --- |
-| `supervaizer.job.updated` | `push_job_update(job_id, job=, cases=, removed_cases=, reason=)` | Push a job, case and step patch. Studio applies it and updates the open job page. |
+| `supervaizer.job.updated` | `push_job_update(job_id, job=, cases=, removed_cases=, reason=, revision=)` | Push a job, case and step patch. Studio applies it and updates the open job page. |
 | `supervaizer.job.refresh_requested` | `request_job_refresh(job_id, input=, reason=)` | Ask Studio to call `job.sync`. `input` becomes the `job.sync` input. |
+
+A chat agent also sends `supervaizer.chat.delta` and `supervaizer.chat.message`, with `Account.push_chat_delta` and `Account.push_chat_message`. They hold no `revision`. See [Chat agents](2026_12_CHAT_AGENTS.md#events).
 
 Each method has a `_sync` variant for sync-only code. Local mode sends nothing.
 
@@ -895,6 +959,7 @@ from supervaizer import CaseSnapshot, StepSnapshot
 
 await account.push_job_update(
     request.job_id,
+    revision=account.next_job_revision(request.job_id),
     job={"status": "in_progress"},
     cases=[
         CaseSnapshot(
@@ -916,17 +981,151 @@ await account.push_job_update(
 - `cases`: case snapshots to create or update. A `CaseSnapshot` is sent with the fields you set. Omit `steps` to keep the steps Studio has; `steps=[]` means the case has no step.
 - `removed_cases`: `{"id": ..., "reason": ...}` for each case to remove.
 - `reason`: a short text for the Studio event log.
+- `revision`: an integer of 0 or more that increases with each push of one job. Take it from `account.next_job_revision(job_id)` (see [Job revision](#job-revision)). An [outbound controller](2026_12_OUTBOUND_CHANNEL.md#events) must pass it on every push; the SDK raises `ValueError` without it. A controller with a public URL may omit it.
 
 Case and step snapshots also accept optional `tags`. Omit `tags` to preserve the current tags. Send a list to replace the tags assigned by this agent. Send `tags=[]` to remove its assignments. Studio preserves unrelated tags assigned by a participant. Studio decides whether a tag changes visibility or permissions; agents can declare tag values, but the SDK does not grant access.
 
 Rules for a live job page:
 
-- Return `status="in_progress"` from `job.start`. Create the case at once, with one `in_progress` step.
+- Return `status="in_progress"` from `job.start`, or use [`start_job_run`](#report-the-end-of-a-run). Create the case at once, with one `in_progress` step.
 - Push an update at each phase: a step ends, a step starts, a case ends, the job ends.
 - Send `awaiting` when a human must act, on the step (with its `awaiting` object), its case and the job.
 - `stopped` means "not started". A running job or case is `in_progress` or `awaiting`, never `stopped`.
+- On an outbound controller, when a `job.start` handler pushed anything, a `Case` call included, Studio drops the `job_state` of the start answer and the job stays `in_progress`. Such a handler must push the final job status with `push_job_update` and a new `revision`. It must not rely on the `job_state` of the answer. A controller with a public URL must not rely on it either: until Studio fixes this, a start answer that arrives late can replace a status that a push set.
 
 Job and case statuses that Studio reads: `stopped`, `in_progress`, `awaiting`, `cancelling`, `completed`, `failed`, `cancelled`. Studio ignores an unknown job or case status. Studio refuses the v1 event names (`agent.job.status`, `agent.case.update`, ...) for a v2 job.
+
+### Report the end of a run
+
+Studio does not poll. A job that ends in the background stays open until the controller pushes its status. `start_job_run` does that push.
+
+#### Say how a run ends: `job_end_report`
+
+An agent that declares `job.start` says in its registration how Studio learns that a run ended:
+
+```python
+registration = build_agent_registration(
+    ...,
+    actions=["job.start", "job.stop"],
+    job_end_report="sdk",
+)
+```
+
+| Value | Meaning |
+|---|---|
+| `"sdk"` | The SDK reports: `start_job_run`, or a final `job_state` that a handler answers. |
+| `"agent"` | Your code pushes the end. The SDK pushes nothing for it and cannot check it. |
+
+Without the value the agent starts and logs a warning. **Supervaizer 3.0.0 will refuse it.** Studio will require a version with this capability later.
+
+For `"sdk"`:
+
+- When a `job.start` or `step.awaiting.submit` answer is `ok`, not `stale_run`, and its `job_state.job.status` is `completed`, `failed` or `cancelled`, the SDK pushes that `job_state` after the answer: the job fields, the cases and `removed_cases`, with `information.finished_at` set to the time of the answer when you give none. When your answer has `information`, the SDK sets the same `finished_at` in it. You write no push code. After this push, Studio may apply only part of the answer, so put every result in `job_state` or `removed_cases`. A push does not set `job.display` or other keys that a job patch does not have, and Studio merges `metadata` where an answer replaces it. `stopped` means "not started" and is not pushed.
+- A `job.stop` or `job.complete` answer is not pushed: Studio applies it.
+- A `job.start` answered `ok` with no run of `start_job_run`, and a state that is not final and not `awaiting`, logs one error per agent.
+- A push needs an account. Without one, the SDK logs one warning.
+- A later accepted start, stop or complete of the job drops the push of an older answer. A refused or stale start does not, and neither does a stop or complete with a lower `job_run`. Calls with no `job_id` are not ordered. A push waits while a newer start is not answered yet. A repeated start keeps it: same `job_run`, or with no number the same `idempotency_key`. When the old push is already on its way, the SDK waits for it, opens the job again with `in_progress`, then runs the handler. If that handler refuses the start, the job stays `in_progress`.
+- Still possible: a request on the wire cannot be called back, and a push carries no run number, so Studio cannot tell which run it is for. The SDK does not see a new run that another process serves, or one from before a restart. A process that dies reports nothing.
+
+Keep `"agent"` when your code passes its own `revision` to `push_job_update`: a push of the SDK takes a higher one, and Studio would then drop yours as stale.
+
+#### Run work in the background
+
+```python
+from supervaizer import start_job_run
+
+
+@controller.action("job.start", agent_slug=agent.slug)
+async def start(request: ActionRequest) -> ActionResult:
+    async def work() -> None:
+        await build_report(request.job_id)  # your code
+
+    return start_job_run(controller, request, work)
+```
+
+- The first argument is a `Controller` or a `Server`, with an account.
+- `work` takes no argument. A sync function runs in a thread.
+- When `work` returns `None`, the SDK pushes `completed`. It can return a job patch such as `{"status": "awaiting"}` or `{"metadata": {...}}`.
+- When `work` raises, or is cancelled, the SDK pushes `failed`. The push names the exception class, not its message.
+- Return the answer of `start_job_run` unchanged. It names no job status on purpose: Studio could apply that status after the final push and reopen the job.
+- Do not rely on the `job_state` of a `job.start` answer after a push. A push during `job.start`, also a case push, makes Studio drop that `job_state` for an outbound controller, and the job stays `in_progress`. Push the final status.
+- On a controller with a public URL, work that ends at once can lose its status today: Studio can apply the `job.start` answer after the final push and set the job back to `in_progress`. The SDK cannot prevent it. It needs a Studio fix.
+- The SDK never asks Studio for a refresh.
+- The final push takes its revision from [`next_job_revision`](#job-revision). A stale answer is sent again at most 3 times. Any other failure is logged and not sent again.
+- A repeated start with the same `job_run`, while that run is not over, starts nothing. A later start of the same job ends the earlier run: its final push is not sent. A final push that is already on its way cannot be called back, and it can close the new run. The new run waits for it, pushes `in_progress`, then runs its `work`. When Studio refuses that push with `job_final`, the job stays closed.
+
+The helper does not push cases or steps. Push them in `work` with the `Case` API or with `push_job_update`. Send the full case snapshot each time: Studio resets the case fields that you leave out, and it merges steps by position.
+
+**Stop and complete.** The SDK does not cancel `work`: your `job.stop` handler stops it. The tasks of the running work are in `controller.job_tasks`. A handler can cancel them and await them.
+
+- When the handler of `job.stop` or `job.complete` answers `status: ok` and not `stale_run`, the SDK does not send the final push of that run. A run that ends during the handler waits for the answer. A final push that is already on its way ends before the handler runs, so the answer of the handler comes after it.
+- Return the final `job_state` from the handler. A `job.stop` sent as a generic action on a controller with a public URL changes the status in Studio only with it.
+- Push the last case and step state before the handler answers. An outbound controller gets `job_final` on every push after a stop or complete.
+- A controller with a public URL gets no such refusal: Studio accepts and applies a push after a stop or complete, and the job can reopen. Stop your own pushes first.
+- The helper learns that a job is closed from the `job.stop` or `job.complete` call that reaches this process. It does not know about a job that is closed in Studio without such a call, or by a call that reaches another process or the process before a restart. On a controller with a public URL, its final push then replaces the status that Studio holds.
+
+The runs are in the memory of one process. A process that dies pushes nothing. The event loop must outlive the run: a loop that ends after each request cancels it.
+
+A full handler pair is in `supervaizer/examples/job_run_example.py`.
+
+### Job revision
+
+`account.next_job_revision(job_id)` returns the `revision` for the next push of one job. Use it for every push of that job.
+
+- The process holds one counter per job of a workspace. Every `Account` instance with the same `api_url` and `workspace_id` shares it.
+- A revision is at least the time in milliseconds. The counter normally goes on after a restart without storage.
+- After a restart, Studio can hold a revision that is ahead of the clock: the clock went back, or a counter of your own was higher. The first push then returns `StaleRevisionResult`, and Studio does not apply it. If that state still matters, such as a final status, send it again with `next_job_revision`. Send it at most 3 times.
+- When Studio answers `stale_revision`, the SDK raises the counter to the revision that Studio holds. The next revision is newer.
+- Do not mix it with a counter of your own for the same job. Studio drops the pushes of the lower one.
+- Each process has its own counter. When two processes push one job, Studio can drop a push of the one that is behind.
+
+### Cases sent with the `Case` API
+
+`Case.start`, `update`, `patch_step`, `request_human_input`, `receive_human_input` and `close`, and their `_sync` forms, send `supervaizer.job.updated` with one case and no job patch. Studio replaces the case fields with what it receives and matches steps by their position, so each push holds the complete case and all its steps.
+
+- Case: `id`, `title` (the case name), `status`, `started_at`, `finished_at`, and `metadata`. The metadata holds `Case.metadata` without the keys that start with `_`, the `description`, and on close the `result`.
+- Step: `id` (its position, from 1), `activity="operation"`, `status`, `title`, `cost`, `is_final`, and `payload` and `error` when set. Studio stores `payload` and `error` but does not show them.
+- `close` adds a last step with `is_final=True` to `case.updates`. Its cost is the part of `final_cost` that the earlier steps do not hold. When `final_cost` is below the sum of the step costs, the latest steps are sent with a lower cost, so that Studio adds up `final_cost`.
+- `close` on a case that still waits for input ends the wait and completes the case.
+- `patch_step` with the next step number adds the step. It raises `ValueError` for a step number that would leave a gap.
+- `request_human_input` sends the step and the case as `awaiting`. A `supervaizer_form` payload with `question` and `answer.fields` also sends the step's `awaiting` form (`surface="case.step.awaiting"`, `action="step.awaiting.submit"`). A `supervaizer_form` of another shape raises `ValueError`. Studio stores the push when the agent did not declare that action, but it can only send the answer to an agent that declares it and handles it. A step that a later step follows is no longer `awaiting`.
+
+An outbound controller sends a `revision` with each case push, from `Account.next_job_revision(job_id)`. When Studio answers `stale_revision`, the SDK sends the case again with a new revision, at most 3 attempts, and then returns the `StaleRevisionResult`. The next push of that case holds all its steps. A controller with a public URL sends no `revision`. `JobFinalError` passes to the caller: stop the run. Studio answers an invalid snapshot with an HTTP error and applies none of it; the SDK raises and does not send it again.
+
+Limits:
+
+- Concurrent updates of one case are not safe.
+- The steps live in the memory of the process. After a restart, a case that you create again with the same id has no step, and its next pushes overwrite the steps in Studio by position.
+- Send the last state of each case before you answer `job.stop`. An outbound controller gets `job_final` for every push after that. A controller with a public URL has no such mark: Studio applies a push that arrives after the stop or the completion, and answers no 409. The `Case` calls do not check whether the job was stopped or completed: your handler must stop them.
+
+### A job push that must not be sent again
+
+Studio can answer a job push with HTTP 409 and a `code`. The SDK reads `code` and ignores fields that it does not know. It never sends that push again.
+
+`request_job_refresh` and `request_job_refresh_sync` raise `JobFinalError` too, with `revision` `None`. Studio sends them no `stale_revision`.
+
+| `code` | SDK | The host |
+| --- | --- | --- |
+| `job_final` | Raises `JobFinalError` (`job_id`, `final_status`, `revision`). | Stops the run of that job, closes the job locally and drops its queued pushes. |
+| `stale_revision` | Returns `StaleRevisionResult` (`job_id`, `revision`, `current_revision`) and logs one warning. | Drops that push and continues. |
+
+```python
+from supervaizer import JobFinalError, StaleRevisionResult
+
+try:
+    result = await account.push_job_update(
+        job_id, job=patch, revision=account.next_job_revision(job_id)
+    )
+except JobFinalError as final:
+    stop_run(final.job_id)  # your code
+    close_job_locally(final.job_id, final.final_status)  # your code
+    drop_queued_pushes(final.job_id)  # your code
+else:
+    if isinstance(result, StaleRevisionResult):
+        pass  # this push is dropped; the next one uses a higher revision
+```
+
+`JobFinalError` is not an `httpx.HTTPError`, so a handler of network errors does not catch it. `final_status` is the status that Studio holds (today `completed`, `failed`, `cancelled`, `stopped` or `deleted`), or `None`. `StaleRevisionResult` is an `ApiError`. Every other answer raises `httpx.HTTPStatusError` as before.
 
 ## Sync and Offline Semantics
 
@@ -946,7 +1145,7 @@ Confirming a setup (`job.start`) must be safe to retry. These rules are part of 
 
 - The **operation key** is `ActionRequest.idempotency_key`. Studio's `job_setup` already requires it on preview and confirm; it stays the same value across preview, confirm and every retry.
 - The **identities** are `mission_id` and `job_id`, allocated by Studio before confirm and sent unchanged on every retry.
-- Agent rules for `job.start`: same key + same identities → return the original result, create nothing. Same key + different input or identities → `status: "error"` with `errors[0].code = "idempotency_conflict"`. Result sets `replay_safety.strictly_idempotent_response = True`.
+- Agent rules for `job.start`: same key + same identities → return the original result, create nothing. Same key + different input or identities → `status: "error"` with top-level `errors[0].code = "idempotency_conflict"` (`ActionResult.errors`, a list that is left out when empty). Result sets `replay_safety.strictly_idempotent_response = True`.
 - Client rules after an uncertain result (timeout, expired token): reuse the same key and identities. Never mint a new key for a retry. Resolve the outcome before offering a new setup.
 - Conformance helper in the SDK test utilities: `assert_confirm_idempotent(handler, request)` (exported from `supervaizer`, implemented in `supervaizer.testing`) calls the handler twice and asserts equal results and no new effects on the second call. Agents must ship a test that calls it.
 

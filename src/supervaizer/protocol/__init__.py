@@ -12,6 +12,6 @@
 
 """Protocol implementations for SUPERVAIZER."""
 
-from supervaizer.protocol import a2a
+from . import a2a
 
 __all__ = ["a2a"]

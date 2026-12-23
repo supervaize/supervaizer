@@ -108,11 +108,15 @@ def test_job_refresh_requested_payload(account_fixture: Account) -> None:
         reason="external change",
     )
 
-    assert event.payload["source"] == {"job": JOB_ID}
-    assert event.payload["event_type"] == "supervaizer.job.refresh_requested"
-    assert event.payload["details"] == {
-        "input": {"cursor": "abc"},
-        "reason": "external change",
+    assert event.payload == {
+        "source": {"job": JOB_ID},
+        "workspace": account_fixture.workspace_id,
+        "event_type": "supervaizer.job.refresh_requested",
+        "object_type": "job",
+        "details": {
+            "input": {"cursor": "abc"},
+            "reason": "external change",
+        },
     }
     assert (
         JobRefreshRequestedEvent(job_id=JOB_ID, account=account_fixture).details == {}

@@ -329,12 +329,19 @@ def _prepare_local_start(
         f"[bold green]Starting Supervaizer Controller v{VERSION}[/] (local test mode)"
     )
     console.print("[dim]No Studio registration — agents run locally[/]")
-    api_key_display = os.environ.get("SUPERVAIZER_API_KEY") or "local-dev"
+    api_key_display = _displayed_local_key(os.environ.get("SUPERVAIZER_API_KEY"))
     console.print(
         f"[bold]API:[/] {public_url}/docs  [bold]Admin/Workbench:[/] {public_url}/manage/"
     )
     console.print(f"[dim]API key for /manage: {api_key_display}[/]")
     return host, public_url
+
+
+def _displayed_local_key(api_key: str | None) -> str:
+    """Mask a configured key. The public default "local-dev" is no secret."""
+    if not api_key or api_key == "local-dev":
+        return "local-dev"
+    return "********" + (api_key[-4:] if len(api_key) > 8 else "")
 
 
 def _resolve_start_public_url(

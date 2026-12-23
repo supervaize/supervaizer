@@ -18,46 +18,92 @@ import asyncio
 import atexit
 import logging
 import os
+import threading
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, NoReturn, Union
 
 import httpx
 
-from supervaizer.common import (
-    ApiError,
+from .common import (
     ApiResult,
     ApiSuccess,
     SvBaseModel,
     is_local_mode,
     log,
 )
-from supervaizer.contracts import (
+from .contracts import (
     BillableConsumption,
     ConsumptionReceipt,
     ConsumptionReport,
     ConsumptionReportResponse,
+    EventType,
 )
+from .job_push import rejected_job_push
+from .logging_interface import is_server_install
+from .send_log import describe_failed_send, loggable_request_id
 
 logger = logging.getLogger("httpx")
-# Enable httpx debug logging (optional - uncomment for transport-level debugging)
-logger.setLevel(logging.DEBUG)
+if is_server_install():
+    # Server installs keep transport-level httpx debug logs. An embedded copy of
+    # this module never sets the level: `is_server_install()` is False there.
+    logger.setLevel(logging.DEBUG)
 
-_httpx_transport = httpx.AsyncHTTPTransport(
-    retries=int(os.getenv("SUPERVAIZE_HTTP_MAX_RETRIES", "2"))
-)
-_httpx_client = httpx.AsyncClient(transport=_httpx_transport)
-_sync_httpx_transport = httpx.HTTPTransport(
-    retries=int(os.getenv("SUPERVAIZE_HTTP_MAX_RETRIES", "2"))
-)
-_sync_httpx_client = httpx.Client(transport=_sync_httpx_transport)
+# The shared clients are built on first use, not at import: an embedded copy of
+# this module builds no client and registers no exit hook at import.
+# `_httpx_client` and `_sync_httpx_client` are module attributes that resolve
+# through `__getattr__` and then live in the module namespace.
+_CLIENT_LOCK = threading.Lock()
+# How much of the answer of Studio to a refused consumption report is logged.
+_MAX_BODY_CHARS = 500
+
+
+def _max_retries() -> int:
+    return int(os.getenv("SUPERVAIZE_HTTP_MAX_RETRIES", "2"))
+
+
+def _async_client() -> httpx.AsyncClient:
+    with _CLIENT_LOCK:
+        client = globals().get("_httpx_client")
+        if client is None:
+            client = httpx.AsyncClient(
+                transport=httpx.AsyncHTTPTransport(retries=_max_retries())
+            )
+            globals()["_httpx_client"] = client
+            _register_exit_hook()
+        return client
+
+
+def _sync_client() -> httpx.Client:
+    with _CLIENT_LOCK:
+        client = globals().get("_sync_httpx_client")
+        if client is None:
+            client = httpx.Client(transport=httpx.HTTPTransport(retries=_max_retries()))
+            globals()["_sync_httpx_client"] = client
+            _register_exit_hook()
+        return client
+
+
+def _register_exit_hook() -> None:
+    if not globals().get("_exit_hook_registered"):
+        globals()["_exit_hook_registered"] = True
+        atexit.register(close_httpx_client_sync)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "_httpx_client":
+        return _async_client()
+    if name == "_sync_httpx_client":
+        return _sync_client()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 if TYPE_CHECKING:
-    from supervaizer.account import Account
-    from supervaizer.agent import Agent
-    from supervaizer.case import Case, CaseNodeUpdate
-    from supervaizer.event import Event
-    from supervaizer.job import Job
-    from supervaizer.server import Server
+    from .account import Account
+    from .agent import Agent
+    from .case import Case, CaseNodeUpdate
+    from .event import Event
+    from .job import Job
+    from .server import Server
 
 
 def _event_request(
@@ -117,7 +163,11 @@ def _event_success(event: "Event", response: httpx.Response) -> ApiSuccess:
     result = ApiSuccess(
         message=f"POST Event {event.type.name} sent", detail=response.text
     )
-    log.success(result.log_message)
+    # A reply streams up to 4 deltas per second: they log at debug level only.
+    if event.type == EventType.CHAT_DELTA:
+        log.debug(result.log_message)
+    else:
+        log.success(result.log_message)
     return result
 
 
@@ -125,27 +175,20 @@ def _handle_event_http_error(
     event: "Event",
     url_event: str,
     curl_cmd: str,
+    payload: Any,
     error: httpx.HTTPError,
 ) -> NoReturn:
     log.error("[Send event] HTTP Error occurred")
     log.warning(f"⚠️ Try to connect via curl:\n{curl_cmd}")
-    if (response := getattr(error, "response", None)) is not None:
-        request_id = response.headers.get("X-Request-ID", "unavailable")[:80]
-        log.error(
-            f"[Send event] Remote response status={response.status_code} request_id={request_id!r}"
-        )
-
-    error_result = ApiError(
-        message=f"Error sending event {event.type.name}",
-        url=url_event,
-        payload=event.payload,
-        exception=error,
-    )
-    log.error(
-        f"[Send event] Error details: {_redact_sensitive_value(error_result.dict)}"
-    )
-    log.error(error_result.log_message)
+    _log_failed_send(event, url_event, payload, error)
     raise error
+
+
+def _log_failed_send(
+    event: "Event", url_event: str, payload: Any, error: httpx.HTTPError
+) -> None:
+    details = describe_failed_send(event, url_event, payload, error)
+    log.error(f"[Send event] Failed: {details}")
 
 
 def _local_mode_result(event: "Event") -> ApiSuccess | None:
@@ -188,7 +231,7 @@ async def send_event(
     curl_cmd = _event_curl(url_event, headers)
 
     try:
-        response = await _httpx_client.post(url_event, headers=headers, json=payload)
+        response = await _async_client().post(url_event, headers=headers, json=payload)
         response.raise_for_status()
         return _event_success(event, response)
     except (httpx.ConnectError, httpx.ConnectTimeout) as e:
@@ -196,10 +239,12 @@ async def send_event(
             f"Supervaize controller is not available at {url_event}. "
             "Connection refused or timed out. Is the controller server running?"
         )
-        log.error(f"❌ Error sending event {event.type.name}: {e!s}")
+        _log_failed_send(event, url_event, payload, e)
         raise
     except httpx.HTTPError as e:
-        _handle_event_http_error(event, url_event, curl_cmd, e)
+        if stale := rejected_job_push(event, url_event, e):
+            return stale
+        _handle_event_http_error(event, url_event, curl_cmd, payload, e)
 
 
 def send_event_sync(
@@ -216,7 +261,7 @@ def send_event_sync(
     curl_cmd = _event_curl(url_event, headers)
 
     try:
-        response = _sync_httpx_client.post(url_event, headers=headers, json=payload)
+        response = _sync_client().post(url_event, headers=headers, json=payload)
         response.raise_for_status()
         return _event_success(event, response)
     except (httpx.ConnectError, httpx.ConnectTimeout) as e:
@@ -224,10 +269,12 @@ def send_event_sync(
             f"Supervaize controller is not available at {url_event}. "
             "Connection refused or timed out. Is the controller server running?"
         )
-        log.error(f"❌ Error sending event {event.type.name}: {e!s}")
+        _log_failed_send(event, url_event, payload, e)
         raise
     except httpx.HTTPError as e:
-        _handle_event_http_error(event, url_event, curl_cmd, e)
+        if stale := rejected_job_push(event, url_event, e):
+            return stale
+        _handle_event_http_error(event, url_event, curl_cmd, payload, e)
 
 
 def _consumption_request(
@@ -288,15 +335,23 @@ def _handle_consumption_error(url: str, error: httpx.HTTPError) -> NoReturn:
             "Connection refused or timed out."
         )
     elif isinstance(error, httpx.HTTPStatusError):
-        request_id = error.response.headers.get("X-Request-ID", "unavailable")[:80]
         log.error(
             f"[Report consumption] Remote response "
-            f"status={error.response.status_code} request_id={request_id!r}"
+            f"status={error.response.status_code} "
+            f"{loggable_request_id(error.response)}"
         )
         if error.response.is_client_error:
             body = _redact_sensitive_value(_response_body(error.response))
-            log.error(f"[Report consumption] Response body: {body}")
-    log.error(f"❌ Error reporting consumption: {error!s}")
+            log.error(
+                f"[Report consumption] Response body: {str(body)[:_MAX_BODY_CHARS]}"
+            )
+    # The text of a status error holds the reason phrase that Studio sent.
+    detail = (
+        f"error={type(error).__name__}"
+        if isinstance(error, httpx.HTTPStatusError)
+        else str(error)
+    )
+    log.error(f"❌ Error reporting consumption: {detail}")
     raise error
 
 
@@ -320,7 +375,7 @@ async def report_consumption(
     if local_receipts is not None:
         return local_receipts
     try:
-        response = await _httpx_client.post(
+        response = await _async_client().post(
             url, headers=headers, json=report.model_dump(mode="json")
         )
         response.raise_for_status()
@@ -343,7 +398,7 @@ def report_consumption_sync(
     if local_receipts is not None:
         return local_receipts
     try:
-        response = _sync_httpx_client.post(
+        response = _sync_client().post(
             url, headers=headers, json=report.model_dump(mode="json")
         )
         response.raise_for_status()
@@ -353,20 +408,20 @@ def report_consumption_sync(
 
 
 async def close_httpx_client() -> None:
-    """Close the shared async event client."""
-    if not _httpx_client.is_closed:
-        await _httpx_client.aclose()
+    """Close the shared async event client, if it was built."""
+    client = globals().get("_httpx_client")
+    if client is not None and not client.is_closed:
+        await client.aclose()
 
 
 def close_httpx_client_sync() -> None:
-    """Close shared HTTP clients from sync shutdown hooks."""
-    _sync_httpx_client.close()
-    aclose = getattr(_httpx_client, "aclose", None)
-    if aclose and not _httpx_client.is_closed:
+    """Close the shared HTTP clients that were built, from sync shutdown hooks."""
+    sync_client = globals().get("_sync_httpx_client")
+    if sync_client is not None:
+        sync_client.close()
+    client = globals().get("_httpx_client")
+    if client is not None and not client.is_closed:
         try:
-            asyncio.run(aclose())
+            asyncio.run(client.aclose())
         except RuntimeError:
             log.warning("[Send event] Could not close async HTTP client at exit")
-
-
-atexit.register(close_httpx_client_sync)

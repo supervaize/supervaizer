@@ -19,6 +19,7 @@ import time
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import jsonschema
@@ -26,6 +27,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from supervaizer import (
@@ -49,6 +51,7 @@ from supervaizer.protocol.a2a import (
     create_agent_card,
     create_agents_list,
     create_health_data,
+    model as a2a_model,
 )
 from supervaizer.protocol.a2a.controller import (
     JSON_RPC_ACTION_NOT_REGISTERED,
@@ -69,6 +72,7 @@ from supervaizer.protocol.a2a.events import (
     unsubscribe_events,
 )
 from supervaizer.protocol.a2a.model import _agent_health_status
+from supervaizer.protocol.a2a.routes import create_routes
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
 
@@ -160,6 +164,38 @@ def test_create_agent_card(agent_fixture: Agent) -> None:
     assert card["version_info"] == {"current": agent_fixture.version}
 
 
+@pytest.mark.parametrize(
+    ("developer", "author", "expected"),
+    [("Developer", "Author", "Developer"), (None, "Author", "Author")],
+)
+def test_agent_card_developer_precedence(
+    agent_fixture: Agent, developer: str | None, author: str, expected: str
+) -> None:
+    agent = agent_fixture.model_copy(update={"developer": developer, "author": author})
+
+    card = create_agent_card(agent, "https://controller.example.com")
+
+    assert card["developer"]["name"] == expected
+
+
+def test_agent_card_support_contact(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "https://controller.example.com")
+
+    assert card["contact_information"] == {
+        "general": {"email": "support@supervaize.com"}
+    }
+
+
+def test_agent_card_api_endpoint_descriptions(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "http://test.example.com")
+    endpoint = card["api_endpoints"][0]
+
+    assert endpoint["description"] == f"RESTful API for {agent_fixture.name} agent"
+    assert endpoint["examples"][0]["description"] == (
+        "Retrieve information about the agent"
+    )
+
+
 def test_agent_card_changelog_url_uses_release_notes_url(agent_fixture: Agent) -> None:
     agent_fixture.release_notes_url = "https://example.com/releases/1.0.0"
     card = create_agent_card(agent_fixture, "http://test.example.com")
@@ -229,14 +265,17 @@ def test_create_agent_card_includes_registration_under_supervaizer() -> None:
 def test_create_agents_list(agent_fixture: Agent) -> None:
     """Test the create_agents_list function."""
     base_url = "http://test.example.com"
-    agents_list = create_agents_list([agent_fixture], base_url)
+    author_only_agent = agent_fixture.model_copy(
+        update={"name": "Author agent", "developer": None}
+    )
+    agents_list = create_agents_list([agent_fixture, author_only_agent], base_url)
 
     # Test that the required A2A fields are present
     assert "schema_version" in agents_list
     assert agents_list["schema_version"] == "a2a_2023_v1"
     assert "agents" in agents_list
     assert isinstance(agents_list["agents"], list)
-    assert len(agents_list["agents"]) == 1
+    assert len(agents_list["agents"]) == 2
 
     # Test the agent entry
     agent_entry = agents_list["agents"][0]
@@ -250,6 +289,8 @@ def test_create_agents_list(agent_fixture: Agent) -> None:
         agent_entry["agent_card_url"]
         == f"{base_url}/.well-known/agents/{agent_fixture.slug}_agent.json"
     )
+    assert agent_entry["developer"] == agent_fixture.developer
+    assert agents_list["agents"][1]["developer"] == author_only_agent.author
 
 
 @pytest.mark.parametrize(
@@ -279,14 +320,62 @@ def test_agent_health_status(
     )
 
 
-def test_create_health_data(agent_fixture: Agent) -> None:
+def test_health_counts_one_in_progress_job(
+    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = Mock()
+    registry.get_agent_jobs.return_value = {
+        "job": Mock(status=a2a_model.EntityStatus.IN_PROGRESS)
+    }
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
+
+    health = create_health_data([agent_fixture])
+
+    assert health["agents"][agent_fixture.id]["statistics"]["in_progress_jobs"] == 1
+
+
+def test_health_success_rate_for_one_failed_job(
+    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = Mock()
+    registry.get_agent_jobs.return_value = {
+        "job": Mock(status=a2a_model.EntityStatus.FAILED)
+    }
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
+
+    health = create_health_data([agent_fixture])
+
+    assert health["agents"][agent_fixture.id]["statistics"]["success_rate"] == 0
+
+
+def test_create_health_data(
+    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test the create_health_data function."""
-    health_data = create_health_data([agent_fixture])
+    agent_fixture.server_agent_id = "studio-agent-1"
+    idle_agent = agent_fixture.model_copy(
+        update={"id": "idle-agent", "name": "idle-agent"}
+    )
+    jobs_registry = Mock()
+    jobs_registry.get_agent_jobs.side_effect = {
+        agent_fixture.name: {
+            "completed-1": Mock(status=a2a_model.EntityStatus.COMPLETED),
+            "completed-2": Mock(status=a2a_model.EntityStatus.COMPLETED),
+            "failed": Mock(status=a2a_model.EntityStatus.FAILED),
+            "in-progress-1": Mock(status=a2a_model.EntityStatus.IN_PROGRESS),
+            "in-progress-2": Mock(status=a2a_model.EntityStatus.IN_PROGRESS),
+            "in-progress-3": Mock(status=a2a_model.EntityStatus.IN_PROGRESS),
+        },
+        idle_agent.name: {},
+    }.get
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: jobs_registry)
+
+    health_data = create_health_data([agent_fixture, idle_agent])
 
     # Test that the required fields are present
     assert "schema_version" in health_data
     assert health_data["schema_version"] == "a2a_2023_v1"
-    assert "status" in health_data
+    assert health_data["status"] == "operational"
     assert "timestamp" in health_data
     assert "agents" in health_data
 
@@ -296,18 +385,29 @@ def test_create_health_data(agent_fixture: Agent) -> None:
 
     # Check agent health fields
     assert "agent_id" in agent_health
-    assert "name" in agent_health
-    assert "status" in agent_health
-    assert "version" in agent_health
+    assert agent_health["agent_server_id"] == "studio-agent-1"
+    assert agent_health["name"] == agent_fixture.name
+    assert agent_health["status"] == "busy"
+    assert agent_health["version"] == agent_fixture.version
     assert "statistics" in agent_health
 
     # Check statistics fields
     stats = agent_health["statistics"]
-    assert "total_jobs" in stats
-    assert "completed_jobs" in stats
-    assert "failed_jobs" in stats
-    assert "in_progress_jobs" in stats
-    assert "success_rate" in stats
+    assert stats == {
+        "total_jobs": 6,
+        "completed_jobs": 2,
+        "failed_jobs": 1,
+        "in_progress_jobs": 3,
+        "success_rate": pytest.approx(100 / 3),
+    }
+    assert health_data["agents"][idle_agent.id]["status"] == "available"
+    assert health_data["agents"][idle_agent.id]["statistics"] == {
+        "total_jobs": 0,
+        "completed_jobs": 0,
+        "failed_jobs": 0,
+        "in_progress_jobs": 0,
+        "success_rate": 100,
+    }
 
 
 def test_a2a_route_endpoints(server_fixture: Server) -> None:
@@ -327,13 +427,33 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
 
     # Test the agent card endpoint
     agent = server_fixture.agents[0]
-    response = client.get(f"/.well-known/agents/{agent.slug}_agent.json")
+    relative_agent_card_url = f"/.well-known/agents/{agent.slug}_agent.json"
+    assert agents_list["agents"][0]["agent_card_url"] == relative_agent_card_url
+    response = client.get(relative_agent_card_url)
     assert response.status_code == 200
     agent_card = response.json()
 
     # Verify the structure
     assert "name" in agent_card
     assert agent_card["name"] == agent.name
+
+    public_url = "https://controller.example"
+    public_app = FastAPI()
+    public_server = server_fixture.model_copy(update={"public_url": public_url})
+    public_app.include_router(create_routes(public_server))
+    public_client = TestClient(public_app)
+    public_agents_response = public_client.get("/.well-known/agents.json")
+    assert public_agents_response.status_code == 200
+    public_agents_list = public_agents_response.json()
+    assert public_agents_list["agents"][0]["agent_card_url"] == (
+        f"{public_url}{relative_agent_card_url}"
+    )
+    public_card_response = public_client.get(relative_agent_card_url)
+    assert public_card_response.status_code == 200
+    public_card = public_card_response.json()
+    assert public_card["api_endpoints"][0]["url"] == (
+        f"{public_url}/api/supervaizer{agent.path}"
+    )
 
     # Test 404 for non-existent agent
     response = client.get("/.well-known/agents/nonexistent_agent.json")
@@ -1948,6 +2068,44 @@ def test_a2a_controller_action_errors_do_not_leak_exception_details(
     assert "secret-value" not in response.text
 
 
+def test_a2a_surface_handler_failure_returns_safe_json_rpc_error(
+    server_fixture: Server,
+) -> None:
+    agent_slug = server_fixture.agents[0].slug
+    headers = _authorized_a2a_headers(
+        server_fixture,
+        agent_slug=agent_slug,
+        scopes=[SUPERVAIZER_SURFACE_LOAD_METHOD, "job.start"],
+    )
+
+    def fail_surface(_request: SurfaceRequest) -> dict[str, object]:
+        raise RuntimeError("secret-value")
+
+    register_surface_handler(server_fixture, "job.start", fail_surface)
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": "rpc-surface-failure",
+            "method": SUPERVAIZER_SURFACE_LOAD_METHOD,
+            "params": _v2_surface_payload(surface="job.start", agent_slug=agent_slug),
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "jsonrpc": "2.0",
+        "id": "rpc-surface-failure",
+        "error": {
+            "code": JSON_RPC_INTERNAL_ERROR,
+            "message": "Surface handler failed",
+            "data": {"agent_slug": agent_slug, "surface": "job.start"},
+        },
+    }
+    assert "secret-value" not in response.text
+
+
 def test_a2a_controller_publishes_v2_action_effects(
     server_fixture: Server,
 ) -> None:
@@ -2764,6 +2922,41 @@ def test_a2a_invalid_request_keeps_id_and_returns_validation_details(
     assert payload["error"]["data"]["errors"]
 
 
+def test_a2a_invalid_request_does_not_echo_input(server_fixture: Server) -> None:
+    secret = "private-request-value"
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_write_headers(server_fixture),
+        json={"id": "invalid-input", "method": {"credential": secret}},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["error"]["code"] == JSON_RPC_INVALID_PARAMS
+    assert secret not in response.text
+
+
+@pytest.mark.parametrize("request_key", ["action_request", "surface_request"])
+def test_a2a_rejects_nested_job_parameters_for_unknown_methods(
+    server_fixture: Server, request_key: str
+) -> None:
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_write_headers(server_fixture),
+        json={
+            "id": "nested-parameters",
+            "method": "unknown.method",
+            "params": {request_key: {"encrypted_agent_parameters": "private-value"}},
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == "nested-parameters"
+    assert payload["error"]["code"] == JSON_RPC_INVALID_PARAMS
+    assert payload["error"]["data"]["code"] == "invalid_encrypted_agent_parameters"
+    assert "private-value" not in response.text
+
+
 @pytest.mark.parametrize("case", ["invalid-keys", "unknown-kid"])
 def test_a2a_workspace_authorization_rejects_unusable_jwks(
     server_fixture: Server, monkeypatch: pytest.MonkeyPatch, case: str
@@ -3143,3 +3336,124 @@ def test_a2a_surface_authorization_error_preserves_json_rpc_request_id(
     assert (
         response.json()["error"]["data"]["code"] == "workspace_authorization_malformed"
     )
+
+
+def test_agent_card_describes_api_key_location(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "https://controller.example")
+
+    assert card["authentication"]["in"] == "header"
+    assert card["authentication"]["name"] == "X-API-Key"
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected_in_progress", "expected_success_rate"),
+    [
+        ([a2a_model.EntityStatus.FAILED], 0, 0),
+        ([a2a_model.EntityStatus.IN_PROGRESS], 1, 0),
+        (
+            [
+                a2a_model.EntityStatus.COMPLETED,
+                a2a_model.EntityStatus.COMPLETED,
+                a2a_model.EntityStatus.IN_PROGRESS,
+            ],
+            1,
+            200 / 3,
+        ),
+    ],
+)
+def test_health_statistics_for_job_statuses(
+    agent_fixture: Agent,
+    monkeypatch: pytest.MonkeyPatch,
+    statuses: list[a2a_model.EntityStatus],
+    expected_in_progress: int,
+    expected_success_rate: float,
+) -> None:
+    jobs_registry = Mock()
+    jobs_registry.get_agent_jobs.return_value = {
+        str(index): Mock(status=status) for index, status in enumerate(statuses)
+    }
+    monkeypatch.setattr(a2a_model, "Jobs", lambda: jobs_registry)
+
+    health = create_health_data([agent_fixture])
+    statistics = health["agents"][agent_fixture.id]["statistics"]
+
+    assert statistics["in_progress_jobs"] == expected_in_progress
+    assert statistics["success_rate"] == pytest.approx(expected_success_rate)
+    assert datetime.fromisoformat(health["timestamp"]).utcoffset() == UTC.utcoffset(
+        None
+    )
+
+
+def test_invalid_surface_response_preserves_request_id_and_validation_details(
+    server_fixture: Server,
+) -> None:
+    agent = server_fixture.agents[0]
+    method = SUPERVAIZER_SURFACE_LOAD_METHOD
+    headers = _authorized_a2a_headers(
+        server_fixture, agent_slug=agent.slug, scopes=[method, "job.start"]
+    )
+    params = _v2_surface_payload(surface="job.start", agent_slug=agent.slug)
+    params["mission"] = {"id": "other-mission", "metadata": {}}
+
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": "surface-invalid-1",
+            "method": method,
+            "params": params,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == "surface-invalid-1"
+    assert payload["error"]["code"] == JSON_RPC_INVALID_PARAMS
+    assert any(
+        "does not match mission_id" in error["msg"]
+        for error in payload["error"]["data"]["errors"]
+    )
+
+
+def test_a2a_surface_load_accepts_nested_request(server_fixture: Server) -> None:
+    agent = server_fixture.agents[0]
+
+    def load_surface(request: SurfaceRequest) -> dict[str, object]:
+        return {"surface": request.surface, "document": {"type": "Form", "fields": []}}
+
+    register_surface_handler(server_fixture, "workspace_binding.create", load_surface)
+    response = TestClient(server_fixture.app).post(
+        "/a2a",
+        headers=_a2a_write_headers(server_fixture),
+        json={
+            "jsonrpc": "2.0",
+            "id": "nested-surface",
+            "method": SUPERVAIZER_SURFACE_LOAD_METHOD,
+            "params": {
+                "surface_request": _v2_surface_payload(
+                    surface="workspace_binding.create", agent_slug=agent.slug
+                )
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"]["surface"] == "workspace_binding.create"
+
+
+def test_agent_card_endpoint_names_and_request_example(agent_fixture: Agent) -> None:
+    card = create_agent_card(agent_fixture, "https://controller.example.com")
+
+    endpoint = card["api_endpoints"][0]
+    assert endpoint["name"] == "Supervaize API - A2A protocol support"
+    assert endpoint["examples"] == [
+        {
+            "name": "Get agent info",
+            "description": "Retrieve information about the agent",
+            "request": {
+                "method": "GET",
+                "url": f"https://controller.example.com/api/supervaizer{agent_fixture.path}",
+            },
+        }
+    ]

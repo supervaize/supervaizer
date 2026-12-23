@@ -16,19 +16,18 @@ import base64
 import builtins
 import json
 import os
+import re
 import sys
 import traceback
 from collections.abc import Callable
 from typing import Any, TextIO, TypeVar, cast
 
-import demjson3
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from loguru import logger
 from pydantic import BaseModel
 
-log = logger.bind(module="supervaize")
+from .logging_interface import log
 
 T = TypeVar("T")
 STRUCTURED_LOG_FORMAT_ENV = "SUPERVAIZER_LOG_FORMAT"
@@ -52,7 +51,17 @@ def configure_controller_logging(
     *,
     sink: TextIO = sys.stderr,
 ) -> int:
-    """Configure Supervaizer controller logs for local text or Cloud Logging JSON."""
+    """Configure Supervaizer controller logs for local text or Cloud Logging JSON.
+
+    Server only: it replaces the sinks of the loguru backend. An embedded copy of
+    the core keeps the logging setup of its host.
+    """
+    if not (hasattr(log, "add") and hasattr(log, "remove")):
+        raise RuntimeError(
+            "configure_controller_logging is server-only: it needs the loguru "
+            "backend of the server install (`import supervaizer`). In an embedded "
+            "copy, configure the standard library `supervaizer` logger instead."
+        )
     log.remove()
     if structured_logging_enabled():
         return log.add(
@@ -67,6 +76,7 @@ def configure_controller_logging(
         colorize=True,
         format=_DEFAULT_LOG_FORMAT,
         level=log_level,
+        diagnose=False,  # a traceback must not print the values of variables
     )
 
 
@@ -142,6 +152,12 @@ class SvBaseModel(BaseModel):
         return json.dumps(self.to_dict)
 
 
+def payload_bytes(value: Any) -> int:
+    """Size of ``value`` as a JSON body: what a log says in place of its text."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    return len(text.encode("utf-8", errors="replace"))
+
+
 class ApiResult:
     def __init__(self, message: str, detail: dict[str, Any] | None, code: str) -> None:
         self.message = message
@@ -163,13 +179,26 @@ class ApiResult:
         return json.dumps(self.dict)
 
 
+# The id of an answer of Studio is a short token. Anything else can be quoted text.
+_PLAIN_ID = re.compile(r"[A-Za-z0-9._:-]{1,80}")
+
+
+def _loggable_id(value: Any) -> str:
+    """Return the id as a log field, or only its length when it is not a plain id."""
+    if isinstance(value, str) and _PLAIN_ID.fullmatch(value):
+        return value
+    return f"<id_chars={len(str(value))}>"
+
+
 class ApiSuccess(ApiResult):
     """
     ApiSuccess is a class that extends ApiResult.
     It is used to return a success response from the API.
 
-    If the detail is a string, it is decoded as a JSON object: Expects a JSON object with a
-    key "object" and a value of the JSON object to return.
+    If the detail is a string, it is decoded with the standard library ``json.loads``
+    and returned as ``{"object": <decoded JSON object>}``. Numbers follow standard
+    JSON: ``0.1`` is a ``float``. A string that is not a valid JSON object raises
+    ``json.JSONDecodeError`` (or ``AttributeError`` for JSON that is not an object).
     If the detail is a dictionary, it is used as is.
 
 
@@ -181,11 +210,11 @@ class ApiSuccess(ApiResult):
     ) -> None:
         log_message = "✅ "
         if isinstance(detail, str):
-            result = demjson3.decode(detail, return_errors=True)
-            detail = {"object": result.object}
-            id = result.object.get("id") or None
+            decoded = json.loads(detail)
+            detail = {"object": decoded}
+            id = decoded.get("id") or None
             if id is not None:
-                log_message += f"{message} : {id}"
+                log_message += f"{message} : {_loggable_id(id)}"
             else:
                 log_message += f"{message}"
         else:
@@ -225,6 +254,18 @@ class ApiError(ApiResult):
         self.url = url
         self.payload = payload
         self.log_message = f"❌ {message} : {self.exception}"
+
+    def __str__(self) -> str:
+        """Text for logs and messages: sizes, no payload and no response body.
+
+        ``payload``, ``dict`` and ``json_return`` keep both.
+        """
+        result = self.dict
+        payload = result.pop("payload")
+        if payload is not None:
+            result["payload_bytes"] = payload_bytes(payload)
+        result.get("exception", {}).pop("response", None)
+        return json.dumps(result, default=str)
 
     @property
     def dict(self) -> dict[str, Any]:

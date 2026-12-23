@@ -43,6 +43,14 @@ if TYPE_CHECKING:
     from supervaizer.storage import StorageManager
 
 
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [(60, "1m"), (3600, "1h 0m"), (86400, "1d 0h 0m")],
+)
+def test_format_uptime_at_unit_boundaries(seconds: int, expected: str) -> None:
+    assert format_uptime(seconds) == expected
+
+
 class TestAdminUtilityFunctions:
     """Tests for admin utility functions."""
 
@@ -90,6 +98,23 @@ def test_manage_dashboard_does_not_expose_api_key(
     assert response.status_code == 200
     assert canary not in response.text
     assert "data-admin-key" not in response.text
+
+
+def test_manage_dashboard_displays_storage_details(mocker: "MockerFixture") -> None:
+    storage = Mock()
+    storage.get_objects.return_value = []
+    storage._db.tables.return_value = ["Job", "Case"]
+    storage.db_path.absolute.return_value = "/var/lib/supervaizer/data.json"
+    mocker.patch("supervaizer.admin.routes.StorageManager", return_value=storage)
+    app = FastAPI()
+    app.state.server = Mock(supervisor_account=None)
+    app.include_router(create_admin_routes(), prefix="/manage")
+
+    response = TestClient(app).get("/manage/")
+
+    assert response.status_code == 200
+    assert "Persistent Storage: /var/lib/supervaizer/data.json" in response.text
+    assert "Database: TinyDB | Collections: 2" in response.text
 
 
 class TestAdminModels:
@@ -212,8 +237,6 @@ class TestAdminDataFunctions:
         mock_server_info.port = 8001
         mock_server_info.environment = "test"
         mock_server_info.api_version = "1.0.0"  # Use real string, not mock
-        mock_server_info.storage.database_type = "sqlite"
-        mock_server_info.storage.storage_path = "/tmp/test.db"
 
         # Create real dictionary agents instead of Mock objects
         agent1_dict = {"name": "agent1", "version": "1.0.0"}
@@ -231,6 +254,8 @@ class TestAdminDataFunctions:
         assert config.port == 8001
         assert config.environment == "test"
         assert config.api_version == "1.0.0"
+        assert config.database_type == "TinyDB"
+        assert config.storage_path == str(storage_manager.db_path.absolute())
         assert len(config.agents) == 2
         assert config.agents[0]["name"] == "agent1"
         assert config.agents[1]["version"] == "2.0.0"
@@ -381,6 +406,16 @@ class TestConsoleCommands:
         assert isinstance(result, dict)
         assert result["level"] == "DEBUG"
         assert "test" in result["message"]
+
+    @pytest.mark.asyncio
+    async def test_debug_command_uses_dev_when_environment_is_unset(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("SUPERVAIZER_ENVIRONMENT", raising=False)
+
+        result = await process_console_command("debug")
+
+        assert result["message"].startswith("Environment: dev | API Version: ")
 
     @pytest.mark.asyncio
     async def test_process_console_command_clear(self) -> None:
@@ -744,3 +779,181 @@ class TestLogQueue:
         add_log_to_queue("t", "INFO", "m")
 
         listener.assert_called_once_with("t", "INFO", "m")
+
+
+def test_server_configuration_uses_live_server_when_storage_is_empty(
+    mocker: "MockerFixture", storage_manager: "StorageManager"
+) -> None:
+    server = Mock()
+    info = Mock(host="live-host", port=8001, environment="test", agents=[])
+    info.api_version = "1.0.0"
+    app = FastAPI()
+    app.state.server = server
+    request = admin_routes.Request({"type": "http", "app": app})
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+    mocker.patch("supervaizer.server.get_server_info_from_live", return_value=info)
+
+    config = get_server_configuration(storage_manager, request)
+
+    assert config.host == "live-host"
+
+
+def test_server_configuration_returns_503_when_server_info_is_missing(
+    mocker: "MockerFixture", storage_manager: "StorageManager"
+) -> None:
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+
+    with pytest.raises(HTTPException) as error:
+        get_server_configuration(storage_manager)
+
+    assert error.value.status_code == 503
+    assert "Server configuration not available" in error.value.detail
+
+
+def test_server_status_reports_default_storage_and_database(
+    mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    info = Mock(host="localhost", port=8000, environment="test", agents=[])
+    info.start_time = time.time() - 10
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=info)
+    monkeypatch.delenv("DATA_STORAGE_PATH", raising=False)
+
+    status = get_server_status()
+
+    assert status.status == "online"
+    assert status.database_type == "TinyDB"
+    assert status.storage_path == "./data"
+
+
+def test_server_status_uses_live_server_and_configured_storage_path(
+    mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = Mock()
+    info = Mock(host="live-host", port=8001, environment="test", agents=[])
+    info.start_time = time.time() - 10
+    app = FastAPI()
+    app.state.server = server
+    request = admin_routes.Request({"type": "http", "app": app})
+    mocker.patch("supervaizer.server.get_server_info_from_storage", return_value=None)
+    live_info = mocker.patch(
+        "supervaizer.server.get_server_info_from_live", return_value=info
+    )
+    mocker.patch("psutil.virtual_memory", return_value=Mock(percent=50.0))
+    process = mocker.patch("psutil.Process")
+    process.return_value.memory_info.return_value.rss = 1024 * 1024
+    mocker.patch("psutil.cpu_percent", return_value=10.0)
+    mocker.patch("psutil.net_connections", return_value=[])
+    monkeypatch.setenv("DATA_STORAGE_PATH", "/custom/storage")
+
+    status = get_server_status(request)
+
+    live_info.assert_called_once_with(server)
+    assert status.host == "live-host"
+    assert status.storage_path == "/custom/storage"
+
+
+@pytest.mark.asyncio
+async def test_console_test_log_enqueues_a_timestamped_info_message(
+    mocker: "MockerFixture",
+) -> None:
+    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+    mocker.patch("supervaizer.admin.routes.log_queue", queue)
+    mocker.patch("supervaizer.admin.routes._log_listeners", [])
+
+    result = await process_console_command("test-log")
+
+    assert result == {"level": "SUCCESS", "message": "Test log message sent"}
+    entry = queue.get_nowait()
+    assert isinstance(entry["timestamp"], str)
+    assert entry["level"] == "INFO"
+    assert entry["message"] == "This is a test log message from console command"
+
+
+@pytest.mark.asyncio
+async def test_log_stream_sends_keepalive_after_30_seconds(
+    mocker: "MockerFixture",
+) -> None:
+    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+    mocker.patch("supervaizer.admin.routes.log_queue", queue)
+    real_wait_for = asyncio.wait_for
+
+    async def expire_after_30_seconds(awaitable: object, timeout: float) -> object:
+        assert timeout == 30.0
+        return await real_wait_for(awaitable, timeout=0)  # type: ignore[arg-type]
+
+    mocker.patch("supervaizer.admin.routes.asyncio.wait_for", expire_after_30_seconds)
+    stream = admin_routes._log_events()
+    try:
+        assert '"message": "Log stream connected"' in await anext(stream)
+        assert '"level": "SYSTEM", "message": "keepalive"' in await anext(stream)
+    finally:
+        await stream.aclose()
+
+
+def test_debug_queue_reports_counts_and_adds_debug_message(
+    mocker: "MockerFixture",
+) -> None:
+    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+    queue.put_nowait({"timestamp": "old", "level": "INFO", "message": "existing"})
+    mocker.patch("supervaizer.admin.routes.log_queue", queue)
+    mocker.patch("supervaizer.admin.routes._log_listeners", [])
+    mocker.patch("supervaizer.admin.routes.StorageManager", return_value=Mock())
+    app = FastAPI()
+    app.include_router(create_admin_routes(), prefix="/manage")
+
+    response = TestClient(app).get("/manage/debug-queue")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "queue_size_before": 1,
+        "queue_size_after": 2,
+        "message": "Test message added to queue",
+    }
+    assert queue.get_nowait()["message"] == "existing"
+    entry = queue.get_nowait()
+    assert entry["level"] == "DEBUG"
+    assert entry["message"] == "Direct queue test message"
+    assert entry["timestamp"]
+
+
+def test_server_status_reports_metrics_and_connection_permission_failure(
+    mocker: "MockerFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    info = Mock(
+        start_time=1_000.0,
+        agents=[{}, {}],
+        host="controller.example",
+        port=9001,
+        environment="production",
+    )
+    mocker.patch("supervaizer.admin.routes._get_server_info", return_value=info)
+    mocker.patch("supervaizer.admin.routes.time.time", return_value=4_661.0)
+    mocker.patch("psutil.virtual_memory", return_value=Mock(percent=40.5))
+    process = mocker.patch("psutil.Process").return_value
+    process.memory_info.return_value.rss = 157_286_400
+    cpu = mocker.patch("psutil.cpu_percent", return_value=12.5)
+    connections = mocker.patch("psutil.net_connections", side_effect=OSError("denied"))
+    monkeypatch.setenv("DATA_STORAGE_PATH", "/srv/controller")
+
+    status = get_server_status()
+
+    assert status.status == "online"
+    assert (status.uptime, status.uptime_seconds) == ("1h 1m", 3661)
+    assert (status.memory_usage, status.memory_usage_mb) == ("150.0 MB", 150.0)
+    assert (status.memory_percent, status.cpu_percent, status.active_connections) == (
+        40.5,
+        12.5,
+        0,
+    )
+    assert (status.host, status.port, status.environment) == (
+        "controller.example",
+        9001,
+        "production",
+    )
+    assert (status.database_type, status.storage_path, status.agents_count) == (
+        "TinyDB",
+        "/srv/controller",
+        2,
+    )
+    cpu.assert_called_once_with(interval=0.1)
+    connections.assert_called_once_with(kind="inet")

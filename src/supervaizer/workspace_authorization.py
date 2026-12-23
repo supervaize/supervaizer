@@ -11,11 +11,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import itertools
 import json
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any, TypeAlias
 
 import httpx
@@ -24,8 +26,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from pydantic import Field, ValidationError, field_validator
 
-from supervaizer.common import is_local_mode
-from supervaizer.contracts import (
+from .common import is_local_mode, log
+from .contracts import (
     ContractModel,
     VerifiedWorkspaceContext,
     WorkspaceAuthorizationSettings,
@@ -35,14 +37,41 @@ from supervaizer.contracts import (
 WORKSPACE_AUTHORIZATION_HEADER = "X-Supervaize-Workspace-Authorization"
 WORKSPACE_AUTHORIZATION_ALGORITHM = "EdDSA"
 JWKS_KEY_CACHE_MAX_SIZE = 16
+# A cached JWKS key is fetched again after this age, so a key that Studio removes
+# stops working without a restart. Tokens live 5 to 15 minutes.
+JWKS_KEY_MAX_AGE_SECONDS = 300.0
+# While the fetch fails or its answer cannot be read, the old key serves this
+# much longer. Then it is refused.
+JWKS_KEY_STALE_GRACE_SECONDS = 900.0
+# While the old key can serve, a fetch after a failed one waits this long. It is
+# also the minimum time between fetches for unknown key ids.
+JWKS_RETRY_SECONDS = 30.0
 LOCAL_MODE_WORKSPACE_GRANT_ID = "local-mode"
 
 WorkspaceAuthorizationPublicKey: TypeAlias = ed25519.Ed25519PublicKey
 _JwksKeyCacheKey: TypeAlias = tuple[str, str]
-_JWKS_KEY_CACHE: OrderedDict[_JwksKeyCacheKey, WorkspaceAuthorizationPublicKey] = (
-    OrderedDict()
-)
 _JWKS_KEY_CACHE_LOCK = threading.Lock()
+_clock = time.monotonic
+# Answers can arrive out of order. This number gives the order of the fetches.
+_JWKS_FETCH_ORDER = itertools.count(1)
+
+
+@dataclass
+class _CachedKey:
+    public_key: WorkspaceAuthorizationPublicKey
+    fetched_at: float  # the start of the fetch, not the time of the answer
+    fetch_order: int
+    retry_at: float = 0.0  # while the key can serve, no fetch before this time
+    refusal_log_at: float = 0.0  # no log line for a refusal before this time
+
+
+_JWKS_KEY_CACHE: OrderedDict[_JwksKeyCacheKey, _CachedKey] = OrderedDict()
+# Per JWKS URL, the time and the key ids of the last answer that did not have the
+# asked id. It can only refuse: a key always comes from a new fetch.
+_JWKS_UNKNOWN_ID: dict[str, tuple[float, tuple[Any, ...]]] = {}
+# Per JWKS URL, the order of the latest fetch whose answer did not have the asked
+# id. An answer from an earlier fetch is not stored: it can hold a removed key.
+_JWKS_LAST_REMOVAL: dict[str, int] = {}
 
 
 class WorkspaceAuthorizationError(ValueError):
@@ -154,7 +183,7 @@ def build_local_mode_workspace_context(
         workspace_slug=request_workspace.slug,
         agent_id=str(agent.id),
         agent_slug=agent_slug,
-        server_id=str(server.server_id),
+        server_id=_server_id(server),
         scopes=list(required_scopes),
     )
 
@@ -196,7 +225,8 @@ def verify_workspace_authorization_for_request(
     claims = _verify_signed_token(
         token=token,
         settings=settings,
-        expected_audience=settings.audience or f"supervaizer-server:{server.server_id}",
+        expected_audience=settings.audience
+        or f"supervaizer-server:{_server_id(server)}",
     )
     _validate_claims_against_request(
         claims=claims,
@@ -315,7 +345,7 @@ def _validate_claim_times(
     leeway_seconds: int,
     now: int,
 ) -> None:
-    if claims.exp + leeway_seconds < now:
+    if claims.exp + leeway_seconds <= now:
         raise WorkspaceAuthorizationError(
             "workspace_authorization_expired",
             "Workspace authorization token is expired",
@@ -394,7 +424,18 @@ def _expected_server_id(server: Any, settings: WorkspaceAuthorizationSettings) -
     audience_prefix = "supervaizer-server:"
     if settings.audience and settings.audience.startswith(audience_prefix):
         return settings.audience[len(audience_prefix) :]
-    return str(server.server_id)
+    return _server_id(server)
+
+
+def _server_id(server: Any) -> str:
+    server_id = server.server_id
+    if server_id is None:
+        raise WorkspaceAuthorizationError(
+            "workspace_authorization_server_id_missing",
+            "Workspace authorization needs a server_id: pass server_id= to "
+            "Controller, or set the audience to 'supervaizer-server:<server_id>'",
+        )
+    return str(server_id)
 
 
 def _expected_agent_id(agent: Any) -> str:
@@ -502,24 +543,121 @@ def _load_public_key_from_jwks(
             "workspace_authorization_missing_kid",
             "Workspace authorization token header must include kid for JWKS",
         )
-    cached_key = _get_cached_jwks_key(jwks_url, key_id)
-    if cached_key is not None:
-        return cached_key
+    cached = _get_cached_jwks_key(jwks_url, key_id)
+    if cached is not None:
+        now = _clock()
+        if now - cached.fetched_at < JWKS_KEY_MAX_AGE_SECONDS:
+            return cached.public_key
+        if not _claim_fetch(cached, now):
+            return cached.public_key
+    elif _refused_by_last_answer(jwks_url, key_id):
+        raise _unknown_key_id()
+    order, started_at = next(_JWKS_FETCH_ORDER), _clock()
+    try:
+        jwks = _fetch_jwks(jwks_url)
+        found = _find_jwks_key(jwks, key_id)
+    except WorkspaceAuthorizationError:
+        # No answer, or one that cannot be read: it says nothing about the key.
+        if cached is None:
+            raise
+        now = _clock()
+        cached.retry_at = now + JWKS_RETRY_SECONDS
+        _log_failed_refresh(cached, now)
+        return _stale_jwks_key(cached, now)
+    if found is None:
+        if cached is None:
+            ids = tuple(key.get("kid") for key in jwks["keys"])
+            _JWKS_UNKNOWN_ID[jwks_url] = (_clock(), ids)
+        _drop_jwks_key(jwks_url, key_id, order)
+        raise _unknown_key_id()
+    _cache_jwks_key(jwks_url, key_id, found, fetched_at=started_at, order=order)
+    return found
+
+
+def _refused_by_last_answer(jwks_url: str, key_id: str) -> bool:
+    """Say whether a recent answer lets this unknown id be refused with no fetch."""
+    last = _JWKS_UNKNOWN_ID.get(jwks_url)
+    if last is None or _clock() - last[0] >= JWKS_RETRY_SECONDS:
+        return False
+    return key_id not in last[1]
+
+
+def _unknown_key_id() -> WorkspaceAuthorizationError:
+    return WorkspaceAuthorizationError(
+        "workspace_authorization_unknown_kid",
+        "Workspace authorization JWKS has no key matching token kid",
+    )
+
+
+def _claim_fetch(cached: _CachedKey, now: float) -> bool:
+    """Say whether this request fetches an aged key.
+
+    While the old key can serve, one request fetches and the others use it, and a
+    failed fetch is not tried again at once. Past that, each request asks Studio.
+    """
+    limit = JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS
+    with _JWKS_KEY_CACHE_LOCK:
+        if now < cached.retry_at and now - cached.fetched_at < limit:
+            return False
+        cached.retry_at = now + JWKS_RETRY_SECONDS
+        return True
+
+
+def _log_failed_refresh(cached: _CachedKey, now: float) -> None:
+    """Log a failed refresh. Once requests are refused, at most one line in 30 s."""
+    age = now - cached.fetched_at
+    limit = JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS
+    if age < limit:
+        log.warning(
+            "[Workspace authorization] JWKS fetch failed. The cached key is {} "
+            "seconds old. Requests are refused when it is {} seconds old.",
+            int(age),
+            int(limit),
+        )
+        return
+    with _JWKS_KEY_CACHE_LOCK:
+        if now < cached.refusal_log_at:
+            return
+        cached.refusal_log_at = now + JWKS_RETRY_SECONDS
+    log.warning(
+        "[Workspace authorization] Requests are refused: the JWKS fetch fails and "
+        "the cached key is {} seconds old. The limit is {} seconds.",
+        int(age),
+        int(limit),
+    )
+
+
+def _stale_jwks_key(cached: _CachedKey, now: float) -> WorkspaceAuthorizationPublicKey:
+    """Return a key past its max age, only inside the grace time."""
+    limit = JWKS_KEY_MAX_AGE_SECONDS + JWKS_KEY_STALE_GRACE_SECONDS
+    if now - cached.fetched_at >= limit:
+        raise WorkspaceAuthorizationError(
+            "workspace_authorization_jwks_unavailable",
+            "Workspace authorization JWKS could not be loaded, and the cached "
+            "key is too old to use",
+        )
+    return cached.public_key
+
+
+def _fetch_jwks(jwks_url: str) -> Any:
     try:
         response = httpx.get(jwks_url, timeout=5)
         response.raise_for_status()
-        jwks = response.json()
+        return response.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise WorkspaceAuthorizationError(
             "workspace_authorization_jwks_unavailable",
             "Workspace authorization JWKS could not be loaded",
         ) from exc
+
+
+def _find_jwks_key(jwks: Any, key_id: str) -> WorkspaceAuthorizationPublicKey | None:
     if not isinstance(jwks, dict):
         raise WorkspaceAuthorizationError(
             "workspace_authorization_invalid_jwks",
             "Workspace authorization JWKS payload must be a JSON object",
         )
-    keys = jwks.get("keys", [])
+    keys = jwks.get("keys")
     if not isinstance(keys, list):
         raise WorkspaceAuthorizationError(
             "workspace_authorization_invalid_jwks",
@@ -532,13 +670,8 @@ def _load_public_key_from_jwks(
                 "Workspace authorization JWKS keys must be JSON objects",
             )
         if key_data.get("kid") == key_id:
-            public_key = _ed25519_public_key_from_jwk(key_data)
-            _cache_jwks_key(jwks_url, key_id, public_key)
-            return public_key
-    raise WorkspaceAuthorizationError(
-        "workspace_authorization_unknown_kid",
-        "Workspace authorization JWKS has no key matching token kid",
-    )
+            return _ed25519_public_key_from_jwk(key_data)
+    return None
 
 
 def _ed25519_public_key_from_jwk(jwk: dict[str, Any]) -> ed25519.Ed25519PublicKey:
@@ -565,29 +698,47 @@ def _ed25519_public_key_from_jwk(jwk: dict[str, Any]) -> ed25519.Ed25519PublicKe
         ) from exc
 
 
-def _get_cached_jwks_key(
-    jwks_url: str, key_id: str
-) -> WorkspaceAuthorizationPublicKey | None:
+def _get_cached_jwks_key(jwks_url: str, key_id: str) -> _CachedKey | None:
     cache_key = (jwks_url, key_id)
     with _JWKS_KEY_CACHE_LOCK:
-        public_key = _JWKS_KEY_CACHE.get(cache_key)
-        if public_key is None:
+        cached = _JWKS_KEY_CACHE.get(cache_key)
+        if cached is None:
             return None
         _JWKS_KEY_CACHE.move_to_end(cache_key)
-        return public_key
+        return cached
 
 
 def _cache_jwks_key(
     jwks_url: str,
     key_id: str,
     public_key: WorkspaceAuthorizationPublicKey,
+    *,
+    fetched_at: float,
+    order: int,
 ) -> None:
+    """Store a key, unless a later fetch removed or replaced it."""
     cache_key = (jwks_url, key_id)
     with _JWKS_KEY_CACHE_LOCK:
-        _JWKS_KEY_CACHE[cache_key] = public_key
+        held = _JWKS_KEY_CACHE.get(cache_key)
+        if order < _JWKS_LAST_REMOVAL.get(jwks_url, 0):
+            return
+        if held is not None and order < held.fetch_order:
+            return
+        _JWKS_KEY_CACHE[cache_key] = _CachedKey(public_key, fetched_at, order)
         _JWKS_KEY_CACHE.move_to_end(cache_key)
         while len(_JWKS_KEY_CACHE) > JWKS_KEY_CACHE_MAX_SIZE:
             _JWKS_KEY_CACHE.popitem(last=False)
+
+
+def _drop_jwks_key(jwks_url: str, key_id: str, order: int) -> None:
+    """Remove a key, unless the answer of a later fetch holds it."""
+    with _JWKS_KEY_CACHE_LOCK:
+        held = _JWKS_KEY_CACHE.get((jwks_url, key_id))
+        if held is not None and order < held.fetch_order:
+            return
+        _JWKS_KEY_CACHE.pop((jwks_url, key_id), None)
+        last = _JWKS_LAST_REMOVAL.get(jwks_url, 0)
+        _JWKS_LAST_REMOVAL[jwks_url] = max(order, last)
 
 
 def _audience_matches(audience: str | list[str], expected: str) -> bool:

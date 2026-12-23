@@ -42,6 +42,7 @@ from supervaizer import (
     TelemetryCategory,
     TelemetrySeverity,
     TelemetryType,
+    workspace_authorization,
 )
 from supervaizer.contracts import build_agent_registration
 from supervaizer.storage import EntityRepository, StorageManager
@@ -103,6 +104,13 @@ def mock_entity_repository(
 ) -> "EntityRepository[Any]":  # type: ignore
     """Create a repository with mock entity class for testing."""
     return EntityRepository(mock_entity_class, storage_manager)
+
+
+@pytest.fixture(autouse=True)
+def no_remembered_unknown_key_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A JWKS answer of one test must not refuse a key id in the next one."""
+    monkeypatch.setattr(workspace_authorization, "_JWKS_UNKNOWN_ID", {})
+    monkeypatch.setattr(workspace_authorization, "_JWKS_LAST_REMOVAL", {})
 
 
 @pytest.fixture

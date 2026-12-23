@@ -34,6 +34,8 @@ agent: Agent = Agent(
         a2ui_catalog_version="my-agent-ui.1",  # bump when your surfaces change
         surfaces=["job.start"],
         actions=["job.start"],
+        # The handler answers the final job_state: the SDK pushes it too.
+        job_end_report="sdk",
     ),
 )
 

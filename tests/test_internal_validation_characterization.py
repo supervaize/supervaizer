@@ -241,7 +241,8 @@ def test_agent_bindings_reject_non_object_before_applying_any(
 @pytest.mark.parametrize(
     ("expiry", "issued_at", "leeway", "expected_error"),
     [
-        (95, 90, 5, None),
+        (95, 90, 5, "workspace_authorization_expired"),
+        (96, 90, 5, None),
         (94, 90, 5, "workspace_authorization_expired"),
         (200, 105, 5, None),
         (200, 106, 5, "workspace_authorization_not_yet_valid"),

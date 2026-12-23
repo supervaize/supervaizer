@@ -19,7 +19,14 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import shortuuid
 from pydantic import ConfigDict, Field
 
-from supervaizer.common import ApiResult, SvBaseModel, log, singleton
+from supervaizer.common import (
+    ApiResult,
+    SvBaseModel,
+    log,
+    payload_bytes,
+    singleton,
+)
+from supervaizer.job_push import StaleRevisionResult
 from supervaizer.lifecycle import EntityEvents, EntityStatus
 from supervaizer.rule_controls import RuleCheckpointGate, run_guarded_step
 from supervaizer.storage import PersistentEntityLifecycle, StorageManager
@@ -54,6 +61,7 @@ class CaseNodeUpdate(SvBaseModel):
     scheduled_status: str | None = (
         None  # pending, executing, completed, failed, cancelled
     )
+    awaiting_input: bool = False  # set by Case.request_human_input
 
     def __init__(
         self,
@@ -68,6 +76,7 @@ class CaseNodeUpdate(SvBaseModel):
         scheduled_method: str | None = None,
         scheduled_params: dict[str, Any] | None = None,
         scheduled_status: str | None = None,
+        awaiting_input: bool = False,
     ) -> None:
         """Initialize a CaseNodeUpdate.
 
@@ -114,6 +123,7 @@ class CaseNodeUpdate(SvBaseModel):
             "scheduled_method": scheduled_method,
             "scheduled_params": scheduled_params,
             "scheduled_status": scheduled_status,
+            "awaiting_input": awaiting_input,
         }
         object.__setattr__(self, "__dict__", {})
         object.__setattr__(self, "__pydantic_fields_set__", set())
@@ -253,6 +263,7 @@ class CaseAbstractModel(SvBaseModel):
     updates: list[CaseNodeUpdate] = []
     total_cost: float = 0.0
     final_delivery: dict[str, Any] | None = None
+    started_at: datetime | None = Field(default_factory=lambda: datetime.now(UTC))
     finished_at: datetime | None = None
     metadata: dict[str, Any] = Field(
         default_factory=dict,
@@ -290,7 +301,8 @@ class Case(CaseAbstractModel):
                 self, EntityEvents.ERROR_ENCOUNTERED
             )
             log.warning(
-                f"[Case update] CaseRef {self.case_ref} has error {update.error}"
+                f"[Case update] CaseRef {self.case_ref} has an error: "
+                f"error_bytes={payload_bytes(update.error)}"
             )
             assert self.status == EntityStatus.FAILED  # Just to be sure
 
@@ -333,7 +345,7 @@ class Case(CaseAbstractModel):
         if self.metadata.get("_rule_checkpoint_case_registered"):
             return
         result = await self.account.send_start_case(self)
-        if result is None:
+        if result is None or isinstance(result, StaleRevisionResult):
             raise RuntimeError(
                 "Studio did not confirm rule checkpoint case registration"
             )
@@ -361,6 +373,9 @@ class Case(CaseAbstractModel):
             if existing.index == index:
                 self.updates[i] = updateCaseNode
                 break
+        else:
+            # Studio now holds this step: later pushes must send it too.
+            self.updates.append(updateCaseNode)
         self._persist()
 
     def patch_step_sync(self, index: int, updateCaseNode: CaseNodeUpdate) -> None:
@@ -372,14 +387,20 @@ class Case(CaseAbstractModel):
             if existing.index == index:
                 self.updates[i] = updateCaseNode
                 break
+        else:
+            # Studio now holds this step: later pushes must send it too.
+            self.updates.append(updateCaseNode)
         self._persist()
 
     async def request_human_input(
         self, updateCaseNode: CaseNodeUpdate, message: str, **kwargs: Any
     ) -> None:
         updateCaseNode.index = len(self.updates) + 1
+        updateCaseNode.awaiting_input = True
         log.debug(
-            f"[Update case human_input] CaseRef {self.case_ref} with update {updateCaseNode}"
+            f"[Update case human_input] CaseRef {self.case_ref} "
+            f"index={updateCaseNode.index} "
+            f"payload_bytes={payload_bytes(updateCaseNode.payload)}"
         )
         await self.account.send_update_case(self, updateCaseNode)
         from supervaizer.storage import PersistentEntityLifecycle
@@ -392,8 +413,11 @@ class Case(CaseAbstractModel):
         self, updateCaseNode: CaseNodeUpdate, message: str, **kwargs: Any
     ) -> None:
         updateCaseNode.index = len(self.updates) + 1
+        updateCaseNode.awaiting_input = True
         log.debug(
-            f"[Update case human_input] CaseRef {self.case_ref} with update {updateCaseNode}"
+            f"[Update case human_input] CaseRef {self.case_ref} "
+            f"index={updateCaseNode.index} "
+            f"payload_bytes={payload_bytes(updateCaseNode.payload)}"
         )
         self.account.send_update_case_sync(self, updateCaseNode)
         from supervaizer.storage import PersistentEntityLifecycle
@@ -430,26 +454,31 @@ class Case(CaseAbstractModel):
             for state in self.metadata.get("_rule_checkpoints", {}).values()
         ):
             raise RuntimeError("Cannot close a case before rule checkpoints allow it")
-        if final_cost:
-            self.total_cost = final_cost
-        else:
-            self.total_cost = self.calculated_cost
+        earlier_cost = self.calculated_cost
+        self.total_cost = final_cost or earlier_cost
         log.info(
-            f"[Close case] CaseRef {self.case_ref} with result {case_result} - Case cost is {self.total_cost}"
+            f"[Close case] CaseRef {self.case_ref} "
+            f"result_bytes={payload_bytes(case_result)} - Case cost is {self.total_cost}"
         )
         # Transition from IN_PROGRESS to COMPLETED
         from supervaizer.storage import PersistentEntityLifecycle
 
+        if self.status == EntityStatus.AWAITING:
+            # Closing ends the wait: an awaiting case cannot complete directly.
+            PersistentEntityLifecycle.handle_event(self, EntityEvents.INPUT_RECEIVED)
         PersistentEntityLifecycle.handle_event(self, EntityEvents.SUCCESSFULLY_DONE)
 
+        # Studio adds up the step costs: the final step carries the rest.
+        rest = self.total_cost - earlier_cost
         update = CaseNodeUpdate(
             payload=case_result,
             is_final=True,
+            cost=rest if rest > 0 else None,
         )
         update.index = len(self.updates) + 1
 
         self.final_delivery = case_result
-        self.finished_at = datetime.now()
+        self.finished_at = datetime.now(UTC)
         return update
 
     async def close(
@@ -463,6 +492,7 @@ class Case(CaseAbstractModel):
         """
         update = self._prepare_close(case_result, final_cost)
         await self.account.send_update_case(self, update)
+        self.updates.append(update)
         self._persist()
 
     def close_sync(
@@ -473,6 +503,7 @@ class Case(CaseAbstractModel):
     ) -> None:
         update = self._prepare_close(case_result, final_cost)
         self.account.send_update_case_sync(self, update)
+        self.updates.append(update)
         self._persist()
 
     def cancel_scheduled_steps(self) -> None:
@@ -537,7 +568,8 @@ class Case(CaseAbstractModel):
     def _log_start_result(case: "Case", result: ApiResult | None) -> None:
         if result:
             log.debug(
-                f"[Case start] Case {case.id} send to Supervaize with result {result}"
+                f"[Case start] Case {case.id} send to Supervaize with result "
+                f"{type(result).__name__} code={result.code}"
             )
         else:
             log.error(
