@@ -177,7 +177,8 @@
             "default": true
           }
         ],
-        "artifact_types": []
+        "artifact_types": [],
+        "job_end_report": "sdk"
       },
       "job_policy": {
         "default_timeout_seconds": null,

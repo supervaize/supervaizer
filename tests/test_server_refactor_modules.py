@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -15,10 +16,123 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 import supervaizer.server as server_module
 from supervaizer import Server, scheduled_steps, server_config, server_info
+from supervaizer.account import Account
 from supervaizer.common import ApiSuccess
 from supervaizer.contracts import WorkspaceAuthorizationSettings
 from supervaizer.server_registration import build_server_registration_info
 from supervaizer.studio_handshake import validate_registration_handshake
+
+
+@pytest.fixture
+def clean_workspace_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for suffix in (
+        "REQUIRED",
+        "ISSUER",
+        "PUBLIC_KEY",
+        "JWKS_URL",
+        "AUDIENCE",
+        "LEEWAY_SECONDS",
+    ):
+        monkeypatch.delenv(f"SUPERVAIZER_WORKSPACE_AUTH_{suffix}", raising=False)
+
+
+def test_production_workspace_defaults_to_studio_authorization(
+    clean_workspace_auth_environment: None,
+) -> None:
+    account = Account(
+        workspace_id="team_1", api_key="test", api_url="https://app.supervaize.com/"
+    )
+
+    settings = server_config._resolve_workspace_authorization_settings(
+        None, studio_account=account
+    )
+
+    assert settings.enabled is True
+    assert settings.issuer == "https://studio.supervaize.com"
+    assert (
+        settings.jwks_url
+        == "https://app.supervaize.com/w/team_1/api/v1/workspace-agent-grants/jwks/"
+    )
+
+
+@pytest.mark.parametrize("workspace_id", ["bad/slug", "bad.slug", "bad slug"])
+def test_production_workspace_rejects_invalid_slug(
+    clean_workspace_auth_environment: None, workspace_id: str
+) -> None:
+    account = Account(
+        workspace_id=workspace_id, api_key="test", api_url="https://app.supervaize.com"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="SUPERVAIZE_WORKSPACE_ID must be a valid Studio workspace slug",
+    ):
+        server_config._resolve_workspace_authorization_settings(
+            None, studio_account=account
+        )
+
+
+def test_nonproduction_workspace_does_not_enable_studio_defaults(
+    clean_workspace_auth_environment: None,
+) -> None:
+    account = Account(
+        workspace_id="team_1", api_key="test", api_url="https://other.example"
+    )
+
+    settings = server_config._resolve_workspace_authorization_settings(
+        None, studio_account=account
+    )
+
+    assert settings.enabled is False
+    assert settings.issuer is None
+    assert settings.jwks_url is None
+
+
+@pytest.mark.parametrize("suffix", ["ISSUER", "PUBLIC_KEY", "JWKS_URL"])
+def test_explicit_trust_settings_do_not_receive_studio_defaults(
+    clean_workspace_auth_environment: None,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+) -> None:
+    monkeypatch.setenv(f"SUPERVAIZER_WORKSPACE_AUTH_{suffix}", "configured-value")
+    account = Account(
+        workspace_id="team_1", api_key="test", api_url="https://app.supervaize.com"
+    )
+
+    settings = server_config._resolve_workspace_authorization_settings(
+        None, studio_account=account
+    )
+
+    assert settings.issuer == ("configured-value" if suffix == "ISSUER" else None)
+    assert settings.jwks_url == ("configured-value" if suffix == "JWKS_URL" else None)
+
+
+def test_production_workspace_accepts_uppercase_slug(
+    clean_workspace_auth_environment: None,
+) -> None:
+    account = Account(
+        workspace_id="Team_1", api_key="test", api_url="https://app.supervaize.com"
+    )
+
+    settings = server_config._resolve_workspace_authorization_settings(
+        None, studio_account=account
+    )
+
+    assert (
+        settings.jwks_url
+        == "https://app.supervaize.com/w/Team_1/api/v1/workspace-agent-grants/jwks/"
+    )
+
+
+@pytest.mark.parametrize("value", ["1", "true", "yes", "on", "  TrUe  "])
+def test_workspace_authorization_accepts_enabled_environment_values(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("SUPERVAIZER_WORKSPACE_AUTH_REQUIRED", value)
+
+    settings = server_config._resolve_workspace_authorization_settings(None)
+
+    assert settings.enabled is True
 
 
 def test_server_key_generation_preserves_identity_during_process(
@@ -109,17 +223,28 @@ def test_resolve_workspace_authorization_settings_reads_environment(
     assert settings.leeway_seconds == 9
 
 
+@pytest.mark.parametrize(
+    ("environment", "expected_environment"),
+    [("module-test", "module-test"), (None, "development")],
+)
 def test_get_server_info_from_live_uses_server_start_time(
     server_fixture: Server,
     monkeypatch: pytest.MonkeyPatch,
+    environment: str | None,
+    expected_environment: str,
 ) -> None:
-    monkeypatch.setenv("SUPERVAIZER_ENVIRONMENT", "module-test")
+    if environment is None:
+        monkeypatch.delenv("SUPERVAIZER_ENVIRONMENT", raising=False)
+    else:
+        monkeypatch.setenv("SUPERVAIZER_ENVIRONMENT", environment)
     object.__setattr__(server_fixture, "_start_time", 123.0)
 
     info = server_info.get_server_info_from_live(server_fixture)
 
     assert info.start_time == 123.0
-    assert info.environment == "module-test"
+    assert info.port == server_fixture.port
+    assert info.port > 0
+    assert info.environment == expected_environment
     assert info.agents == [
         {
             "name": server_fixture.agents[0].name,
@@ -144,6 +269,14 @@ def test_server_info_storage_round_trip(
     assert stored_info is not None
     assert stored_info.id == server_info.SERVER_INFO_ID
     assert stored_info.host == server_fixture.host
+
+
+def test_live_server_info_defaults_missing_host_and_port() -> None:
+    info = server_info.get_server_info_from_live(SimpleNamespace())
+
+    assert info.host == "N/A"
+    assert info.port == 0
+    assert info.agents == []
 
 
 def test_registration_builder_matches_server_property(server_fixture: Server) -> None:
@@ -279,4 +412,33 @@ def test_server_applies_workspace_agent_bindings(server_fixture: Server) -> None
 
     assert [agent.server_agent_id for agent in server_fixture.agents] == [
         item["id"] for item in bindings
+    ]
+
+
+def test_live_server_info_uses_current_time_when_start_time_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server_info.time, "time", lambda: 123.0)
+    server = SimpleNamespace(host="localhost", port=8080, agents=[])
+
+    info = server_info.get_server_info_from_live(server)
+
+    assert info.start_time == 123.0
+
+
+def test_server_info_storage_failure_logs_the_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    errors: list[str] = []
+
+    def fail_storage() -> None:
+        raise RuntimeError("storage unavailable")
+
+    monkeypatch.setattr(server_info, "StorageManager", fail_storage)
+    monkeypatch.setattr(server_info.log, "error", errors.append)
+
+    server_info.save_server_info_to_storage(SimpleNamespace())
+
+    assert errors == [
+        "[Server] Failed to save server info to storage: storage unavailable"
     ]

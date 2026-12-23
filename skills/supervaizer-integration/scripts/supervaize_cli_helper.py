@@ -342,7 +342,7 @@ def _spec_checklist(spec: dict[str, Any]) -> list[dict[str, str]]:
         (
             True,
             (
-                f"Register {spec['agent'].get('slug')!r}, describe the start form, wire job.start to "
+                f"Register {spec['agent'].get('slug')!r}, describe the start form, set job_end_report, wire job.start to "
                 f"{spec['job'].get('entrypoint')}, and return the job state for: {spec['job'].get('definition', '')}"
             ),
             "controller-setup",

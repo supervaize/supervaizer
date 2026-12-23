@@ -11,20 +11,43 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
+
+from ...controller_registry import Controller, resolve_controller
 
 if TYPE_CHECKING:
-    from fastapi import Request
+    from ...server import Server
 
-    from supervaizer.server import Server
+
+class DisconnectAware(Protocol):
+    """The part of a web request that ``stream_events`` uses (FastAPI ``Request``)."""
+
+    async def is_disconnected(self) -> bool: ...
+
 
 A2A_EFFECT_EVENT = "supervaizer.effect"
 DEFAULT_QUEUE_SIZE = 100
 HEARTBEAT_SECONDS = 15.0
 
 
+class SubscriberEventSink:
+    """Event sink that fans each event out to the queues of its subscribers.
+
+    ``Server`` uses one to feed the ``/a2a/events`` SSE stream. A ``Controller``
+    can use one to expose the same stream without FastAPI.
+    """
+
+    def __init__(self) -> None:
+        self.subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+
+    def publish(self, event: str, data: dict[str, Any]) -> None:
+        payload = {"event": event, "data": data}
+        for queue in tuple(self.subscribers):
+            _enqueue_event(queue, payload)
+
+
 def subscribe_events(
-    server: Server,
+    server: Controller | Server,
     *,
     max_size: int = DEFAULT_QUEUE_SIZE,
 ) -> asyncio.Queue[dict[str, Any]]:
@@ -34,20 +57,23 @@ def subscribe_events(
     return queue
 
 
-def unsubscribe_events(server: Server, queue: asyncio.Queue[dict[str, Any]]) -> None:
+def unsubscribe_events(
+    server: Controller | Server, queue: asyncio.Queue[dict[str, Any]]
+) -> None:
     _event_subscribers(server).discard(queue)
 
 
-def publish_event(server: Server, event: str, data: dict[str, Any]) -> None:
-    payload = {"event": event, "data": data}
-    for queue in tuple(_event_subscribers(server)):
-        _enqueue_event(queue, payload)
+def publish_event(
+    server: Controller | Server, event: str, data: dict[str, Any]
+) -> None:
+    """Publish an event through the controller's sink (see ``Controller.publish_event``)."""
+    resolve_controller(server).publish_event(event, data)
 
 
 async def stream_events(
-    server: Server,
+    server: Controller | Server,
     *,
-    request: Request | None = None,
+    request: DisconnectAware | None = None,
 ) -> AsyncIterator[dict[str, str]]:
     queue = subscribe_events(server)
     try:
@@ -65,13 +91,16 @@ async def stream_events(
         unsubscribe_events(server, queue)
 
 
-def _event_subscribers(server: Server) -> set[asyncio.Queue[dict[str, Any]]]:
-    state = server.app.state
-    subscribers = getattr(state, "event_subscribers", None)
-    if subscribers is None:
-        subscribers = set()
-        state.event_subscribers = subscribers
-    return subscribers
+def _event_subscribers(
+    server: Controller | Server,
+) -> set[asyncio.Queue[dict[str, Any]]]:
+    sink = resolve_controller(server).event_sink
+    if not isinstance(sink, SubscriberEventSink):
+        raise TypeError(
+            "Subscribing to events needs a SubscriberEventSink: pass "
+            "event_sink=SubscriberEventSink() to Controller"
+        )
+    return sink.subscribers
 
 
 def _enqueue_event(

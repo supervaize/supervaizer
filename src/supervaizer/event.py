@@ -13,16 +13,18 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from supervaizer.__version__ import VERSION
-from supervaizer.common import SvBaseModel
-from supervaizer.contracts import CaseSnapshot, EventType
-from supervaizer.lifecycle import EntityStatus
+from .__version__ import VERSION
+from .case_snapshot import case_snapshot
+from .chat import ChatDeltaDetails, ChatMessageDetails, ChatMessageStatus, ChatUsage
+from .common import SvBaseModel
+from .contracts import CaseSnapshot, EventType
+from .lifecycle import EntityStatus
 
 if TYPE_CHECKING:
-    from supervaizer.agent import Agent
-    from supervaizer.case import Case, CaseNodeUpdate
-    from supervaizer.job import Job
-    from supervaizer.server import Server
+    from .agent import Agent
+    from .case import Case, CaseNodeUpdate
+    from .job import Job
+    from .server import Server
 
 
 class AbstractEvent(SvBaseModel):
@@ -141,35 +143,6 @@ class JobFinishedEvent(Event):
         )
 
 
-class CaseStartEvent(Event):
-    def __init__(
-        self, case: "Case", account: Any
-    ) -> None:  # Use Any to avoid type resolution issues
-        super().__init__(
-            type=EventType.CASE_START,
-            account=account,
-            source={"job": case.job_id, "case": case.id},
-            object_type="case",
-            details=case.registration_info,
-        )
-
-
-class CaseUpdateEvent(Event):
-    def __init__(
-        self,
-        case: "Case",
-        account: Any,
-        update: "CaseNodeUpdate",
-    ) -> None:
-        super().__init__(
-            type=EventType.CASE_UPDATE,
-            account=account,
-            source={"job": case.job_id, "case": case.id},
-            object_type="case",
-            details=update.registration_info,
-        )
-
-
 def _job_event_source(job_id: str) -> dict[str, Any]:
     if not job_id or not job_id.strip():
         raise ValueError("A Supervaizer job event requires the Studio job id")
@@ -193,8 +166,13 @@ class JobUpdatedEvent(Event):
         cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
+        revision: int | None = None,
     ) -> None:
         details: dict[str, Any] = {}
+        if revision is not None:
+            if type(revision) is not int or revision < 0:
+                raise ValueError("revision must be an integer of 0 or more")
+            details["revision"] = revision
         if job is not None:
             details["job"] = job
         if cases is not None:
@@ -241,4 +219,110 @@ class JobRefreshRequestedEvent(Event):
             source=_job_event_source(job_id),
             object_type="job",
             details=details,
+        )
+
+
+class ChatDeltaEvent(Event):
+    """Send the new part of a streamed chat reply to Studio.
+
+    Tests in tests/test_chat_events.py
+    """
+
+    def __init__(
+        self,
+        job_id: str,
+        account: Any,
+        *,
+        reply_to: str,
+        message_id: str,
+        seq: int,
+        text: str,
+    ) -> None:
+        details = ChatDeltaDetails(
+            reply_to=reply_to, message_id=message_id, seq=seq, text=text
+        )
+        super().__init__(
+            type=EventType.CHAT_DELTA,
+            account=account,
+            source=_job_event_source(job_id),
+            object_type="job",
+            details=details.model_dump(mode="json"),
+        )
+
+
+class ChatMessageEvent(Event):
+    """Send the full chat message of the agent to Studio. Studio stores it.
+
+    Tests in tests/test_chat_events.py
+    """
+
+    def __init__(
+        self,
+        job_id: str,
+        account: Any,
+        *,
+        reply_to: str,
+        message_id: str,
+        text: str,
+        status: ChatMessageStatus = "done",
+        awaiting_reply: bool = False,
+        usage: ChatUsage | None = None,
+    ) -> None:
+        details = ChatMessageDetails(
+            reply_to=reply_to,
+            message_id=message_id,
+            text=text,
+            status=status,
+            awaiting_reply=awaiting_reply,
+            usage=usage,
+        )
+        super().__init__(
+            type=EventType.CHAT_MESSAGE,
+            account=account,
+            source=_job_event_source(job_id),
+            object_type="job",
+            details=details.model_dump(mode="json"),
+        )
+
+
+class CaseStartEvent(JobUpdatedEvent):
+    """Push a new case to Studio, as a ``supervaizer.job.updated`` event.
+
+    Tests in tests/test_case_events.py
+    """
+
+    def __init__(
+        self,
+        case: "Case",
+        account: Any,  # Use Any to avoid type resolution issues
+        revision: int | None = None,
+    ) -> None:
+        super().__init__(
+            job_id=case.job_id,
+            account=account,
+            cases=[case_snapshot(case)],
+            revision=revision,
+        )
+
+
+class CaseUpdateEvent(JobUpdatedEvent):
+    """Push a case with one new or changed step to Studio.
+
+    The event holds the complete case and all its steps.
+
+    Tests in tests/test_case_events.py
+    """
+
+    def __init__(
+        self,
+        case: "Case",
+        account: Any,
+        update: "CaseNodeUpdate",
+        revision: int | None = None,
+    ) -> None:
+        super().__init__(
+            job_id=case.job_id,
+            account=account,
+            cases=[case_snapshot(case, update)],
+            revision=revision,
         )

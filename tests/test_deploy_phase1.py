@@ -20,7 +20,9 @@ from pytest_mock import MockerFixture
 
 from supervaizer.deploy.cli import plan as plan_deployment
 from supervaizer.deploy.commands.down import deploy_down
+from supervaizer.deploy.commands.plan import plan_deployment as create_plan
 from supervaizer.deploy.docker import DockerManager, ensure_docker_running
+from supervaizer.deploy.drivers.base import DeploymentPlan
 from supervaizer.deploy.state import (
     DeploymentState,
     StateManager,
@@ -380,7 +382,14 @@ class TestUtilityFunctions:
         mock_run.return_value.returncode = 0
 
         sha = get_git_sha()
+
         assert sha == "abc123de"
+        mock_run.assert_called_once_with(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
 
     def test_get_git_sha_fallback(self, mocker: MockerFixture) -> None:
         """Test git SHA fallback to latest."""
@@ -417,14 +426,16 @@ class TestDeploymentDirectory:
 
             # Create existing .gitignore
             gitignore_path = project_root / ".gitignore"
-            gitignore_path.write_text("*.pyc\n__pycache__/\n")
+            original_content = "*.pyc\n__pycache__/\n"
+            gitignore_path.write_text(original_content)
 
+            deployment_dir = create_deployment_directory(project_root)
             create_deployment_directory(project_root)
 
-            # Check that .deployment/ was added
             gitignore_content = gitignore_path.read_text()
-            assert ".deployment/" in gitignore_content
-            assert "*.pyc" in gitignore_content  # Original content preserved
+            assert {child.name for child in deployment_dir.iterdir()} == {"logs"}
+            assert gitignore_content.startswith(original_content)
+            assert gitignore_content.splitlines().count(".deployment/") == 1
 
 
 class TestDockerManagerAdvanced:
@@ -550,6 +561,7 @@ class TestDockerManagerAdvanced:
 
         # The actual implementation returns the full digest string, not just the hash part
         assert digest == "test@sha256:abc123def456"
+        mock_client.images.get.assert_called_once_with("test:latest")
 
     def test_get_image_digest_no_digest(self, mocker: MockerFixture) -> None:
         """Test image digest retrieval when no digest exists."""
@@ -764,15 +776,81 @@ class TestStateManagerAdvanced:
             key2 = manager.get_service_key("test-service", "")
             assert key2 == "test-service-"
 
-    def test_state_file_corruption(self) -> None:
+    @pytest.mark.parametrize(
+        ("contents", "expected_cause"),
+        [
+            ("{ invalid json }", "Expecting property name"),
+            (
+                json.dumps({
+                    "version": 2,
+                    "created_at": "not-an-iso-timestamp",
+                    "updated_at": "2026-01-01T00:00:00+00:00",
+                }),
+                "Invalid isoformat string",
+            ),
+            (
+                json.dumps({
+                    "version": 2,
+                    "created_at": None,
+                    "updated_at": "2026-01-01T00:00:00+00:00",
+                }),
+                "argument must be str",
+            ),
+        ],
+    )
+    def test_state_file_corruption(
+        self, mocker: MockerFixture, contents: str, expected_cause: str
+    ) -> None:
         """Test handling of corrupted state file."""
         with tempfile.TemporaryDirectory() as temp_dir:
             deployment_dir = Path(temp_dir) / ".deployment"
             manager = StateManager(deployment_dir)
+            log_error = mocker.patch("supervaizer.deploy.state.log.error")
 
-            # Create corrupted JSON file
-            manager.state_file.write_text("{ invalid json }")
+            manager.state_file.write_text(contents)
 
-            # Should return None for corrupted file
             state = manager.load_state()
+
             assert state is None
+            log_error.assert_called_once()
+            diagnostic = log_error.call_args.args[0]
+            assert isinstance(diagnostic, str)
+            assert "Failed to load or validate deployment state" in diagnostic
+            assert expected_cause in diagnostic
+
+
+def test_plan_passes_deployment_configuration_to_driver(mocker: MockerFixture) -> None:
+    mocker.patch(
+        "supervaizer.deploy.commands.up.get_container_env",
+        return_value={"PORT": "8000"},
+    )
+    mocker.patch(
+        "supervaizer.deploy.commands.plan.get_git_sha", return_value="abc12345"
+    )
+    driver = mocker.Mock()
+    driver.check_prerequisites.return_value = []
+    driver.plan_deployment.return_value = DeploymentPlan(
+        platform="cloud-run",
+        service_name="service",
+        environment="prod",
+        region="europe-west1",
+        target_image="service-prod:abc12345",
+    )
+    factory = mocker.patch(
+        "supervaizer.deploy.commands.plan.create_driver", return_value=driver
+    )
+
+    create_plan("cloud-run", "service", "prod", "europe-west1", "project-1")
+
+    factory.assert_called_once_with("cloud-run", "europe-west1", "project-1")
+    driver.plan_deployment.assert_called_once_with(
+        service_name="service",
+        environment="prod",
+        image_tag="service-prod:abc12345",
+        port=8000,
+        env_vars={"PORT": "8000"},
+        secrets={
+            "SUPERVAIZER_API_KEY": "placeholder",
+            "SUPERVAIZER_PRIVATE_KEY": "placeholder",
+        },
+    )

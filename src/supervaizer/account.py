@@ -11,30 +11,40 @@
 # https://mozilla.org/MPL/2.0/.
 
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Union, cast
 
 import httpx
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
-from supervaizer.__version__ import VERSION
-from supervaizer.common import ApiError, ApiResult, ApiSuccess, SvBaseModel
-from supervaizer.context import ContextClient
-from supervaizer.contracts import (
+from .__version__ import VERSION
+from .chat import ChatMessageStatus, ChatUsage
+from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel, payload_bytes
+from .context import ContextClient
+from .contracts import (
     BillableConsumption,
     CaseSnapshot,
     ConsumptionReceipt,
 )
-from supervaizer.event import JobRefreshRequestedEvent, JobUpdatedEvent
-from supervaizer.telemetry import Telemetry
+from .event import (
+    ChatDeltaEvent,
+    ChatMessageEvent,
+    JobRefreshRequestedEvent,
+    JobUpdatedEvent,
+)
+from .job_push import StaleRevisionResult, next_job_revision
+from .telemetry import Telemetry
 
 if TYPE_CHECKING:
-    from supervaizer.agent import Agent
-    from supervaizer.case import Case, CaseNodeUpdate
-    from supervaizer.event import Event
-    from supervaizer.job import Job
-    from supervaizer.server import Server
-from supervaizer.common import log
+    from .agent import Agent
+    from .case import Case, CaseNodeUpdate
+    from .event import Event
+    from .job import Job
+    from .server import Server
+from .common import log
+
+# Attempts to push a case when Studio answers that the revision is stale.
+CASE_PUSH_ATTEMPTS = 3
 
 
 class AccountAbstract(SvBaseModel):
@@ -63,7 +73,8 @@ class AccountAbstract(SvBaseModel):
     supervaizer_VERSION: ClassVar[str] = VERSION
     workspace_id: str = Field(description="The workspace ID provided by Supervaize.com")
     api_key: str = Field(
-        description="The API key provided by Supervaize.com for authentication"
+        description="The API key provided by Supervaize.com for authentication",
+        repr=False,  # tracebacks print the repr of an account
     )
     api_url: str = Field(
         description="The URL of the Supervaize SaaS API provided by Supervaize.com"
@@ -95,6 +106,9 @@ class AccountAbstract(SvBaseModel):
 
 
 class Account(AccountAbstract):
+    # Set for a controller that dials out: Studio orders its job pushes by revision.
+    _job_revision_required: bool = PrivateAttr(default=False)
+
     # URL patterns dictionary
     _URL_PATTERNS = {
         "team": "{api_url}/w/{workspace_id}",
@@ -201,7 +215,7 @@ class Account(AccountAbstract):
             Request exception if the request fails.
         """
         # Import here to avoid circular imports
-        from supervaizer.account_service import send_event as service_send_event
+        from .account_service import send_event as service_send_event
 
         return await service_send_event(self, sender, event)
 
@@ -211,7 +225,7 @@ class Account(AccountAbstract):
         event: "Event",
     ) -> ApiResult:
         """Send an event from sync-only contexts."""
-        from supervaizer.account_service import send_event_sync as service_send_event
+        from .account_service import send_event_sync as service_send_event
 
         return service_send_event(self, sender, event)
 
@@ -223,6 +237,7 @@ class Account(AccountAbstract):
         cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
+        revision: int | None = None,
     ) -> ApiResult:
         """Push a Supervaizer v2 job progress patch to Studio.
 
@@ -238,20 +253,29 @@ class Account(AccountAbstract):
                 sent with the fields you set; omit ``steps`` to keep the steps.
             removed_cases: ``{"id": ..., "reason": ...}`` for each removed case.
             reason: Short text for the Studio event log.
+            revision: Integer that increases with each push of this job. Studio
+                drops a push whose revision is not newer. Take it from
+                ``next_job_revision``. Required for an outbound controller.
+
+        Returns:
+            ``ApiSuccess``, or ``StaleRevisionResult`` when Studio holds a newer
+            revision: drop this push and go on. Do not send it again.
 
         Raises:
-            ValueError: when ``job_id`` is blank.
-            httpx.HTTPError: when the request fails, like ``send_event``.
+            ValueError: when ``job_id`` is blank, when ``revision`` is not an
+                integer of 0 or more, or when an outbound controller omits it.
+            JobFinalError: when the job has ended in Studio. Stop its run.
+            httpx.HTTPError: when the request fails otherwise, like ``send_event``.
 
-        Tested in tests/test_job_events.py
+        Tested in tests/test_job_events.py and tests/test_job_push_rejections.py
         """
-        event = JobUpdatedEvent(
-            job_id=job_id,
-            account=self,
+        event = self._job_updated_event(
+            job_id,
             job=job,
             cases=cases,
             removed_cases=removed_cases,
             reason=reason,
+            revision=revision,
         )
         return await self.send_event(sender=None, event=event)
 
@@ -263,20 +287,64 @@ class Account(AccountAbstract):
         cases: Sequence[CaseSnapshot | dict[str, Any]] | None = None,
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
+        revision: int | None = None,
     ) -> ApiResult:
         """Push a v2 job progress patch from sync-only contexts.
 
         Same arguments, return value and errors as ``push_job_update``.
         """
-        event = JobUpdatedEvent(
+        event = self._job_updated_event(
+            job_id,
+            job=job,
+            cases=cases,
+            removed_cases=removed_cases,
+            reason=reason,
+            revision=revision,
+        )
+        return self.send_event_sync(sender=None, event=event)
+
+    def next_job_revision(self, job_id: str) -> int:
+        """Return the ``revision`` for the next push of one job.
+
+        The process holds one counter per job of a workspace, so every part that
+        pushes this job can share it. A revision is at least the time in
+        milliseconds, so the counter normally goes on after a restart without
+        storage. A ``stale_revision`` answer raises it to the revision that Studio
+        holds: a push that was dropped and still matters needs a new send.
+
+        Raises:
+            ValueError: when ``job_id`` is blank.
+        """
+        return next_job_revision(self.api_url, self.workspace_id, job_id)
+
+    def require_job_revision(self) -> None:
+        """Refuse a job push without ``revision``. For a controller that dials out."""
+        self._job_revision_required = True
+
+    def _job_updated_event(
+        self,
+        job_id: str,
+        *,
+        job: dict[str, Any] | None,
+        cases: Sequence[CaseSnapshot | dict[str, Any]] | None,
+        removed_cases: Sequence[dict[str, Any]] | None,
+        reason: str | None,
+        revision: int | None,
+    ) -> JobUpdatedEvent:
+        if revision is None and self._job_revision_required:
+            raise ValueError(
+                "This account belongs to an outbound controller: pass revision= "
+                "to the job push, an integer that increases with each push of a job."
+            )
+        return JobUpdatedEvent(
             job_id=job_id,
             account=self,
             job=job,
             cases=cases,
             removed_cases=removed_cases,
             reason=reason,
+            revision=revision,
         )
-        return self.send_event_sync(sender=None, event=event)
 
     async def request_job_refresh(
         self,
@@ -296,6 +364,7 @@ class Account(AccountAbstract):
 
         Raises:
             ValueError: when ``job_id`` is blank.
+            JobFinalError: when the job has ended: stop its run.
             httpx.HTTPError: when the request fails, like ``send_event``.
 
         Tested in tests/test_job_events.py
@@ -318,6 +387,135 @@ class Account(AccountAbstract):
         """
         event = JobRefreshRequestedEvent(
             job_id=job_id, account=self, input=input, reason=reason
+        )
+        return self.send_event_sync(sender=None, event=event)
+
+    async def push_chat_delta(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        seq: int,
+        text: str,
+    ) -> ApiResult:
+        """Send the new part of a streamed chat reply: ``supervaizer.chat.delta``.
+
+        Args:
+            job_id: Studio job id (``ActionRequest.job_id``): the thread.
+            reply_to: Id of the message of the person that the agent answers.
+            message_id: Id of the message of the agent.
+            seq: 1, 2, 3 ... for one ``message_id``. Studio drops a delta whose
+                ``seq`` is not the next one.
+            text: The new part only, 1 to 2,000 characters.
+
+        Raises:
+            ValueError: when ``job_id`` is blank or a field is out of its limits.
+            JobFinalError: when the job has ended in Studio. Stop the run.
+            httpx.HTTPError: when the request fails otherwise.
+
+        Tested in tests/test_chat_events.py
+        """
+        event = ChatDeltaEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            seq=seq,
+            text=text,
+        )
+        return await self.send_event(sender=None, event=event)
+
+    def push_chat_delta_sync(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        seq: int,
+        text: str,
+    ) -> ApiResult:
+        """Send a chat delta from sync-only contexts. See ``push_chat_delta``."""
+        event = ChatDeltaEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            seq=seq,
+            text=text,
+        )
+        return self.send_event_sync(sender=None, event=event)
+
+    async def push_chat_message(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        text: str,
+        status: ChatMessageStatus = "done",
+        awaiting_reply: bool = False,
+        usage: ChatUsage | None = None,
+    ) -> ApiResult:
+        """Send the full chat message of the agent: ``supervaizer.chat.message``.
+
+        Studio stores this event. It repairs the text of a delta that was lost.
+        The SDK does not send it again: the host does, with the same
+        ``message_id``.
+
+        Args:
+            job_id: Studio job id (``ActionRequest.job_id``): the thread.
+            reply_to: Id of the message of the person that the agent answers.
+            message_id: Id of the message of the agent.
+            text: The full text, at most 64,000 characters. It may be empty
+                when the turn stops or fails.
+            status: ``done``, ``stopped`` or ``error``.
+            awaiting_reply: True when the agent asks the person and the turn
+                stays open.
+            usage: The usage of the turn (``ChatUsage``). Give it on the message
+                that ends the turn, for every status. It is refused, before
+                anything is sent, when ``awaiting_reply`` is true.
+
+        Raises:
+            ValueError: when ``job_id`` is blank or a field is out of its limits.
+            JobFinalError: when the job has ended in Studio. Stop the run.
+            httpx.HTTPError: when the request fails otherwise.
+
+        Tested in tests/test_chat_events.py
+        """
+        event = ChatMessageEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            text=text,
+            status=status,
+            awaiting_reply=awaiting_reply,
+            usage=usage,
+        )
+        return await self.send_event(sender=None, event=event)
+
+    def push_chat_message_sync(
+        self,
+        job_id: str,
+        *,
+        reply_to: str,
+        message_id: str,
+        text: str,
+        status: ChatMessageStatus = "done",
+        awaiting_reply: bool = False,
+        usage: ChatUsage | None = None,
+    ) -> ApiResult:
+        """Send a chat message from sync-only contexts. See ``push_chat_message``."""
+        event = ChatMessageEvent(
+            job_id,
+            self,
+            reply_to=reply_to,
+            message_id=message_id,
+            text=text,
+            status=status,
+            awaiting_reply=awaiting_reply,
+            usage=usage,
         )
         return self.send_event_sync(sender=None, event=event)
 
@@ -355,7 +553,7 @@ class Account(AccountAbstract):
         Tested in tests/test_report_consumption.py
         """
         # Import here so importing Account does not build the shared HTTP clients.
-        from supervaizer import account_service
+        from . import account_service
 
         return await account_service.report_consumption(
             self, agent_slug, records, workspace_id
@@ -379,7 +577,7 @@ class Account(AccountAbstract):
             pydantic.ValidationError: invalid record, or 0 or more than 200.
         """
         # Import here so importing Account does not build the shared HTTP clients.
-        from supervaizer import account_service
+        from . import account_service
 
         return account_service.report_consumption_sync(
             self, agent_slug, records, workspace_id
@@ -399,7 +597,7 @@ class Account(AccountAbstract):
             - Sends a ServerRegisterEvent to the Supervaize Control API
         """
         # Import here to avoid circular imports
-        from supervaizer.event import ServerRegisterEvent
+        from .event import ServerRegisterEvent
 
         event = ServerRegisterEvent(server=server, account=self)
         result = await self.send_event(sender=server, event=event)
@@ -407,7 +605,7 @@ class Account(AccountAbstract):
 
     def register_server_sync(self, server: "Server") -> ApiResult:
         """Register a server from sync-only startup code."""
-        from supervaizer.event import ServerRegisterEvent
+        from .event import ServerRegisterEvent
 
         event = ServerRegisterEvent(server=server, account=self)
         result = self.send_event_sync(sender=server, event=event)
@@ -416,7 +614,7 @@ class Account(AccountAbstract):
     def _log_registration_result(self, result: ApiResult) -> ApiResult:
         if isinstance(result, ApiSuccess):
             log.success(result.message)
-            # TODO: Update server with the server ID from the response. store this ID in env variable.
+            # TODO: the response's server ID is not read and not stored.
         else:
             log.error(result.message)
         return result
@@ -483,53 +681,91 @@ class Account(AccountAbstract):
                       ApiError with error details if request fails
         """
         # Import here to avoid circular imports
-        from supervaizer.event import AgentRegisterEvent
+        from .event import AgentRegisterEvent
 
         event = AgentRegisterEvent(agent=agent, account=self, polling=polling)
         return await self.send_event(agent, event)
 
     def register_agent_sync(self, agent: "Agent", polling: bool = True) -> ApiResult:
         """Send a registration event from sync-only contexts."""
-        from supervaizer.event import AgentRegisterEvent
+        from .event import AgentRegisterEvent
 
         event = AgentRegisterEvent(agent=agent, account=self, polling=polling)
         return self.send_event_sync(agent, event)
 
     async def send_start_case(self, case: "Case") -> ApiResult:
         # Import here to avoid circular imports
-        from supervaizer.event import CaseStartEvent
+        from .event import CaseStartEvent
 
-        event = CaseStartEvent(case=case, account=self)
-        return await self.send_event(case, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseStartEvent(case=case, account=self, revision=revision)
+            result = await self.send_event(case, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
 
     def send_start_case_sync(self, case: "Case") -> ApiResult:
-        from supervaizer.event import CaseStartEvent
+        from .event import CaseStartEvent
 
-        event = CaseStartEvent(case=case, account=self)
-        return self.send_event_sync(case, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseStartEvent(case=case, account=self, revision=revision)
+            result = self.send_event_sync(case, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
 
     async def send_update_case(
         self, case: "Case", update: "CaseNodeUpdate"
     ) -> ApiResult:
         # Import here to avoid circular imports
-        log.debug(f"[send_update_case] CaseRef {case} with update {update}")
+        log.debug(
+            f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
+            f"payload_bytes={payload_bytes(update.payload)}"
+        )
         log.debug(f"[send_update_case] {type(case)}")
         log.debug(f"[send_update_case] {type(update)}")
-        from supervaizer.event import CaseUpdateEvent
+        from .event import CaseUpdateEvent
 
-        event = CaseUpdateEvent(case=case, update=update, account=self)
-        return await self.send_event(update, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseUpdateEvent(
+                case=case, update=update, account=self, revision=revision
+            )
+            result = await self.send_event(update, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
 
     def send_update_case_sync(
         self, case: "Case", update: "CaseNodeUpdate"
     ) -> ApiResult:
-        log.debug(f"[send_update_case] CaseRef {case} with update {update}")
+        log.debug(
+            f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
+            f"payload_bytes={payload_bytes(update.payload)}"
+        )
         log.debug(f"[send_update_case] {type(case)}")
         log.debug(f"[send_update_case] {type(update)}")
-        from supervaizer.event import CaseUpdateEvent
+        from .event import CaseUpdateEvent
 
-        event = CaseUpdateEvent(case=case, update=update, account=self)
-        return self.send_event_sync(update, event)
+        for revision in self._case_revisions(case.job_id):
+            event = CaseUpdateEvent(
+                case=case, update=update, account=self, revision=revision
+            )
+            result = self.send_event_sync(update, event)
+            if not isinstance(result, StaleRevisionResult):
+                break
+        return result
+
+    def _case_revisions(self, job_id: str) -> Iterator[int | None]:
+        """Yield the revision of each attempt to push a case.
+
+        Only an outbound controller sends one. A stale answer raises the shared
+        counter, so the next value is newer than the one that Studio holds.
+        """
+        if not self._job_revision_required:
+            yield None
+            return
+        for _ in range(CASE_PUSH_ATTEMPTS):
+            yield self.next_job_revision(job_id)
 
     def send_telemetry(self, telemetry: Telemetry) -> ApiResult:
         """Send telemetry data to the Supervaize Control API.

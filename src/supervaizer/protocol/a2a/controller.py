@@ -9,14 +9,16 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from functools import partial
 from inspect import isawaitable
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from cryptography.exceptions import InvalidTag
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
-from supervaizer.common import log
-from supervaizer.contracts import (
+from ...common import log
+from ...contracts import (
     WORKSPACE_BINDING_CREATE_ACTION,
     WORKSPACE_BINDING_CREATE_SURFACE,
     WORKSPACE_BINDING_OPTIONS_ACTION,
@@ -28,18 +30,29 @@ from supervaizer.contracts import (
     VerifiedWorkspaceContext,
     WorkspaceContext,
 )
-from supervaizer.protocol.a2a.events import A2A_EFFECT_EVENT, publish_event
-from supervaizer.protocol.a2a.job_parameters import decrypt_job_parameters
-from supervaizer.workspace_authorization import (
+from ...controller_registry import (
+    ActionHandler,
+    ActionHandlerKey,  # noqa: F401 - public name of this module since 2.0
+    Controller,
+    SurfaceHandler,
+    SurfaceHandlerKey,  # noqa: F401 - public name of this module since 2.0
+    resolve_controller,
+)
+from ...workspace_authorization import (
     LOCAL_MODE_WORKSPACE_GRANT_ID,
     WorkspaceAuthorizationError,
     build_local_mode_workspace_context,
     local_mode_workspace_authorization_bypassed,
     verify_workspace_authorization_for_request_async,
 )
+from .events import A2A_EFFECT_EVENT
+from .job_parameters import decrypt_job_parameters
+from .job_report import reporting_job_end
+
+_Result = TypeVar("_Result", bound=BaseModel)
 
 if TYPE_CHECKING:
-    from supervaizer.server import Server
+    from ...server import Server
 
 SUPERVAIZER_ACTION_INVOKE_METHOD = "supervaizer/action.invoke"
 SUPERVAIZER_SURFACE_LOAD_METHOD = "supervaizer/surface.load"
@@ -60,17 +73,6 @@ _JOB_PARAMETER_FIELDS = frozenset({
     "agent_parameters",
     "_agent_parameters",
 })
-
-ActionHandler = Callable[
-    [ActionRequest],
-    ActionResult | dict[str, Any] | Awaitable[ActionResult | dict[str, Any]],
-]
-SurfaceHandler = Callable[
-    [SurfaceRequest],
-    SurfaceResult | dict[str, Any] | Awaitable[SurfaceResult | dict[str, Any]],
-]
-ActionHandlerKey = tuple[str, str]
-SurfaceHandlerKey = tuple[str, str]
 
 
 class JsonRpcRequest(ContractModel):
@@ -93,41 +95,73 @@ class JsonRpcResponse(ContractModel):
     error: JsonRpcError | None = None
 
 
+@dataclass(frozen=True)
+class PreparedCall:
+    """A request that passed validation and the workspace check. Nothing ran yet."""
+
+    # (method, workspace id, agent slug, action or surface)
+    scope: tuple[str, str, str, str]
+    run: Callable[[], Awaitable[JsonRpcResponse]]
+
+
 def register_action_handler(
-    server: Server,
+    server: Controller | Server,
     action: str,
     handler: ActionHandler,
     *,
     agent_slug: str | None = None,
 ) -> None:
-    """Register a Supervaizer v2 action handler for the current server process."""
-    handlers = _get_action_handlers(server)
-    handlers[_action_handler_key(_resolve_agent_slug(server, agent_slug), action)] = (
-        handler
-    )
+    """Register a Supervaizer v2 action handler on a controller or a server.
+
+    The first argument keeps its pre-``Controller`` name, ``server``.
+    """
+    resolve_controller(server).register_action(action, handler, agent_slug=agent_slug)
 
 
 def register_surface_handler(
-    server: Server,
+    server: Controller | Server,
     surface: str,
     handler: SurfaceHandler,
     *,
     agent_slug: str | None = None,
 ) -> None:
-    """Register a Supervaizer v2 A2UI surface handler for the current server process."""
-    handlers = _get_surface_handlers(server)
-    handlers[_surface_handler_key(_resolve_agent_slug(server, agent_slug), surface)] = (
-        handler
-    )
+    """Register a Supervaizer v2 A2UI surface handler on a controller or a server.
+
+    The first argument keeps its pre-``Controller`` name, ``server``.
+    """
+    resolve_controller(server).register_surface(surface, handler, agent_slug=agent_slug)
 
 
 async def dispatch_json_rpc(
-    server: Server,
+    server: Controller | Server,
     body: dict[str, Any],
     *,
     workspace_authorization_token: str | None = None,
 ) -> JsonRpcResponse:
-    """Dispatch one A2A JSON-RPC request."""
+    """Dispatch one A2A JSON-RPC request on a controller or a server.
+
+    The first argument keeps its pre-``Controller`` name, ``server``.
+    """
+    prepared = await prepare_json_rpc(
+        server, body, workspace_authorization_token=workspace_authorization_token
+    )
+    if isinstance(prepared, JsonRpcResponse):
+        return prepared
+    return await prepared.run()
+
+
+async def prepare_json_rpc(
+    server: Controller | Server,
+    body: dict[str, Any],
+    *,
+    workspace_authorization_token: str | None = None,
+) -> PreparedCall | JsonRpcResponse:
+    """Validate and authorize one request, without running it.
+
+    Returns the error response of a refused request. A caller that keeps answers
+    calls this before it gives a kept answer back.
+    """
+    controller = resolve_controller(server)
     try:
         request = JsonRpcRequest.model_validate(body)
     except ValidationError as exc:
@@ -139,8 +173,8 @@ async def dispatch_json_rpc(
         )
 
     if request.method == SUPERVAIZER_ACTION_INVOKE_METHOD:
-        return await _dispatch_action(
-            server,
+        return await _prepare_action(
+            controller,
             request,
             workspace_authorization_token=workspace_authorization_token,
         )
@@ -154,8 +188,8 @@ async def dispatch_json_rpc(
     ):
         return _invalid_encrypted_agent_parameters(request.id)
     if request.method == SUPERVAIZER_SURFACE_LOAD_METHOD:
-        return await _dispatch_surface(
-            server,
+        return await _prepare_surface(
+            controller,
             request,
             workspace_authorization_token=workspace_authorization_token,
         )
@@ -167,12 +201,12 @@ async def dispatch_json_rpc(
     )
 
 
-async def _dispatch_action(
-    server: Server,
+async def _prepare_action(
+    controller: Controller,
     request: JsonRpcRequest,
     *,
     workspace_authorization_token: str | None = None,
-) -> JsonRpcResponse:
+) -> PreparedCall | JsonRpcResponse:
     try:
         action_request = _validate_action_request(request.params)
     except ValidationError as exc:
@@ -188,7 +222,7 @@ async def _dispatch_action(
     if _action_requires_workspace_authorization(action_request.action):
         try:
             verified_workspace = await _authorize_workspace(
-                server,
+                controller,
                 token=workspace_authorization_token,
                 required_scopes=[
                     SUPERVAIZER_ACTION_INVOKE_METHOD,
@@ -207,19 +241,39 @@ async def _dispatch_action(
     action_request = action_request.model_copy(
         update={"workspace_authorization": verified_workspace}
     )
+    return PreparedCall(
+        scope=(
+            request.method,
+            action_request.workspace.id,
+            action_request.agent_slug,
+            action_request.action,
+        ),
+        run=partial(
+            _run_action, controller, request, action_request, verified_workspace
+        ),
+    )
+
+
+async def _run_action(
+    controller: Controller,
+    request: JsonRpcRequest,
+    action_request: ActionRequest,
+    verified_workspace: VerifiedWorkspaceContext | None,
+) -> JsonRpcResponse:
     envelope = action_request.encrypted_agent_parameters
     if envelope is not None:
         try:
             action_request._agent_parameters = _load_job_parameters(
-                server, action_request, verified_workspace, envelope
+                controller, action_request, verified_workspace, envelope
             )
         except (InvalidTag, ValueError):
             return _invalid_encrypted_agent_parameters(request.id)
         action_request.encrypted_agent_parameters = None
 
-    handler = _get_action_handlers(server).get(
-        _action_handler_key(action_request.agent_slug, action_request.action)
-    )
+    handler = controller.action_handlers.get((
+        action_request.agent_slug,
+        action_request.action,
+    ))
     if handler is None:
         return _json_rpc_error(
             request_id=request.id,
@@ -232,12 +286,13 @@ async def _dispatch_action(
         )
 
     try:
-        handler_result = handler(action_request)
-        if isawaitable(handler_result):
-            handler_result = await handler_result
-        result = ActionResult.model_validate(handler_result)
-        publish_event(
-            server,
+        async with reporting_job_end(controller, action_request) as answered:
+            handler_result = handler(action_request)
+            if isawaitable(handler_result):
+                handler_result = await handler_result
+            result = _validated_result(ActionResult, handler_result)
+            result = answered(result) or result
+        controller.publish_event(
             A2A_EFFECT_EVENT,
             {
                 "agent_slug": action_request.agent_slug,
@@ -273,7 +328,7 @@ async def _dispatch_action(
 
 
 def _load_job_parameters(
-    server: Server,
+    controller: Controller,
     request: ActionRequest,
     workspace: VerifiedWorkspaceContext | None,
     envelope: str,
@@ -286,7 +341,8 @@ def _load_job_parameters(
     ):
         raise ValueError("Encrypted job parameters require an authorized job.start")
     agent = next(
-        (agent for agent in server.agents if agent.slug == request.agent_slug), None
+        (agent for agent in controller.agents if agent.slug == request.agent_slug),
+        None,
     )
     if (
         agent is None
@@ -295,9 +351,15 @@ def _load_job_parameters(
         or agent.parameters_setup is None
     ):
         raise ValueError("The agent has not enabled encrypted job parameters")
+    if controller.private_key is None:
+        log.error(
+            "[A2A] Encrypted job parameters need a private_key, but this "
+            "Controller has none: pass private_key= to Controller"
+        )
+        raise ValueError("The controller has no private key for job parameters")
     return decrypt_job_parameters(
         envelope,
-        server.private_key,
+        controller.private_key,
         workspace_id=workspace.workspace_id,
         agent_slug=request.agent_slug,
         job_id=request.job_id,
@@ -316,12 +378,12 @@ def _invalid_encrypted_agent_parameters(
     )
 
 
-async def _dispatch_surface(
-    server: Server,
+async def _prepare_surface(
+    controller: Controller,
     request: JsonRpcRequest,
     *,
     workspace_authorization_token: str | None = None,
-) -> JsonRpcResponse:
+) -> PreparedCall | JsonRpcResponse:
     try:
         surface_request = _validate_surface_request(request.params)
     except ValidationError as exc:
@@ -339,7 +401,7 @@ async def _dispatch_surface(
     if _surface_requires_workspace_authorization(surface_request.surface):
         try:
             verified_workspace = await _authorize_workspace(
-                server,
+                controller,
                 token=workspace_authorization_token,
                 required_scopes=[
                     SUPERVAIZER_SURFACE_LOAD_METHOD,
@@ -358,10 +420,46 @@ async def _dispatch_surface(
     surface_request = surface_request.model_copy(
         update={"workspace_authorization": verified_workspace}
     )
-
-    handler = _get_surface_handlers(server).get(
-        _surface_handler_key(surface_request.agent_slug, surface_request.surface)
+    return PreparedCall(
+        scope=(
+            request.method,
+            surface_request.workspace.id,
+            surface_request.agent_slug,
+            surface_request.surface,
+        ),
+        run=partial(_run_surface, controller, request, surface_request),
     )
+
+
+class _InvalidHandlerResult(ValueError):
+    """A handler returned a result that does not fit the contract."""
+
+
+def _validated_result(model: type[_Result], value: Any) -> _Result:
+    """Validate a handler result. Its error names places and types, no value.
+
+    The handler log prints this error, and the text of a pydantic error quotes
+    the values that it refused.
+    """
+    try:
+        return model.model_validate(value)
+    except ValidationError as error:
+        where = [(item["type"], item["loc"]) for item in error.errors()]
+        raise _InvalidHandlerResult(
+            f"Invalid {model.__name__}: {str(where)[:500]}"
+        ) from None
+
+
+async def _run_surface(
+    controller: Controller,
+    request: JsonRpcRequest,
+    surface_request: SurfaceRequest,
+) -> JsonRpcResponse:
+
+    handler = controller.surface_handlers.get((
+        surface_request.agent_slug,
+        surface_request.surface,
+    ))
     if handler is None:
         return _json_rpc_error(
             request_id=request.id,
@@ -377,7 +475,7 @@ async def _dispatch_surface(
         handler_result = handler(surface_request)
         if isawaitable(handler_result):
             handler_result = await handler_result
-        result = SurfaceResult.model_validate(handler_result)
+        result = _validated_result(SurfaceResult, handler_result)
     except Exception:
         log.exception(
             "[A2A] Supervaizer v2 surface handler failed: agent_slug={} surface={}",
@@ -398,7 +496,7 @@ async def _dispatch_surface(
 
 
 async def _authorize_workspace(
-    server: Server,
+    controller: Controller,
     *,
     token: str | None,
     required_scopes: list[str],
@@ -407,15 +505,15 @@ async def _authorize_workspace(
 ) -> VerifiedWorkspaceContext | None:
     # Local mode replaces only the "not configured" failure; any configured
     # verifier or Studio account keeps the fail-closed token check.
-    if local_mode_workspace_authorization_bypassed(server):
+    if local_mode_workspace_authorization_bypassed(controller):
         return build_local_mode_workspace_context(
-            server=server,
+            server=controller,
             required_scopes=required_scopes,
             request_workspace=request_workspace,
             agent_slug=agent_slug,
         )
     return await verify_workspace_authorization_for_request_async(
-        server=server,
+        server=controller,
         token=token,
         required_scopes=required_scopes,
         request_workspace=request_workspace,
@@ -440,45 +538,6 @@ def _action_requires_workspace_authorization(action: str) -> bool:
 
 def _surface_requires_workspace_authorization(surface: str) -> bool:
     return surface not in WORKSPACE_BINDING_BOOTSTRAP_SURFACES
-
-
-def _get_action_handlers(server: Server) -> dict[ActionHandlerKey, ActionHandler]:
-    state = server.app.state
-    handlers = getattr(state, "action_handlers", None)
-    if handlers is None:
-        handlers = {}
-        state.action_handlers = handlers
-    return handlers
-
-
-def _get_surface_handlers(
-    server: Server,
-) -> dict[SurfaceHandlerKey, SurfaceHandler]:
-    state = server.app.state
-    handlers = getattr(state, "surface_handlers", None)
-    if handlers is None:
-        handlers = {}
-        state.surface_handlers = handlers
-    return handlers
-
-
-def _resolve_agent_slug(server: Server, agent_slug: str | None) -> str:
-    agent_slugs = {agent.slug for agent in server.agents}
-    if agent_slug:
-        if agent_slug not in agent_slugs:
-            raise ValueError(f"Unknown agent_slug for v2 action handler: {agent_slug}")
-        return agent_slug
-    if len(agent_slugs) == 1:
-        return next(iter(agent_slugs))
-    raise ValueError("agent_slug is required for multi-agent v2 action handlers")
-
-
-def _action_handler_key(agent_slug: str, action: str) -> ActionHandlerKey:
-    return (agent_slug, action)
-
-
-def _surface_handler_key(agent_slug: str, surface: str) -> SurfaceHandlerKey:
-    return (agent_slug, surface)
 
 
 def _json_rpc_error(

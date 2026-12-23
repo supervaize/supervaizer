@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import re
 import uuid
-from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 
 from cryptography.hazmat.backends import default_backend
@@ -19,26 +18,49 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from supervaizer.common import log
 from supervaizer.contracts import WorkspaceAuthorizationSettings
+from supervaizer.studio_handshake import (
+    _controller_key_fingerprint,  # noqa: F401 - server.py imports it from here
+)
 from supervaizer.studio_login import DEFAULT_API_URL
 
 if TYPE_CHECKING:
     from supervaizer.account import Account
 
 
+# Ids that this process made. The env variable cannot tell them apart from
+# configured ids, because the factory writes a new id back into it.
+_generated_server_ids: set[str] = set()
+_server_id_warning_logged = False
+
+
 def _get_or_create_server_id() -> str:
-    """Use SUPERVAIZER_SERVER_ID from env if set; else create uuid and set env."""
+    """Use SUPERVAIZER_SERVER_ID from env if set; else create uuid and set env.
+
+    A new uuid lasts as long as this process and its children. Nothing stores it.
+    """
     existing = os.getenv("SUPERVAIZER_SERVER_ID")
     if existing and len(existing) > 5:
         return existing
     new_id = str(uuid.uuid4())
     os.environ["SUPERVAIZER_SERVER_ID"] = new_id
+    _generated_server_ids.add(new_id)
     return new_id
 
 
-def _controller_key_fingerprint(api_key: str | None) -> str | None:
-    if not api_key:
-        return None
-    return sha256(api_key.encode("utf-8")).hexdigest()[:12]
+def _warn_if_server_id_is_generated(server_id: str) -> None:
+    """Warn once per process when the id to register is a generated one."""
+    global _server_id_warning_logged
+    if _server_id_warning_logged or server_id not in _generated_server_ids:
+        return
+    _server_id_warning_logged = True
+    log.warning(
+        "[Server launch] SUPERVAIZER_SERVER_ID is not set to at least 6 "
+        "characters: the server id is new at each start and nothing stores it. "
+        "Studio then finds the server record again only by its URL, and two "
+        "controllers of one workspace that register from the same address can "
+        "end on one server record. Set one fixed value for each controller, for "
+        f"example SUPERVAIZER_SERVER_ID={server_id}"
+    )
 
 
 def _resolve_workspace_authorization_settings(

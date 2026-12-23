@@ -99,6 +99,10 @@ For production Studio, `SUPERVAIZER_WORKSPACE_AUTH_ISSUER` is `https://studio.su
 
 When A2A endpoints are enabled and the controller registers with Studio, `Server.launch()` refuses to start unless `REQUIRED=true`, `ISSUER`, and one key source are set. Local mode (`supervaizer start --local`) skips this check. The agent does not need to store grants locally.
 
+With a JWKS URL, the SDK keeps each key for 5 minutes and then fetches it again. One request fetches, and requests that arrive during the fetch use the old key. A key that Studio removes stops working within 5 minutes, with no restart. When the fetch fails or its answer cannot be read, the old key serves until it is 20 minutes old: each failed fetch logs a warning, and the next fetch waits 30 seconds. After that, each request tries a fetch and is refused with `workspace_authorization_jwks_unavailable` until a fetch works. So an idle controller recovers at its next request. The SDK logs one line when the refusals start and then at most one line every 30 seconds. **The controller needs to reach the JWKS address at least every 20 minutes.**
+
+A new key id is fetched at once. After an answer that does not have the asked key id, the SDK refuses with no fetch, for 30 seconds, each unknown id that the answer did not hold. So a key that Studio publishes in that time is accepted when the 30 seconds end. One request with an unknown key id just before a rotation therefore makes the new key wait 30 seconds, once. This is accepted behaviour. Also accepted: requests with made-up key ids that overlap each refresh can keep an aged key from being stored again until it is 20 minutes old; the key still serves, no request is refused, and a removal is never blocked. That answer only refuses: a key always comes from a new fetch. A failed fetch starts no such wait.
+
 ## Token Shape
 
 The token is a compact EdDSA-signed JWT.

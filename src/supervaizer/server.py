@@ -28,7 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse  # <-- MODIFIED: removed unused HTMLResponse
 
 # <-- REMOVED: Jinja2Templates (home page moved to routers/public.py)
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 from rich import inspect
 from starlette.datastructures import MutableHeaders
 
@@ -55,13 +55,13 @@ from supervaizer.contracts import (
     RuleCheckpointResume,
     WorkspaceAuthorizationSettings,
 )
-from supervaizer.instructions import display_instructions
-from supervaizer.protocol.a2a.controller import (
+from supervaizer.controller_registry import (
     ActionHandler,
+    Controller,
     SurfaceHandler,
-    register_action_handler,
-    register_surface_handler,
 )
+from supervaizer.instructions import display_instructions
+from supervaizer.protocol.a2a.events import SubscriberEventSink
 from supervaizer.routers import (
     create_api_router,
     create_private_router,
@@ -79,6 +79,7 @@ from supervaizer.server_config import (
     _get_or_create_private_key,
     _get_or_create_server_id,
     _resolve_workspace_authorization_settings,
+    _warn_if_server_id_is_generated,
 )
 from supervaizer.server_info import (
     ServerInfo as ServerInfo,
@@ -100,6 +101,15 @@ from supervaizer.workspace_authorization import (
 )
 
 insp = inspect
+
+# Server attributes that the controller mirrors, mapped to the controller name.
+_CONTROLLER_MIRRORED_ATTRIBUTES = {
+    "agents": "agents",
+    "supervisor_account": "account",
+    "private_key": "private_key",
+    "server_id": "server_id",
+    "workspace_authorization": "workspace_authorization",
+}
 
 T = TypeVar("T")
 SCHEDULED_STEP_SHUTDOWN_TIMEOUT_SECONDS = 5.0
@@ -249,7 +259,9 @@ def _create_server_app(server: "Server", debug: bool) -> FastAPI:
     async def validation_exception_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        log.error(f"[422 Error] {exc.errors()}")
+        # Type and place only: an error holds the input that the caller sent.
+        where = [(error.get("type"), error.get("loc")) for error in exc.errors()]
+        log.error(f"[422 Error] {where}")
         return JSONResponse(
             status_code=422,
             content={"detail": exc.errors(), "body": exc.body},
@@ -359,7 +371,7 @@ class ServerAbstract(SvBaseModel):
     supervaizer_VERSION: ClassVar[str] = VERSION
     server_id: str = Field(
         default_factory=_get_or_create_server_id,
-        description="Unique server id (SUPERVAIZER_SERVER_ID env or persisted uuid)",
+        description="Unique server id (SUPERVAIZER_SERVER_ID env, else a new uuid for this process)",
     )
     scheme: str = Field(description="URL scheme (http or https)")
     host: str = Field(
@@ -382,7 +394,8 @@ class ServerAbstract(SvBaseModel):
         default=True, description="Whether to enable A2A endpoints"
     )
     private_key: RSAPrivateKey = Field(
-        description="RSA private key for secret parameters encryption - Used in server-to-agent communication - Not needed by user"
+        repr=False,
+        description="RSA private key for secret parameters encryption - Used in server-to-agent communication - Not needed by user",
     )
     public_key: RSAPublicKey = Field(
         description="RSA public key for secret parameters encryption - Used in agent-to-server communication - Not needed by user"
@@ -394,6 +407,7 @@ class ServerAbstract(SvBaseModel):
     api_key: str | None = Field(
         default=None,
         description="Force the API key to access the supervaizer endpoints - if not provided, a random key will be generated",
+        repr=False,
     )
     workspace_authorization: WorkspaceAuthorizationSettings = Field(
         default_factory=WorkspaceAuthorizationSettings,
@@ -447,6 +461,8 @@ class ServerAbstract(SvBaseModel):
 
 
 class Server(ServerAbstract):
+    _controller: Controller = PrivateAttr()
+
     def __init__(
         self,
         agents: list[Agent],
@@ -558,12 +574,42 @@ class Server(ServerAbstract):
             **kwargs,
         )
 
+        self._controller = self._build_controller()
         self._configure_startup(
             admin_interface,
             local_mode,
             local_hello_world_slug,
             api_key_was_generated,
         )
+
+    def _build_controller(self) -> Controller:
+        """Build the controller that holds what A2A dispatch reads from this server."""
+        sink = SubscriberEventSink()
+        controller = Controller(
+            self.agents,
+            self.supervisor_account,
+            server_id=self.server_id,
+            private_key=self.private_key,
+            workspace_authorization=self.workspace_authorization,
+            event_sink=sink,
+        )
+        # Same objects as the controller's, so `app.state` readers see them live.
+        self.app.state.action_handlers = controller.action_handlers
+        self.app.state.surface_handlers = controller.surface_handlers
+        self.app.state.event_subscribers = sink.subscribers
+        return controller
+
+    @property
+    def controller(self) -> Controller:
+        """The controller that holds this server's handlers and dispatch settings."""
+        return self._controller
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        super().__setattr__(name, value)
+        mirrored = _CONTROLLER_MIRRORED_ATTRIBUTES.get(name)
+        private = self.__pydantic_private__
+        if mirrored and private is not None and "_controller" in private:
+            setattr(self._controller, mirrored, value)
 
     def _configure_startup(
         self,
@@ -707,6 +753,7 @@ class Server(ServerAbstract):
 
         # self.instructions()
         if self.supervisor_account:
+            _warn_if_server_id_is_generated(self.server_id)
             # Register the server with the supervisor account
             server_registration_result: ApiResult = (
                 self.supervisor_account.register_server_sync(server=self)
@@ -773,8 +820,7 @@ class Server(ServerAbstract):
         self, action: str, handler: ActionHandler, *, agent_slug: str | None = None
     ) -> ActionHandler:
         """Register a Supervaizer v2 action handler on this server."""
-        register_action_handler(self, action, handler, agent_slug=agent_slug)
-        return handler
+        return self.controller.register_action(action, handler, agent_slug=agent_slug)
 
     def _register_agent_action_method_handlers(self) -> None:
         for agent in self.agents:
@@ -806,8 +852,7 @@ class Server(ServerAbstract):
         self, surface: str, handler: SurfaceHandler, *, agent_slug: str | None = None
     ) -> SurfaceHandler:
         """Register a Supervaizer v2 A2UI surface handler on this server."""
-        register_surface_handler(self, surface, handler, agent_slug=agent_slug)
-        return handler
+        return self.controller.register_surface(surface, handler, agent_slug=agent_slug)
 
     def surface(
         self, surface: str, *, agent_slug: str | None = None

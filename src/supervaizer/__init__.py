@@ -15,14 +15,36 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
+from supervaizer.logging_loguru import install_loguru_backend
+
+# Server installs log through loguru; the embeddable core defaults to stdlib logging.
+install_loguru_backend()
+
 _EXPORTS: dict[str, tuple[str, str | None]] = {
     "protocol": ("supervaizer.protocol", None),
     "Account": ("supervaizer.account", "Account"),
+    "Controller": ("supervaizer.controller_registry", "Controller"),
+    "OutboundChannel": ("supervaizer.channel", "OutboundChannel"),
+    "ChannelStopReason": ("supervaizer.channel", "ChannelStopReason"),
+    "DedupeStore": ("supervaizer.channel", "DedupeStore"),
+    "MemoryDedupeStore": ("supervaizer.channel", "MemoryDedupeStore"),
+    "ChannelError": ("supervaizer.channel", "ChannelError"),
+    "ChannelCredentialRejected": ("supervaizer.channel", "ChannelCredentialRejected"),
+    "ChannelDependencyError": ("supervaizer.channel", "ChannelDependencyError"),
+    "ChannelRegistrationError": ("supervaizer.channel", "ChannelRegistrationError"),
+    "ChannelVersionRejected": ("supervaizer.channel", "ChannelVersionRejected"),
+    "StudioEventSink": ("supervaizer.channel", "StudioEventSink"),
+    "PairingError": ("supervaizer.channel", "PairingError"),
+    "PairingResult": ("supervaizer.channel", "PairingResult"),
+    "pair": ("supervaizer.channel", "pair"),
     "Agent": ("supervaizer.agent", "Agent"),
     "AgentResponse": ("supervaizer.agent", "AgentResponse"),
     "ApiError": ("supervaizer.common", "ApiError"),
     "ApiResult": ("supervaizer.common", "ApiResult"),
     "ApiSuccess": ("supervaizer.common", "ApiSuccess"),
+    "JobFinalError": ("supervaizer.job_push", "JobFinalError"),
+    "start_job_run": ("supervaizer.protocol.a2a.job_run", "start_job_run"),
+    "StaleRevisionResult": ("supervaizer.job_push", "StaleRevisionResult"),
     "Case": ("supervaizer.case", "Case"),
     "CaseNode": ("supervaizer.case", "CaseNode"),
     "CaseNodes": ("supervaizer.case", "CaseNodes"),
@@ -153,6 +175,22 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
         "CollectionPresentation",
     ),
     "PresentationLabel": ("supervaizer.contracts", "PresentationLabel"),
+    "ChatCapability": ("supervaizer.contracts", "ChatCapability"),
+    "ChatMessage": ("supervaizer.chat", "ChatMessage"),
+    "ChatDeltaDetails": ("supervaizer.chat", "ChatDeltaDetails"),
+    "ChatMessageDetails": ("supervaizer.chat", "ChatMessageDetails"),
+    "ChatModelUsage": ("supervaizer.chat", "ChatModelUsage"),
+    "ChatStopInput": ("supervaizer.chat", "ChatStopInput"),
+    "ChatUsage": ("supervaizer.chat", "ChatUsage"),
+    "ChatReply": ("supervaizer.chat", "ChatReply"),
+    "ChatDeltaEvent": ("supervaizer.event", "ChatDeltaEvent"),
+    "ChatMessageEvent": ("supervaizer.event", "ChatMessageEvent"),
+    "chat_busy_result": ("supervaizer.chat", "chat_busy_result"),
+    "read_chat_message": ("supervaizer.chat", "read_chat_message"),
+    "read_chat_stop": ("supervaizer.chat", "read_chat_stop"),
+    "CHAT_MESSAGE_ACTION": ("supervaizer.contracts", "CHAT_MESSAGE_ACTION"),
+    "CHAT_STOP_ACTION": ("supervaizer.contracts", "CHAT_STOP_ACTION"),
+    "CHAT_BUSY_CODE": ("supervaizer.contracts", "CHAT_BUSY_CODE"),
     "RuleCheckpointCapability": (
         "supervaizer.contracts",
         "RuleCheckpointCapability",

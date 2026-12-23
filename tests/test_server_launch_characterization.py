@@ -7,6 +7,8 @@
 """Characterize controller launch behavior without opening a server socket."""
 
 import asyncio
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,6 +17,94 @@ from pytest_mock import MockerFixture
 import supervaizer.server as server_module
 from supervaizer.common import ApiSuccess
 from supervaizer.server import Server
+
+
+def test_runtime_settings_use_explicit_values_over_environment(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    """Explicit constructor values take precedence over environment settings."""
+    for name in ("ENVIRONMENT", "HOST", "PORT", "PUBLIC_URL", "API_KEY"):
+        monkeypatch.setenv(f"SUPERVAIZER_{name}", "environment-value")
+    mocker.patch.object(server_module, "is_local_mode", return_value=False)
+
+    settings = server_module._resolve_server_runtime_settings(
+        "prod", "controller.example", 8123, "https://controller.example", "key"
+    )
+
+    assert settings == (
+        "prod",
+        "controller.example",
+        8123,
+        "https://controller.example",
+        "key",
+        False,
+        False,
+    )
+
+
+def test_runtime_settings_read_environment_values(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    """Environment values configure settings when no overrides exist."""
+    for name, value in {
+        "ENVIRONMENT": "staging",
+        "HOST": "127.0.0.2",
+        "PORT": "9001",
+        "PUBLIC_URL": "https://public.example",
+        "API_KEY": "configured-key",
+    }.items():
+        monkeypatch.setenv(f"SUPERVAIZER_{name}", value)
+    mocker.patch.object(server_module, "is_local_mode", return_value=False)
+
+    settings = server_module._resolve_server_runtime_settings(
+        None, None, None, None, None
+    )
+
+    assert settings == (
+        "staging",
+        "127.0.0.2",
+        9001,
+        "https://public.example",
+        "configured-key",
+        False,
+        False,
+    )
+
+
+def test_runtime_settings_generate_and_store_missing_production_key(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    """A generated production key is reused by other startup components."""
+    for name in ("ENVIRONMENT", "HOST", "PORT", "PUBLIC_URL", "API_KEY"):
+        monkeypatch.delenv(f"SUPERVAIZER_{name}", raising=False)
+    mocker.patch.object(server_module, "is_local_mode", return_value=False)
+    token = mocker.patch.object(
+        server_module.secrets, "token_urlsafe", return_value="generated-key"
+    )
+
+    settings = server_module._resolve_server_runtime_settings(
+        None, None, None, None, None
+    )
+
+    assert settings == ("dev", "0.0.0.0", 8000, None, "generated-key", False, True)
+    assert server_module.os.environ["SUPERVAIZER_API_KEY"] == "generated-key"
+    token.assert_called_once_with(32)
+
+
+def test_runtime_settings_use_local_key_without_generating_one(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    """Local mode uses its fixed key when no key is configured."""
+    monkeypatch.delenv("SUPERVAIZER_API_KEY", raising=False)
+    mocker.patch.object(server_module, "is_local_mode", return_value=True)
+    token = mocker.patch.object(server_module.secrets, "token_urlsafe")
+
+    settings = server_module._resolve_server_runtime_settings(
+        "dev", "localhost", 8000, "", None
+    )
+
+    assert settings == ("dev", "localhost", 8000, "", "local-dev", True, False)
+    token.assert_not_called()
 
 
 def test_launch_validates_standalone_controller_then_runs_uvicorn(
@@ -175,3 +265,36 @@ async def test_server_app_lifespan_starts_and_cancels_the_scheduler(
 
     assert scheduler_task.cancelled is True
     assert scheduler_task.awaited is True
+
+
+def test_launch_forwards_logs_to_admin_queue(
+    server_fixture: Server, mocker: MockerFixture
+) -> None:
+    """The admin log handler preserves the timestamp, level, and message."""
+    server_fixture.supervisor_account = None
+    server_fixture.api_key = "test-key"
+    mocker.patch.object(server_fixture, "_validate_studio_a2a_workspace_authorization")
+    mocker.patch.object(server_module, "configure_controller_logging")
+    add_handler = mocker.patch.object(server_module.log, "add")
+    add_to_queue = mocker.patch("supervaizer.admin.routes.add_log_to_queue")
+    mocker.patch("uvicorn.run")
+
+    server_fixture.launch()
+
+    add_handler.assert_called_once()
+    handler = add_handler.call_args.args[0]
+    assert add_handler.call_args.kwargs == {"level": "INFO", "format": "{message}"}
+    handler(
+        SimpleNamespace(
+            record={
+                "time": datetime(2026, 1, 2, tzinfo=UTC),
+                "level": SimpleNamespace(name="WARNING"),
+                "message": "startup warning",
+            }
+        )
+    )
+    add_to_queue.assert_called_once_with(
+        timestamp="2026-01-02T00:00:00+00:00",
+        level="WARNING",
+        message="startup warning",
+    )

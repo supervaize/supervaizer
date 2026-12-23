@@ -1,6 +1,6 @@
 # Product feature map
 
-> **Updated:** 2026-12-08
+> **Updated:** 2026-12-17
 
 Compact index of what a person is trying to do with Supervaizer. Each entry names the workflow, where it starts, who can use it, what should happen, and where the code and pytest evidence live.
 
@@ -14,15 +14,15 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Entry points:
   - `supervaizer start --local`
   - No control file: Hello World alone. With `supervaizer_control.py`: that server plus Hello World.
-- Access: API key `local-dev` unless `SUPERVAIZER_API_KEY` is set. `--host 0.0.0.0`, `--host ::`, and an empty host bind `127.0.0.1`. Any other `--host` is kept and overrides the control script's `Server.host`.
+- Access: API key `local-dev` unless `SUPERVAIZER_API_KEY` is set. `--host 0.0.0.0`, `--host ::`, and an empty host bind `127.0.0.1`. Any other `--host` is kept and overrides the control script's `Server.host`. The start output shows `local-dev` in clear and masks any other key: `********` and the last 4 characters, or no character for a key of 8 characters or fewer. Read a configured key from `SUPERVAIZER_API_KEY` or `.env`.
 - Preconditions: None. `SUPERVAIZER_DISABLE_HELLO_WORLD=true` skips the built-in agent.
 - Main flow:
   1. Start in local mode.
   2. Open `/docs` on the bound host, or `POST /a2a` with `X-API-Key: local-dev`.
 - Expected result: Studio registration is skipped. `/a2a` actions and surfaces run without a workspace token while the bypass below is on.
-- Important states: The bypass is off when the server has a `supervisor_account`, when workspace auth is enabled, or when issuer, audience, public key, or JWKS URL is nonempty. `SUPERVAIZER_WORKSPACE_AUTH_LEEWAY_SECONDS` does not count. `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` leaves the bypass on. With the verifier enabled, a missing token is JSON-RPC `-32030` and `error.data.code` `workspace_authorization_missing`. With no enabled verifier, `error.data.code` is `workspace_authorization_not_configured`.
+- Important states: The bypass is off when the server has a `supervisor_account`, when workspace auth is enabled, or when issuer, audience, public key, or JWKS URL is nonempty. `SUPERVAIZER_WORKSPACE_AUTH_LEEWAY_SECONDS` does not count. `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=false` leaves the bypass on. A JWKS key is fetched again after 5 minutes; when the fetch fails it serves until it is 20 minutes old, then each request tries a fetch and is refused (`workspace_authorization_jwks_unavailable`) until one works. After an answer without the asked key id, ids that it did not hold are refused for 30 seconds with no fetch. With the verifier enabled, a missing token is JSON-RPC `-32030` and `error.data.code` `workspace_authorization_missing`. With no enabled verifier, `error.data.code` is `workspace_authorization_not_configured`.
 - Source: `src/supervaizer/cli.py`, `src/supervaizer/examples/local_server.py`, `src/supervaizer/workspace_authorization.py`
-- Verification: `tests/test_local_mode_a2a.py`, `tests/test_cli.py`
+- Verification: `tests/test_local_mode_a2a.py`, `tests/test_cli.py`, `tests/test_cli_workflow_characterization.py`
 - Known caveats: The bypass covers `/a2a` actions and surfaces only. Data-resource routes never bypass. Do not expose the port: the key is well known, and a non-loopback `--host` publishes it. The public [supervaize_hello_world](https://github.com/supervaize/supervaize_hello_world) repo follows the registration + action/surface contract.
 
 ## Log in to Studio from the terminal
@@ -42,6 +42,26 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Source: `src/supervaizer/studio_login.py`, `src/supervaizer/cli.py`, `src/supervaizer/studio_handshake.py`
 - Verification: `tests/test_studio_login.py`
 - Known caveats: The command never prints a value; it prints variable names. The environment file must stay out of git. `start` loads an environment file only with `--env-file` or `--local`. With `--env-file`, values already in the shell stay; explicit flags override the file; other file values override command defaults.
+
+## Chat agents
+
+- Purpose: An agent that talks with people shows in Studio as a chat. One thread is one job, with no artificial steps.
+- Entry points:
+  - Declare `capabilities.chat` with `build_agent_registration(..., chat=ChatCapability(...))`.
+  - Actions `job.start` (first message), `job.message` (later messages) and optional `job.message.stop` (stop a turn).
+  - Events `supervaizer.chat.delta` and `supervaizer.chat.message` with `ChatReply`, `Account.push_chat_delta` and `Account.push_chat_message`.
+  - Optional `usage` of a turn (`ChatUsage`) on the `supervaizer.chat.message` that ends the turn, for every status; refused with `awaiting_reply` true.
+- Access: The workspace token needs the scope of each action (`job.message`, `job.message.stop`).
+- Preconditions: The registration declares `job.start` and `job.message`, and `job_end_report="agent"`.
+- Main flow:
+  1. Studio sends `job.start` with `input.message = {"id", "text"}`. The agent answers `ok`.
+  2. The agent streams `supervaizer.chat.delta` events and ends the turn with one `supervaizer.chat.message`.
+  3. Studio sends each later message with `job.message`. The agent answers `ok` at once, or `chat.busy` while a turn is open.
+- Expected result: The person sees the streamed answer. Studio stores the final message of each turn.
+- Important states: A turn is open until a chat message with `awaiting_reply` false. A repeat of a message (same `idempotency_key`) starts no second turn.
+- Source: `src/supervaizer/chat.py`, `src/supervaizer/contracts.py`, `src/supervaizer/event.py`, `src/supervaizer/account.py`, `src/supervaizer/channel/calls.py`, `docs/2026_12_CHAT_AGENTS.md`
+- Verification: `tests/test_chat_contract.py`, `tests/test_chat_events.py`, `tests/test_chat_reply.py`, `tests/test_chat_routing.py`, `tests/test_chat_example.py`, `tests/test_channel_dedupe.py`
+- Known caveats: Studio and the plugin do not use this yet. A chat event for a job that has ended gets `job_final`: this answer is not proven against Studio. The SDK does not redact text.
 
 ## Integrate an agent with the coding-agent skill
 
@@ -81,6 +101,15 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Verification: `tests/test_cli.py`
 - Known caveats: The scaffold builds an `Account` from `SUPERVAIZE_*` environment variables. Local mode ignores that account. `agent_slug` must equal the slugified agent name.
 
+## Preview and migrate Python source
+
+- Purpose: Update supported legacy Supervaizer symbols and identify removed APIs.
+- Entry point: `supervaizer migrate <path>`; add `--write` to save changes.
+- Access: Local filesystem; writing requires file permissions.
+- Expected result: The preview shows the complete rewritten line for each detected change. Removed APIs require manual changes.
+- Source: `src/supervaizer/migrate.py`
+- Verification: `tests/test_migrate.py`
+
 ## Discover agents
 
 - Purpose: List the agents on a controller and read one Agent Card.
@@ -93,7 +122,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. Fetch `/.well-known/agents.json`.
   2. Fetch the card URL for one slug.
-- Expected result: The list names every agent. A card includes the `supervaizer` extension with the registration object. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page.
+- Expected result: The list names every agent. A card includes the `supervaizer` extension with the registration object. `api_endpoints[].url` points at `/api/supervaizer/agents/{agent_slug}`. `human_url` is that agent's instructions page. The authentication description identifies the API key and workspace-token requirements.
 - Important states: `version_info.changelog_url` is present only when the agent sets `release_notes_url`. There is no logo route and no `/changelog/{slug}` route.
 - Source: `src/supervaizer/protocol/a2a/routes.py`, `src/supervaizer/protocol/a2a/model.py`
 - Verification: `tests/test_a2a.py`, `tests/test_registration_only_agents.py`
@@ -110,11 +139,11 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. Send `supervaizer/action.invoke` with `agent_slug`, `action`, and `input`. Studio can add `mission` (`id`, `name`, `metadata`): the Studio `Mission.metadata`, passed to the handler on `request.mission` without changes.
   2. Read `effects` and optional `job_state`.
-- Expected result: The registered handler runs and the JSON-RPC result carries its effects.
-- Important states: Unknown action `-32010`. Missing handler for a declared action fails the same way. Unknown agent is rejected. Workspace auth failures are JSON-RPC `-32030`. `error.data.code` is `workspace_authorization_missing` when the verifier is enabled and the header is absent, and `workspace_authorization_not_configured` when no verifier is enabled. `supervaizer/surface.load` uses the same auth codes. Bootstrap actions `workspace_binding.options` and `workspace_binding.create` do not need a workspace token. An invalid request is `-32602`, for example when `mission.id` differs from `mission_id` or `mission.metadata` is not a JSON object.
+- Expected result: The registered handler runs and the JSON-RPC result carries its effects. `job.start`, `job.stop` and `job.complete` can carry `job_run`; a handler answers a call of a run that is over with `ActionResult.stale()` (see [Run number and stale runs](../2026_05_SUPERVAIZER.md#run-number-and-stale-runs)). The SDK does not do this for the handler.
+- Important states: Unknown action `-32010`. Missing handler for a declared action fails the same way. Unknown agent is rejected. Workspace auth failures are JSON-RPC `-32030`. `error.data.code` is `workspace_authorization_missing` when the verifier is enabled and the header is absent, and `workspace_authorization_not_configured` when no verifier is enabled. `workspace_authorization_server_id_missing` is for a `Controller` that has no `server_id` when the audience or a local-mode context needs one. `supervaizer/surface.load` uses the same auth codes. Bootstrap actions `workspace_binding.options` and `workspace_binding.create` do not need a workspace token. An invalid request is `-32602`, for example when `mission.id` differs from `mission_id` or `mission.metadata` is not a JSON object.
 - Source: `src/supervaizer/protocol/a2a/routes.py`, `src/supervaizer/protocol/a2a/controller.py`
-- Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`
-- Known caveats: Pass `agent_slug` on every handler. Local mode adds Hello World, so a multi-agent server cannot infer the slug. A bare action id defaults to `mutating=True, scope="job"`.
+- Verification: `tests/test_local_mode_a2a.py`, `tests/test_a2a.py`, `tests/test_job_run.py`
+- Known caveats: `Server` keeps its handlers in `server.controller`; a program with no FastAPI builds a `Controller` and passes it to `dispatch_json_rpc` (see `docs/2026_12_EMBEDDABLE_CORE.md`). Pass `agent_slug` on every handler. A controller can dial out with `OutboundChannel` (see `docs/2026_12_OUTBOUND_CHANNEL.md`). Local mode adds Hello World, so a multi-agent server cannot infer the slug. A bare action id defaults to `mutating=True, scope="job"`. In a manifest-only copy, `configure_controller_logging` and the `protocol.a2a` names whose module is not copied raise a clear error.
 
 ## Receive encrypted Studio Agent Parameters on job start
 
@@ -208,11 +237,21 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Build `Account` and pass it as `supervisor_account`.
   2. Start the server.
   3. Confirm registration on `/manage/server`.
-- Expected result: Studio receives `server.register`. `details.server_id` is the stable server identity. `details.url` is `public_url`.
+- Expected result: Studio receives `server.register`. `details.server_id` is the server identity; it is stable only when `SUPERVAIZER_SERVER_ID` (or `Server(server_id=...)`) sets it. `details.url` is `public_url`. When the SDK made the id, `launch` logs one warning per process that names the variable.
 - Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
 - Source: `src/supervaizer/account.py`, `src/supervaizer/server.py`, `src/supervaizer/studio_handshake.py`
 - Verification: `tests/test_server.py`, `tests/test_admin_routes.py`, `tests/test_routes.py`
-- Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` when more than one process must keep the same identity.
+- Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Nothing stores the server id or the private key. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` to keep the identity across restarts and processes. Without the id, Studio finds the server record again only by its URL, and two controllers of one workspace that register from the same address can end on one server record.
+
+## Serve Studio over an outbound channel
+
+- Purpose: Answer Studio requests from a controller that has no public URL.
+- Entry points: `pair(api_url, code)`, `await OutboundChannel(controller).run()`
+- Access: The controller credential from pairing. Each request also needs a workspace token, also a repeat of a request id or `job.start` key.
+- Expected result: `channel.connected` is `True` after the welcome of Studio. `await channel.wait_connected()` returns then, and raises `ChannelError` when `run()` ends first. `set_state("degraded", reason)` takes a text or an exception and sends at most 500 characters.
+- Important states: `OutboundChannel(...)` raises `ValueError` when the `hello` frame is above 64 KiB or `environment` is above 255 characters.
+- Source: `src/supervaizer/channel/`, contract details in [Outbound channel](../2026_12_OUTBOUND_CHANNEL.md)
+- Verification: `tests/test_channel.py`, `tests/test_channel_authorization.py`, `tests/test_channel_connected.py`, `tests/test_channel_frame_bounds.py`
 
 ## Push v2 job progress to Studio
 
@@ -227,10 +266,37 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. Call `push_job_update` at each phase with the job patch and the changed cases.
   3. Send `awaiting` when a human must act.
 - Expected result: Studio applies the patch and updates the open job page. After `request_job_refresh`, Studio calls `job.sync`.
-- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started".
-- Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`
-- Verification: `tests/test_job_events.py`
+- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`. `Account.next_job_revision(job_id)` gives it: one counter per job of a process, at least the time in milliseconds, raised by a `stale_revision` answer. Studio 409 `job_final` raises `JobFinalError` (stop the run), also from `request_job_refresh`; 409 `stale_revision` returns `StaleRevisionResult` (drop the push, keep the run). Neither is sent again.
+- Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`, `src/supervaizer/job_push.py`
+- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_revision_counter.py`, `tests/test_job_push_rejections.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
+
+## Report the end of a job run
+
+- Actors: Agent controller developer
+- Entry point: `start_job_run(controller, request, work)` in a `job.start` handler, or a final `job_state` answer, with `capabilities.job_end_report="sdk"`
+- Steps:
+  1. Declare `job_end_report`: `"sdk"`, or `"agent"` when the agent code pushes the end.
+  2. For work in the background, return the answer of `start_job_run` from the handler, and push cases and steps from `work`.
+  3. For work that ends in the request, return the final `job_state`.
+  4. In `job.stop`, stop the work, push the last case state and return the final `job_state`.
+- Expected result: When the work ends, Studio gets one job push with `completed`, or `failed` when the work raises. For `"sdk"`, a final `job_state` of a `job.start` or `step.awaiting.submit` answer is pushed after the answer with its job fields, cases, removed cases and `finished_at`.
+- Important states: With no value, an agent with `job.start` starts with a warning; 3.0.0 will refuse it. A `"sdk"` start that reports nothing logs one error per agent; no account logs one warning. `start_job_run` raises `ValueError` with no account, no `job_id` or another action. A newer accepted start, or an `ok` stop or complete, ends the run with no push; a refused or repeated start does not. A stale push is sent again at most 3 times. `job_final` ends the run.
+- Source: `src/supervaizer/protocol/a2a/job_run.py`, `src/supervaizer/protocol/a2a/job_report.py`, `src/supervaizer/controller_registry.py`, `src/supervaizer/examples/job_run_example.py`
+- Verification: `tests/test_job_run_helper.py`, `tests/test_job_end_report.py`, `tests/test_migrate.py`
+- Known caveats: Runs and pushes are kept in memory. A process that dies pushes nothing. A failed final push is logged and not sent again. A push carries no run number, so a push on the wire can reach a newer run. Studio has not confirmed that a push plus the same final answer is harmless.
+
+## Show agent cases and steps in Studio
+
+- Purpose: Let a job author record each unit of work and its steps, and ask a person for input.
+- Entry point: `Case.start`, `update`, `patch_step`, `request_human_input`, `receive_human_input` and `close`, each also as `_sync`.
+- Access: The account of the controller, in its workspace.
+- Preconditions: `job_id` is the Studio job id. To receive an answer, the agent declares and handles `step.awaiting.submit`.
+- Expected result: Studio shows the case, its steps, its status and the form of a step that waits.
+- Important states: Each push holds the complete case. A refused push of a closed job raises `JobFinalError`.
+- Source: `src/supervaizer/case.py`, `src/supervaizer/case_snapshot.py`, [contract](../2026_05_SUPERVAIZER.md#cases-sent-with-the-case-api).
+- Verification: `tests/test_case_events.py`.
+- Known caveats: Concurrent updates of one case are not safe. After a restart, pushes overwrite steps by position.
 
 ## Report billable consumption to Studio
 
@@ -261,7 +327,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Studio sends the token with the controller call.
   2. The controller verifies issuer, signature, and claims before the handler runs.
 - Expected result: The handler receives a verified workspace context. Bootstrap binding calls skip the token.
-- Important states: Token missing or verifier not configured: `-32030`. A configured verifier still checks tokens in local mode, and those tokens need `agent.server_agent_id`, which exists only after Studio registration, so they cannot succeed in local mode.
+- Important states: Token missing or verifier not configured: `-32030`. The verifier rejects a token when the current time reaches `exp` plus the configured leeway. A configured verifier still checks tokens in local mode, and those tokens need `agent.server_agent_id`, which exists only after Studio registration, so they cannot succeed in local mode.
 - Source: `src/supervaizer/workspace_authorization.py`, `docs/2026_05_WORKSPACE_AGENT_GRANTS.md`
 - Verification: `tests/test_local_mode_a2a.py`, `tests/test_routes.py`
 - Known caveats: Workspace and tenant slugs are routing hints, not authorization.
@@ -426,8 +492,8 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. Run `supervaizer deploy local --name my-agent --generate-api-key`.
   2. Hit the health URL the command prints.
-- Expected result: The container comes up with the same environment shape as a cloud deploy.
-- Important states: Day-to-day development stays on `supervaizer start --local`. This command is the image smoke test.
+- Expected result: The container comes up with the same environment shape as a cloud deploy. The service information shows the selected environment.
+- Important states: Day-to-day development stays on `supervaizer start --local`. This command is the image smoke test. When called without a name, the Python API derives the service name from the source directory, including the current directory by default.
 - Source: `src/supervaizer/deploy/commands/local.py`, `docs/2025_10_LOCAL_TESTING.md`
 - Verification: `tests/test_deploy_local_testing.py`, `tests/test_deploy_wiring.py`
 - Known caveats: Requires `docker compose`, not `supervaizer start`.

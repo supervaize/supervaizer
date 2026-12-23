@@ -41,6 +41,39 @@ One billable quantity an agent used for a Studio job.
 | `steps` | `list[contracts.StepSnapshot]` | — |  |
 | `tags` | `list[str]` | `None` |  |
 
+### `event.ChatDeltaEvent`
+
+**Inherits from:** [`event.Event`](#eventevent)
+
+Send the new part of a streamed chat reply to Studio.
+
+Tests in tests/test_chat_events.py
+
+_No additional fields beyond parent class._
+
+### `event.ChatMessageEvent`
+
+**Inherits from:** [`event.Event`](#eventevent)
+
+Send the full chat message of the agent to Studio. Studio stores it.
+
+Tests in tests/test_chat_events.py
+
+_No additional fields beyond parent class._
+
+### `chat.ChatUsage`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+The usage of one turn: `usage` of the message that ends the turn.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `case_id` | `str` | **required** | Id of the case of the turn, the one that the agent pushes in `supervaizer.job.updated`. |
+| `models` | `list[chat.ChatModelUsage]` | **required** | One entry for each model of the turn, subagents included. |
+
 ### `contracts.ConsumptionReceipt`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -197,6 +230,7 @@ something the caller controls.
 | `job_id` | `str` | `None` |  |
 | `case_id` | `str` | `None` |  |
 | `step_id` | `str` | `None` |  |
+| `job_run` | `int` | `None` | Run number of the job on `job.start`, `job.stop` and `job.complete`: a start names the run it starts, a stop or complete the run it closes. |
 | `mission` | `MissionContext` | `None` |  |
 | `workspace_authorization` | `VerifiedWorkspaceContext` | `None` |  |
 | `encrypted_agent_parameters` | `str` | `None` |  |
@@ -334,64 +368,6 @@ Example::
 | `on_delete` | `collections.abc.Callable[..., bool]` | `None` |  |
 | `on_import` | `collections.abc.Callable[..., dict[str, typing.Any]]` | `None` |  |
 
-### `job.Job`
-
-**Inherits from:** [`job.AbstractJob`](#jobabstractjob)
-
-Jobs are typically created by the platform and are not created by the agent.
-
-Args:
-    id (str): Unique identifier for the job - provided by the platform
-    agent_name (str): Name (slug) of the agent running the job
-    status (EntityStatus): Current status of the job
-    job_context (JobContext): Context information for the job
-    payload (Any, optional): Job payload data. Defaults to None
-    result (Any, optional): Job result data. Defaults to None
-    error (str, optional): Error message if job failed. Defaults to None
-    responses (list[JobResponse], optional): List of job responses. Defaults to empty list
-    finished_at (datetime, optional): When job completed. Defaults to None
-    created_at (datetime, optional): When job was created. Defaults to None
-
-_No additional fields beyond parent class._
-
-### `job.JobContext`
-
-**Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `workspace_id` | `str` | **required** |  |
-| `job_id` | `str` | **required** |  |
-| `started_by` | `str` | **required** |  |
-| `started_at` | `datetime` | **required** |  |
-| `mission_id` | `str` | **required** |  |
-| `mission_name` | `str` | **required** |  |
-| `mission_context` | `Any` | `None` |  |
-| `job_instructions` | `JobInstructions` | `None` |  |
-
-### `job.JobResponse`
-
-**Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `job_id` | `str` | **required** |  |
-| `status` | `<enum 'EntityStatus'>` | **required** |  |
-| `message` | `str` | **required** |  |
-| `payload` | `dict[str, typing.Any]` | `None` |  |
-| `error_message` | `str` | `None` |  |
-| `error_traceback` | `str` | `None` |  |
-
-### `event.JobStartConfirmationEvent`
-
-**Inherits from:** [`event.Event`](#eventevent)
-
-_No additional fields beyond parent class._
-
 ### `case.Case`
 
 **Inherits from:** [`case.CaseAbstractModel`](#casecaseabstractmodel)
@@ -415,6 +391,7 @@ _No additional fields beyond parent class._
 | `updates` | `list[case.CaseNodeUpdate]` | [] |  |
 | `total_cost` | `float` | 0.0 |  |
 | `final_delivery` | `dict[str, typing.Any]` | `None` |  |
+| `started_at` | `datetime` | — |  |
 | `finished_at` | `datetime` | `None` |  |
 | `metadata` | `dict[str, Any]` | — | Agent-provided domain metadata (e.g. contact context) |
 
@@ -457,6 +434,7 @@ Returns:
 | `scheduled_method` | `str` | `None` |  |
 | `scheduled_params` | `dict[str, typing.Any]` | `None` |  |
 | `scheduled_status` | `str` | `None` |  |
+| `awaiting_input` | `bool` | False |  |
 
 ### `case.CaseNodes`
 
@@ -467,6 +445,312 @@ Returns:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `nodes` | `list[case.CaseNode]` | [] |  |
+
+### `contracts.AwaitingFieldDefinition`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+| `type` | `str` | 'boolean' |  |
+| `required` | `bool` | False |  |
+| `item_fields` | `list[supervaizer.contracts.SetupFieldDefinition]` | `None` |  |
+| `default` | `Any` | `None` |  |
+| `description` | `str` | `None` |  |
+| `placeholder` | `str` | `None` |  |
+| `multiline` | `bool` | False |  |
+| `min_rows` | `int` | `None` |  |
+| `options` | `list[supervaizer.contracts.FieldOption]` | `None` |  |
+| `options_source` | `ResourceFieldOptionsSource` | `None` |  |
+| `depends_on` | `FieldDependsOn` | `None` |  |
+| `validation` | `FieldValidation` | `None` |  |
+
+### `contracts.AwaitingState`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `reason` | `str` | **required** |  |
+| `surface` | `str` | **required** |  |
+| `action` | `str` | **required** |  |
+| `fields` | `list[contracts.AwaitingFieldDefinition]` | — |  |
+| `reopenable` | `bool` | False | Whether an already-answered step may be reopened and resubmitted with edited values. |
+
+### `contracts.FieldOption`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+One selectable choice. Bare strings are rejected so labels stay explicit.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `value` | `str` | **required** |  |
+| `label` | `str` | **required** |  |
+
+### `contracts.StepSnapshot`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** |  |
+| `activity` | `Literal['operation', 'delegation']` | **required** |  |
+| `status` | `str` | **required** |  |
+| `title` | `str` | `None` |  |
+| `external_id` | `str` | `None` |  |
+| `cost` | `float` | `None` |  |
+| `is_final` | `bool` | `None` |  |
+| `awaiting` | `AwaitingState` | `None` |  |
+| `outputs` | `list[contracts.ArtifactRef]` | — |  |
+| `tags` | `list[str]` | `None` |  |
+
+### `channel.pairing.PairingResult`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+What Studio returns for a code. ``token`` is the controller credential.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `token` | `SecretStr` | **required** |  |
+| `server_id` | `str` | **required** |  |
+| `workspace` | `str` | **required** |  |
+| `api_url` | `str` | **required** |  |
+| `ws_url` | `str` | **required** |  |
+| `jwt_issuer` | `str` | **required** |  |
+| `jwks_url` | `str` | **required** |  |
+
+### `protocol.a2a.controller.JsonRpcResponse`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `jsonrpc` | `Literal['2.0']` | '2.0' |  |
+| `id` | `str` \| `int` | `None` |  |
+| `result` | `dict[str, typing.Any]` | `None` |  |
+| `error` | `JsonRpcError` | `None` |  |
+
+### `protocol.a2a.controller.PreparedCall`
+
+A request that passed validation and the workspace check. Nothing ran yet.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `scope` | `tuple[str, str, str, str]` | **required** |  |
+| `run` | `Callable[[], Awaitable[JsonRpcResponse]]` | **required** |  |
+
+### `channel.frames.RequestFrame`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `Literal['request']` | **required** |  |
+| `id` | `str` | **required** |  |
+| `deadline_ms` | `int` | **required** |  |
+| `workspace_authorization` | `str` | `None` |  |
+| `body` | `dict[str, Any]` | **required** |  |
+
+### `event.Event`
+
+**Inherits from:** [`event.AbstractEvent`](#eventabstractevent)
+
+Base class for all events in the Supervaize Control system.
+
+Events represent messages sent from agents to the control system to communicate
+status, anomalies, deliverables and other information.
+
+Inherits from AbstractEvent which defines the core event attributes:
+    - source: The source/origin of the event (e.g. agent/server URI)
+    - type: The EventType enum indicating the event category
+    - account: The account that the event belongs to
+    - details: A dictionary containing event-specific details
+
+Tests in tests/test_event.py
+
+_No additional fields beyond parent class._
+
+### `contracts.ContractModel`
+
+Base class for SDK-owned wire contract models.
+
+_No fields found._
+
+### `channel.frames.WelcomeFrame`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `type` | `Literal['welcome']` | **required** |  |
+| `session_id` | `str` | **required** |  |
+| `heartbeat_s` | `float` | **required** |  |
+| `max_frame_bytes` | `int` | **required** |  |
+| `min_client_version` | `str` | `None` |  |
+| `latest_client_version` | `str` | `None` |  |
+
+### `contracts.WorkspaceAuthorizationSettings`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | `bool` | False |  |
+| `issuer` | `str` | `None` |  |
+| `audience` | `str` | `None` |  |
+| `public_key_pem` | `str` | `None` |  |
+| `jwks_url` | `str` | `None` |  |
+| `leeway_seconds` | `int` | 30 |  |
+
+### `contracts.ServerRegistrationContract`
+
+**Inherits from:** [`contracts.ControllerContract`](#contractscontrollercontract)
+
+Minimal schema for server.register details.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `server_id` | `str` | **required** |  |
+| `url` | `str` | **required** |  |
+| `uri` | `str` | **required** |  |
+| `api_version` | `str` | **required** |  |
+| `controller_version` | `str` | `None` |  |
+| `environment` | `str` | `None` |  |
+| `agents` | `list[contracts.AgentRegistrationContract]` | — |  |
+
+### `contracts.ActionResult`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `status` | `Literal['ok', 'error']` | **required** |  |
+| `effects` | `list[contracts.Effect]` | — |  |
+| `job_state` | `ForwardRef('JobStateSnapshot | None')` | `None` |  |
+| `errors` | `list[Any]` | — | Why a `status: error` answer failed: objects with `code` and `message`. For example `chat.busy`, or `idempotency_conflict` of a `job.start`. Omitted when empty. Not typed per item: agents sent this field before it was declared. |
+| `replay_safety` | `ReplaySafetyMetadata` | `None` |  |
+| `setup_plan` | `dict[str, typing.Any]` \| `SetupPlan` | `None` |  |
+| `draft` | `FieldDraft` | `None` |  |
+| `dry_run` | `DryRunOutcome` | `None` |  |
+| `stale_run` | `bool` | `None` | True when the call belongs to a run of the job that is over, so the controller changed nothing. |
+
+### `contracts.ChatCapability`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+The agent talks with people: one thread is one job.
+
+It needs the declared actions `job.start` and `job.message`. The optional
+action `job.message.stop` lets a person stop the running turn.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `max_message_chars` | `int` | 16000 | The longest message of a person that the agent takes, in characters. Studio refuses a longer text before it sends it. |
+| `streams` | `bool` | True | Whether the agent sends `supervaizer.chat.delta` events before the `supervaizer.chat.message` that ends a reply. |
+
+### `chat.ChatDeltaDetails`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+`details` of `supervaizer.chat.delta`. `source.job` holds the job id.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `reply_to` | `str` | **required** | Id of the message of the person. |
+| `message_id` | `str` | **required** | Id of the message of the agent. |
+| `seq` | `int` | **required** | 1, 2, 3 ... for one `message_id`. |
+| `text` | `str` | **required** | The new part of the text only. |
+
+### `chat.ChatMessage`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+The message of a person: `input.message` of `job.start` and `job.message`.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `str` | **required** | Studio message id. |
+| `text` | `str` | **required** |  |
+
+### `chat.ChatMessageDetails`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+`details` of `supervaizer.chat.message`. `source.job` holds the job id.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `reply_to` | `str` | **required** | Id of the message of the person. |
+| `message_id` | `str` | **required** | Id of the message of the agent. |
+| `text` | `str` | **required** | The full text. It may be empty when a turn stops or fails. |
+| `status` | `Literal['done', 'stopped', 'error']` | 'done' |  |
+| `awaiting_reply` | `bool` | False | True when the agent asks the person and the turn stays open: the next message of the person answers it. Omitted when false. |
+| `usage` | `ChatUsage` | `None` | The usage of the turn. Only on the message that ends the turn (`awaiting_reply` false), for every status. Omitted when not set. |
+
+### `chat.ChatModelUsage`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+The usage of one model in one turn: an entry of `ChatUsage.models`.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `provider` | `str` | **required** | The provider id that the host gives. |
+| `model` | `str` | **required** | The model id that the host gives. |
+| `input_tokens` | `int` | **required** | Input tokens. The cache tokens are not inside this count. |
+| `output_tokens` | `int` | **required** |  |
+| `cache_read_tokens` | `int` | `None` |  |
+| `cache_write_tokens` | `int` | `None` |  |
+| `amount` | `Decimal` | `None` | The money that the host gives for this model, sent as the text of a decimal such as '0.012300'. Only together with `currency`. |
+| `currency` | `str` | `None` | ISO 4217 code of `amount`, for example USD. |
+
+### `chat.ChatStopInput`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+`input` of `job.message.stop`: the message whose turn stops.
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `message_id` | `str` | **required** |  |
 
 ### `context.ContextCitation`
 
@@ -608,22 +892,6 @@ A2UI-shaped resource import surface consumed by Studio.
 | `action` | `str` | **required** |  |
 | `label` | `str` | `None` |  |
 
-### `contracts.ActionResult`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `status` | `Literal['ok', 'error']` | **required** |  |
-| `effects` | `list[contracts.Effect]` | — |  |
-| `job_state` | `ForwardRef('JobStateSnapshot | None')` | `None` |  |
-| `replay_safety` | `ReplaySafetyMetadata` | `None` |  |
-| `setup_plan` | `dict[str, typing.Any]` \| `SetupPlan` | `None` |  |
-| `draft` | `FieldDraft` | `None` |  |
-| `dry_run` | `DryRunOutcome` | `None` |  |
-
 ### `contracts.ActorContext`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -650,6 +918,8 @@ A2UI-shaped resource import surface consumed by Studio.
 | `rule_checkpoints` | `ForwardRef('RuleCheckpointCapability | None')` | `None` |  |
 | `scheduled_start` | `bool` | False |  |
 | `encrypted_job_parameters` | `bool` | False |  |
+| `job_end_report` | `typing.Literal['sdk', 'agent']` | `None` | How Studio learns that a run of a job ended. 'sdk': start_job_run, or the SDK pushes a final job_state that a handler answers. 'agent': the code of the agent pushes it. 3.0.0 will require it with job.start. |
+| `chat` | `ChatCapability` | `None` | Set when the agent is a chat agent: Studio shows it as a chat, and one thread is one job. Omitted from the registration when not set. |
 
 ### `contracts.AgentIdentity`
 
@@ -743,43 +1013,6 @@ invoked via POST /a2a with action surfaces.
 | `type` | `str` | **required** |  |
 | `label` | `str` | **required** |  |
 | `renderer_surface` | `str` | `None` |  |
-
-### `contracts.AwaitingFieldDefinition`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
-| `type` | `str` | 'boolean' |  |
-| `required` | `bool` | False |  |
-| `item_fields` | `list[supervaizer.contracts.SetupFieldDefinition]` | `None` |  |
-| `default` | `Any` | `None` |  |
-| `description` | `str` | `None` |  |
-| `placeholder` | `str` | `None` |  |
-| `multiline` | `bool` | False |  |
-| `min_rows` | `int` | `None` |  |
-| `options` | `list[supervaizer.contracts.FieldOption]` | `None` |  |
-| `options_source` | `ResourceFieldOptionsSource` | `None` |  |
-| `depends_on` | `FieldDependsOn` | `None` |  |
-| `validation` | `FieldValidation` | `None` |  |
-
-### `contracts.AwaitingState`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `reason` | `str` | **required** |  |
-| `surface` | `str` | **required** |  |
-| `action` | `str` | **required** |  |
-| `fields` | `list[contracts.AwaitingFieldDefinition]` | — |  |
-| `reopenable` | `bool` | False | Whether an already-answered step may be reopened and resubmitted with edited values. |
 
 ### `contracts.BasicPresentation`
 
@@ -887,12 +1120,6 @@ Views and layouts that Studio may offer for a job's case collection.
 | `scope` | `Literal['workspace', 'mission']` | **required** |  |
 | `title` | `str` | **required** |  |
 
-### `contracts.ContractModel`
-
-Base class for SDK-owned wire contract models.
-
-_No fields found._
-
 ### `contracts.ControllerContract`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -903,7 +1130,7 @@ Canonical controller surface advertised by a Supervaizer server.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `controller_contract_version` | `str` | '1.0' |  |
+| `controller_contract_version` | `str` | '1.1' |  |
 | `api_base_path` | `str` | '/api' |  |
 | `endpoints` | `dict[str, str]` | — |  |
 
@@ -1131,19 +1358,6 @@ Help-action output: a proposed value for one setup field, never auto-applied.
 | `field` | `str` | **required** | Target setup field id. |
 | `value` | `Any` | `None` | Proposed value; None for a validate-only result. |
 | `suggestions` | `list[contracts.Suggestion]` | — |  |
-
-### `contracts.FieldOption`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-One selectable choice. Bare strings are rejected so labels stay explicit.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `value` | `str` | **required** |  |
-| `label` | `str` | **required** |  |
 
 ### `contracts.FieldValidation`
 
@@ -1480,24 +1694,6 @@ Opaque frozen rule snapshot supplied by Studio for one governed job.
 | `version` | `Literal[1]` | **required** |  |
 | `checkpoint_token` | `str` | **required** |  |
 
-### `contracts.ServerRegistrationContract`
-
-**Inherits from:** [`contracts.ControllerContract`](#contractscontrollercontract)
-
-Minimal schema for server.register details.
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `server_id` | `str` | **required** |  |
-| `url` | `str` | **required** |  |
-| `uri` | `str` | **required** |  |
-| `api_version` | `str` | **required** |  |
-| `controller_version` | `str` | `None` |  |
-| `environment` | `str` | `None` |  |
-| `agents` | `list[contracts.AgentRegistrationContract]` | — |  |
-
 ### `contracts.SetupFieldDefinition`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -1556,25 +1752,6 @@ Typed setup plan; serializes to `confirmation_required` and `steps[]`.
 | `status` | `Literal['pending', 'awaiting', 'done', 'skipped']` | 'pending' |  |
 | `fields` | `list[contracts.SetupFieldDefinition]` | — |  |
 | `help_actions` | `list[str]` | — | Ids of actions declared with kind='help' in the registration. |
-
-### `contracts.StepSnapshot`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `id` | `str` | **required** |  |
-| `activity` | `Literal['operation', 'delegation']` | **required** |  |
-| `status` | `str` | **required** |  |
-| `title` | `str` | `None` |  |
-| `external_id` | `str` | `None` |  |
-| `cost` | `float` | `None` |  |
-| `is_final` | `bool` | `None` |  |
-| `awaiting` | `AwaitingState` | `None` |  |
-| `outputs` | `list[contracts.ArtifactRef]` | — |  |
-| `tags` | `list[str]` | `None` |  |
 
 ### `contracts.Suggestion`
 
@@ -1658,21 +1835,6 @@ those ids.
 | `server_id` | `str` | **required** |  |
 | `scopes` | `list[str]` | — |  |
 | `agent_workspace_ref` | `str` | `None` |  |
-
-### `contracts.WorkspaceAuthorizationSettings`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `enabled` | `bool` | False |  |
-| `issuer` | `str` | `None` |  |
-| `audience` | `str` | `None` |  |
-| `public_key_pem` | `str` | `None` |  |
-| `jwks_url` | `str` | `None` |  |
-| `leeway_seconds` | `int` | 30 |  |
 
 ### `contracts.WorkspaceBindingCreateDefinition`
 
@@ -1783,7 +1945,7 @@ Deployment plan containing all actions to be taken.
 | `target_image` | `str` | **required** |  |
 | `target_port` | `int` | 8000 |  |
 | `target_env_vars` | `dict[str, str]` | {} |  |
-| `target_secrets` | `dict[str, str]` | {} |  |
+| `target_secrets` | `dict[str, str]` | — |  |
 
 ### `deploy.drivers.base.DeploymentResult`
 
@@ -1893,36 +2055,33 @@ _No additional fields beyond parent class._
 
 ### `event.CaseStartEvent`
 
-**Inherits from:** [`event.Event`](#eventevent)
+**Inherits from:** [`event.JobUpdatedEvent`](#eventjobupdatedevent)
+
+Push a new case to Studio, as a ``supervaizer.job.updated`` event.
+
+Tests in tests/test_case_events.py
 
 _No additional fields beyond parent class._
 
 ### `event.CaseUpdateEvent`
 
-**Inherits from:** [`event.Event`](#eventevent)
+**Inherits from:** [`event.JobUpdatedEvent`](#eventjobupdatedevent)
 
-_No additional fields beyond parent class._
+Push a case with one new or changed step to Studio.
 
-### `event.Event`
+The event holds the complete case and all its steps.
 
-**Inherits from:** [`event.AbstractEvent`](#eventabstractevent)
-
-Base class for all events in the Supervaize Control system.
-
-Events represent messages sent from agents to the control system to communicate
-status, anomalies, deliverables and other information.
-
-Inherits from AbstractEvent which defines the core event attributes:
-    - source: The source/origin of the event (e.g. agent/server URI)
-    - type: The EventType enum indicating the event category
-    - account: The account that the event belongs to
-    - details: A dictionary containing event-specific details
-
-Tests in tests/test_event.py
+Tests in tests/test_case_events.py
 
 _No additional fields beyond parent class._
 
 ### `event.JobFinishedEvent`
+
+**Inherits from:** [`event.Event`](#eventevent)
+
+_No additional fields beyond parent class._
+
+### `event.JobStartConfirmationEvent`
 
 **Inherits from:** [`event.Event`](#eventevent)
 
@@ -1957,6 +2116,43 @@ _No additional fields beyond parent class._
 | `case_ids` | `list[str]` | [] |  |
 | `metadata` | `dict[str, Any]` | — | Agent-provided domain metadata (e.g. source object context) |
 
+### `job.Job`
+
+**Inherits from:** [`job.AbstractJob`](#jobabstractjob)
+
+Jobs are typically created by the platform and are not created by the agent.
+
+Args:
+    id (str): Unique identifier for the job - provided by the platform
+    agent_name (str): Name (slug) of the agent running the job
+    status (EntityStatus): Current status of the job
+    job_context (JobContext): Context information for the job
+    payload (Any, optional): Job payload data. Defaults to None
+    result (Any, optional): Job result data. Defaults to None
+    error (str, optional): Error message if job failed. Defaults to None
+    responses (list[JobResponse], optional): List of job responses. Defaults to empty list
+    finished_at (datetime, optional): When job completed. Defaults to None
+    created_at (datetime, optional): When job was created. Defaults to None
+
+_No additional fields beyond parent class._
+
+### `job.JobContext`
+
+**Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `workspace_id` | `str` | **required** |  |
+| `job_id` | `str` | **required** |  |
+| `started_by` | `str` | **required** |  |
+| `started_at` | `datetime` | **required** |  |
+| `mission_id` | `str` | **required** |  |
+| `mission_name` | `str` | **required** |  |
+| `mission_context` | `Any` | `None` |  |
+| `job_instructions` | `JobInstructions` | `None` |  |
+
 ### `job.JobInstructions`
 
 **Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
@@ -1972,9 +2168,24 @@ _No additional fields beyond parent class._
 | `stop_on_error` | `bool` | True |  |
 | `job_start_time` | `float` | `None` |  |
 
+### `job.JobResponse`
+
+**Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `job_id` | `str` | **required** |  |
+| `status` | `<enum 'EntityStatus'>` | **required** |  |
+| `message` | `str` | **required** |  |
+| `payload` | `dict[str, typing.Any]` | `None` |  |
+| `error_message` | `str` | `None` |  |
+| `error_traceback` | `str` | `None` |  |
+
 ### `migrate.FileRewrite`
 
-FileRewrite(path: 'Path', original: 'str', rewritten: 'str', hits: 'tuple[RewriteHit, ...]', removed: 'tuple[RewriteHit, ...]')
+FileRewrite(path: 'Path', original: 'str', rewritten: 'str', hits: 'tuple[RewriteHit, ...]', removed: 'tuple[RewriteHit, ...]', advice: 'tuple[RewriteHit, ...]' = ())
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -1983,6 +2194,7 @@ FileRewrite(path: 'Path', original: 'str', rewritten: 'str', hits: 'tuple[Rewrit
 | `rewritten` | `str` | **required** |  |
 | `hits` | `tuple[RewriteHit, ...]` | **required** |  |
 | `removed` | `tuple[RewriteHit, ...]` | **required** |  |
+| `advice` | `tuple[RewriteHit, ...]` | () |  |
 
 ### `migrate.RewriteHit`
 
@@ -2022,18 +2234,18 @@ RewriteHit(path: 'Path', line: 'int', kind: 'str', old: 'str', new: 'str | None'
 | `method` | `str` | **required** |  |
 | `params` | `dict[str, Any]` | — |  |
 
-### `protocol.a2a.controller.JsonRpcResponse`
+### `protocol.a2a.job_report.JobOrder`
 
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
+In which order the calls of one job came, to tell an old answer.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `jsonrpc` | `Literal['2.0']` | '2.0' |  |
-| `id` | `str` \| `int` | `None` |  |
-| `result` | `dict[str, typing.Any]` | `None` |  |
-| `error` | `JsonRpcError` | `None` |  |
+| `calls` | `int` | 0 |  |
+| `accepted` | `int` | 0 |  |
+| `accepted_run` | `int | None` | `None` |  |
+| `closed` | `list[tuple[int, int | None]]` | factory |  |
+| `start` | `tuple[int | None, str | None, int] | None` | `None` |  |
+| `pending` | `list[tuple[int, asyncio.Event]]` | factory |  |
 
 ### `routes.CaseUpdateRequest`
 
@@ -2057,7 +2269,7 @@ Standard error response model
 | `error` | `str` | **required** |  |
 | `error_type` | `<enum 'ErrorType'>` | **required** |  |
 | `detail` | `str` | `None` |  |
-| `timestamp` | `datetime` | datetime.datetime(2026, 12, 6, 19, 30, 5, 919922) |  |
+| `timestamp` | `datetime` | datetime.datetime(2026, 12, 23, 12, 13, 44, 699871) |  |
 | `status_code` | `int` | **required** |  |
 
 ### `routes.RegistrationRefreshRequest`
@@ -2123,3 +2335,15 @@ A base class for creating Pydantic models.
 | `iat` | `int` | `None` |  |
 | `exp` | `int` | **required** |  |
 | `jti` | `str` | `None` |  |
+
+### `workspace_authorization._CachedKey`
+
+_CachedKey(public_key: 'WorkspaceAuthorizationPublicKey', fetched_at: 'float', fetch_order: 'int', retry_at: 'float' = 0.0, refusal_log_at: 'float' = 0.0)
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `public_key` | `WorkspaceAuthorizationPublicKey` | **required** |  |
+| `fetched_at` | `float` | **required** |  |
+| `fetch_order` | `int` | **required** |  |
+| `retry_at` | `float` | 0.0 |  |
+| `refusal_log_at` | `float` | 0.0 |  |

@@ -4,6 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from io import StringIO
@@ -13,6 +14,7 @@ from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
+import typer
 from pytest_mock import MockerFixture
 from rich.console import Console
 from typer.testing import CliRunner
@@ -286,6 +288,65 @@ def test_up_preserves_previous_state_when_the_provider_rejects_the_update(
     assert "Deployment failed: dummy update rejected" in command_output.getvalue()
 
 
+def test_plan_uses_explicit_target_and_structured_provider_input(
+    mocker: MockerFixture,
+) -> None:
+    driver = mocker.Mock()
+    driver.check_prerequisites.return_value = []
+    driver.plan_deployment.return_value = mocker.Mock()
+    create_driver = mocker.patch.object(plan, "create_driver", return_value=driver)
+    mocker.patch.object(plan, "get_supported_platforms", return_value=["cloud-run"])
+    mocker.patch.object(plan, "get_git_sha", return_value="12345678")
+    build_service_env = mocker.patch.object(
+        plan,
+        "build_service_env",
+        return_value=(
+            {"SUPERVAIZER_ENVIRONMENT": "staging"},
+            {"synthetic-placeholder": "value"},
+        ),
+    )
+    display_plan = mocker.patch.object(plan, "_display_plan")
+
+    plan.plan_deployment(
+        "cloud-run",
+        name="planned-service",
+        env="staging",
+        region="europe-west1",
+        project_id="planned-project",
+    )
+
+    create_driver.assert_called_once_with(
+        "cloud-run", "europe-west1", "planned-project"
+    )
+    build_service_env.assert_called_once()
+    assert build_service_env.call_args.args[:2] == ("staging", 8000)
+    driver.plan_deployment.assert_called_once_with(
+        service_name="planned-service",
+        environment="staging",
+        image_tag="planned-service-staging:12345678",
+        port=8000,
+        env_vars={"SUPERVAIZER_ENVIRONMENT": "staging"},
+        secrets={"synthetic-placeholder": "value"},
+    )
+    display_plan.assert_called_once_with(driver.plan_deployment.return_value)
+
+
+def test_plan_reports_each_unmet_prerequisite_without_planning(
+    mocker: MockerFixture,
+) -> None:
+    output = StringIO()
+    driver = mocker.Mock()
+    driver.check_prerequisites.return_value = ["synthetic provider prerequisite"]
+    mocker.patch.object(plan, "console", Console(file=output, color_system=None))
+    mocker.patch.object(plan, "get_supported_platforms", return_value=["cloud-run"])
+    mocker.patch.object(plan, "create_driver", return_value=driver)
+
+    plan.plan_deployment("cloud-run", name="planned-service")
+
+    assert "synthetic provider prerequisite" in output.getvalue()
+    driver.plan_deployment.assert_not_called()
+
+
 @pytest.mark.parametrize("existing_state", [False, True])
 @pytest.mark.parametrize("yes", [False, True])
 def test_down_removes_only_the_selected_project_deployment_after_provider_success(
@@ -374,6 +435,37 @@ def test_down_preserves_local_state_when_the_service_is_not_destroyed(
         provider.destroy_service.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("region", "expected_region"),
+    [(None, "us-east-1"), ("eu-west-2", "eu-west-2")],
+)
+def test_down_selects_the_requested_provider_target(
+    tmp_path: Path,
+    provider: Mock,
+    mocker: MockerFixture,
+    region: str | None,
+    expected_region: str,
+) -> None:
+    create_driver = mocker.patch.object(down, "create_driver", return_value=provider)
+
+    down.deploy_down(
+        "aws-app-runner",
+        name="dummy",
+        env="staging",
+        region=region,
+        project_id="chosen-project",
+        yes=True,
+        source_dir=tmp_path,
+    )
+
+    create_driver.assert_called_once_with(
+        "aws-app-runner", expected_region, "chosen-project"
+    )
+    provider.destroy_service.assert_called_once_with(
+        "dummy", "staging", keep_secrets=False
+    )
+
+
 def test_down_reports_directory_cleanup_failure_after_removing_state(
     tmp_path: Path, provider: Mock, command_output: StringIO, mocker: MockerFixture
 ) -> None:
@@ -394,19 +486,33 @@ def test_down_reports_directory_cleanup_failure_after_removing_state(
 
 @pytest.mark.parametrize("full", [False, True])
 def test_status_displays_saved_state_before_live_status_without_changing_it(
-    tmp_path: Path, provider: Mock, command_output: StringIO, full: bool
+    tmp_path: Path,
+    provider: Mock,
+    command_output: StringIO,
+    mocker: MockerFixture,
+    full: bool,
 ) -> None:
     saved = save_command_state(tmp_path, full=full)
     state_file = tmp_path / ".deployment/state.json"
     before = state_file.read_text()
+    create_driver = mocker.patch.object(status, "create_driver", return_value=provider)
 
-    status.deploy_status("cloud-run", "dummy", source_dir=tmp_path)
+    status.deploy_status(
+        "cloud-run",
+        name="dummy",
+        env="dev",
+        region="test-region",
+        project_id="test-project",
+        source_dir=tmp_path,
+    )
 
     assert state_file.read_text() == before
+    create_driver.assert_called_once_with("cloud-run", "test-region", "test-project")
     provider.get_service_status.assert_called_once_with("dummy", "dev")
     output = command_output.getvalue()
     local, live = output.split("Live Status:", maxsplit=1)
     assert "Local State:" in local
+    local_state = local.split("Local State:", maxsplit=1)[1]
     for text in (
         "saved-service",
         "saved-image:old",
@@ -420,6 +526,9 @@ def test_status_displays_saved_state_before_live_status_without_changing_it(
     assert "API Key Generated" in local
     assert "RSA Key Generated" in local
     assert str(full) in local
+    for section in (local, live):
+        assert re.search(r"│\s*Status\s*│\s*running\s*│", section)
+        assert re.search(r"│\s*Health Status\s*│\s*healthy\s*│", section)
     if full:
         for text in (
             "saved-project",
@@ -430,7 +539,7 @@ def test_status_displays_saved_state_before_live_status_without_changing_it(
             assert text in local
     else:
         for label in ("Project ID", "Image Digest", "Service URL", "Revision"):
-            assert label not in local
+            assert label not in local_state
     for text in (
         SERVICE_URL,
         f"{SERVICE_URL}/docs",
@@ -598,6 +707,48 @@ def test_cli_clean_rejects_conflicting_scopes_before_any_cleanup(
     assert "Cannot use both --docker-only and --state-only" in command_output.getvalue()
     for cleaner in cleaners:
         cleaner.assert_not_called()
+
+
+def test_check_pyproject_toml_prefers_current_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    canonical_project_file = tmp_path / "pyproject.toml"
+    canonical_project_file.write_text("[project]\nname='current'\n")
+    monkeypatch.chdir(tmp_path)
+    exists = mocker.spy(Path, "exists")
+
+    assert cli._check_pyproject_toml() == tmp_path
+    exists.assert_called_once_with(canonical_project_file)
+
+
+def test_check_pyproject_toml_selects_nearest_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outer_project = tmp_path / "outer"
+    nearest_project = outer_project / "nearest"
+    working_directory = nearest_project / "child"
+    working_directory.mkdir(parents=True)
+    (outer_project / "pyproject.toml").write_text("[project]\nname='outer'\n")
+    (nearest_project / "pyproject.toml").write_text("[project]\nname='nearest'\n")
+    monkeypatch.chdir(working_directory)
+
+    assert cli._check_pyproject_toml() == nearest_project
+
+
+def test_check_pyproject_toml_stops_before_fourth_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='outer'\n")
+    working_directory = tmp_path / "one" / "two" / "three" / "four"
+    working_directory.mkdir(parents=True)
+    monkeypatch.chdir(working_directory)
+    show_help = mocker.patch.object(cli, "_show_pyproject_toml_help")
+
+    with pytest.raises(typer.Exit) as error:
+        cli._check_pyproject_toml()
+
+    assert error.value.exit_code == 1
+    show_help.assert_called_once_with()
 
 
 @pytest.mark.parametrize("module", [plan, up, down, status])

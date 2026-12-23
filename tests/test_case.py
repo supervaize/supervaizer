@@ -442,11 +442,11 @@ async def test_case_patch_step_replaces_in_memory_step_and_sets_upsert(
 
 
 @pytest.mark.asyncio
-async def test_case_patch_step_no_index_match_still_sends_but_keeps_registry_unchanged(
+async def test_case_patch_step_no_index_match_is_refused(
     case_fixture: Case,
     mocker: MockerFixture,
 ) -> None:
-    """Studio still receives the upsert; only the local updates list is left as-is if no index matches."""
+    """Studio matches steps by position, so a gap cannot be sent."""
     mock_send = mocker.patch(
         "supervaizer.account_service.send_event",
         new=mocker.AsyncMock(return_value=None),
@@ -455,14 +455,11 @@ async def test_case_patch_step_no_index_match_still_sends_but_keeps_registry_unc
     prior.index = 1
     case_fixture.updates = [prior]
 
-    orphan = CaseNodeUpdate(name="Patch", payload={"p": 1})
-    await case_fixture.patch_step(99, orphan)
+    with pytest.raises(ValueError, match="step 99"):
+        await case_fixture.patch_step(99, CaseNodeUpdate(name="Patch"))
 
-    assert mock_send.call_count == 1
-    assert len(case_fixture.updates) == 1
-    assert case_fixture.updates[0] is prior
-    assert orphan.index == 99
-    assert orphan.upsert is True
+    assert mock_send.call_count == 0
+    assert case_fixture.updates == [prior]
 
 
 def test_case_metadata_default_is_empty_dict(case_fixture: Case) -> None:

@@ -104,7 +104,7 @@ Reasons: `unknown_job`, `unknown_case`, `wrong_workspace`, `agent_mismatch`, `no
 Whole-batch errors raise the httpx error, as `send_event` does:
 
 - `403`: the API key may not act for this agent in this workspace. The key user must belong to the agent's owner workspace while the target workspace holds an accepted grant for the agent, or belong to the target workspace when the agent is its own. This is final: do not resend the batch.
-- `400`: Studio could not parse the body. The SDK logs the redacted response body, which names the record or field. This is final: do not resend the batch.
+- `400`: Studio could not parse the body. The SDK logs the first 500 characters of the response body, with tokens and keys redacted by name. The body names the record or field, and can quote a value that you sent. This is final: do not resend the batch.
 - `404` with `{"detail": "...", "code": "workspace_credits_off"}`: the target workspace has workspace credits turned off. Studio answers the whole batch this way while the setting is off. The SDK raises its usual httpx error. Keep the records and resend them later with the same keys.
 - Connection errors and timeouts: the batch may or may not have reached Studio. Resend the same records with the same keys.
 

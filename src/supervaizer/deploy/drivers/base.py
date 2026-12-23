@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Container variables stored in the platform secret manager, mapped to the
 # secret-name suffix. Suffixes stay stable so `deploy down` finds old secrets.
@@ -91,7 +91,7 @@ class DeploymentPlan(BaseModel):
     target_image: str
     target_port: int = 8000
     target_env_vars: dict[str, str] = {}
-    target_secrets: dict[str, str] = {}
+    target_secrets: dict[str, str] = Field(default_factory=dict, repr=False)
 
 
 class DeploymentResult(BaseModel):
