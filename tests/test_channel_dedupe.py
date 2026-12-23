@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import random
 from typing import Any
 
 import pytest
@@ -451,3 +452,67 @@ async def test_an_entry_that_expires_now_is_dropped_before_the_bound_is_checked(
         None,
         {"n": 3},
     ]
+
+
+class CountingKey(str):
+    """A key that counts its hashes: a scan that rebuilds the store hashes all."""
+
+    __slots__ = ()
+    hashes = 0
+
+    def __hash__(self) -> int:
+        CountingKey.hashes += 1
+        return super().__hash__()
+
+
+async def hashes_of_one_write(size: int, max_entries: int) -> int:
+    store = MemoryDedupeStore(max_entries=max_entries)
+    for index in range(size):
+        await store.put(CountingKey(f"k{index}"), {"n": index}, 100.0)
+    CountingKey.hashes = 0
+    await store.put(CountingKey("new"), {"n": -1}, 100.0)
+    return CountingKey.hashes
+
+
+@pytest.mark.parametrize("spare", [0, 1])  # 0: the write evicts, 1: it does not
+async def test_the_cost_of_a_write_does_not_grow_with_the_store(spare: int) -> None:
+    small = await hashes_of_one_write(10, 10 + spare)
+    large = await hashes_of_one_write(2000, 2000 + spare)
+
+    assert small == large
+
+
+async def test_the_memory_store_keeps_what_a_full_scan_would_keep() -> None:
+    """Compare random writes with the plain rule: scan all, then drop the oldest."""
+    rng = random.Random(7)
+    now = [0.0]
+    store = MemoryDedupeStore(clock=lambda: now[0], max_entries=8)
+    expected: dict[str, tuple[float, dict[str, Any]]] = {}
+    for step in range(3000):
+        now[0] += rng.choice([0.0, 0.0, 1.0, 5.0])
+        key, ttl = f"k{rng.randrange(14)}", rng.choice([0.0, 3.0, 10.0, 60.0])
+        await store.put(key, {"n": step}, ttl)
+
+        expected = {k: v for k, v in expected.items() if v[0] > now[0]}
+        expected.pop(key, None)
+        while len(expected) >= 8:
+            del expected[next(iter(expected))]
+        expected[key] = (now[0] + ttl, {"n": step})
+
+        assert list(store._entries) == list(expected), step
+        for index in range(14):
+            entry = expected.get(f"k{index}")
+            live = entry[1] if entry and entry[0] > now[0] else None
+            assert await store.get(f"k{index}") == live, step
+
+
+async def test_the_memory_store_keeps_nothing_for_a_lifetime_with_no_entry() -> None:
+    now = [0.0]
+    store = MemoryDedupeStore(clock=lambda: now[0])
+    for index in range(20):
+        await store.put(f"k{index}", {"n": index}, 1.0 + index)
+    now[0] = 50.0
+    await store.put("last", {"n": 0}, 100.0)
+
+    assert list(store._entries) == ["last"]
+    assert list(store._keys_by_ttl) == [100.0]
