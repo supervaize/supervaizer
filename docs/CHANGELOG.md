@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **`orjson` is no longer a dependency** (PR #253). The SDK did not import it. `orjson` 3.11.9 has three open advisories with no fixed version (PYSEC-2026-4403, PYSEC-2026-4405, PYSEC-2026-4406), which made the security scan of `develop` fail. If your own code imports `orjson`, or uses the `ORJSONResponse` of FastAPI, add `orjson` to your own dependencies.
+
+### Fixed
+
+- **A write to `MemoryDedupeStore` no longer scans the whole store** (PR #253). Near the bound of 100,000 entries each write took about 7 ms on the event loop of the channel; it now takes a few microseconds, whatever the size. Expiry, the bound, the order of eviction and the warning do not change.
+
 ## [2.1.0] - 2026-12-23
 
 What changed and how to upgrade: [`docs/release_notes_v2_1_0.md`](release_notes_v2_1_0.md).
