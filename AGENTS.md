@@ -16,6 +16,7 @@ This is the canonical agent guide for the Supervaizer controller repo. Supervaiz
 - Keep public payloads and generated docs compatible with Studio unless both repos are updated together.
 - Use GitButler (`but`) for branch, commit, and push operations when available.
 - **Exception: agent clones.** In a checkout whose main repository is under `RUNWAIZE-agents/` (for example `supervaizer-agents`), and in every Orca workspace made from it, use plain git, not `but`: one named branch for each task, fast-forward pushes only, no force-push, no rebase of a pushed branch (bring the base in with a merge commit), and `gh` for the pull request. Never run a `but` command there and never add the clone to GitButler: one `but` command can make it a GitButler project. To see which case applies, run `git rev-parse --git-common-dir`: it prints the path of the main repository.
+- Weekly session reviews are coordinated from the root RUNWAIZE repo via `../docs/weekly-session-review.md` and `../scripts/weekly_session_review.py`; include Supervaizer-specific findings from this repo.
 - Personas (`backend-developer`, `tech-lead`, ...) are defined in `../.agent/personas/`; name one when requesting work.
 
 ## Documentation Map
