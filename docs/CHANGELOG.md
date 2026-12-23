@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
 What changed and how to upgrade: [`docs/release_notes_v2_1_0.md`](release_notes_v2_1_0.md).
 
 ### Added

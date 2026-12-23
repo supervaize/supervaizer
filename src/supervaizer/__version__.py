@@ -4,5 +4,5 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 __version__ = VERSION
