@@ -9,6 +9,8 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - **`orjson` is no longer a dependency** (PR #253). The SDK did not import it. `orjson` 3.11.9 has three open advisories with no fixed version (PYSEC-2026-4403, PYSEC-2026-4405, PYSEC-2026-4406), which made the security scan of `develop` fail. If your own code imports `orjson`, or uses the `ORJSONResponse` of FastAPI, add `orjson` to your own dependencies.
+- **Dependencies** — GitHub Actions: `softprops/action-gh-release` 3.0.6 (PR #247). No runtime change.
+- **Repository housekeeping** (PR #246) — `AGENTS.md` names the weekly session review, and the tracked `.agentsroom` files are gone. No package change.
 
 ### Fixed
 
