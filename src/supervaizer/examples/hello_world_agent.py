@@ -40,10 +40,14 @@ HELLO_WORLD_BILLING_CATALOG = [
 class _LocalAccount(Account):
     """No-op account for local mode — skips all Studio HTTP calls."""
 
-    async def send_event(self, sender: Any, event: Any) -> ApiSuccess:
+    async def send_event(
+        self, sender: Any, event: Any, *, workspace: str | None = None
+    ) -> ApiSuccess:
         return ApiSuccess(message="local-noop", detail=None)
 
-    def send_event_sync(self, sender: Any, event: Any) -> ApiSuccess:
+    def send_event_sync(
+        self, sender: Any, event: Any, *, workspace: str | None = None
+    ) -> ApiSuccess:
         return ApiSuccess(message="local-noop", detail=None)
 
 

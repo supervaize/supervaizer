@@ -269,6 +269,13 @@ class CaseAbstractModel(SvBaseModel):
         default_factory=dict,
         description="Agent-provided domain metadata (e.g. contact context)",
     )
+    workspace: str | None = Field(
+        default=None,
+        description=(
+            "Slug of the workspace of the job. The case posts of an outbound "
+            "controller go there; an HTTP controller leaves it None."
+        ),
+    )
 
 
 class Case(CaseAbstractModel):
@@ -540,6 +547,7 @@ class Case(CaseAbstractModel):
         description: str,
         case_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        workspace: str | None = None,
     ) -> "Case":
         case = cls(
             id=case_id or shortuuid.uuid(),
@@ -549,6 +557,7 @@ class Case(CaseAbstractModel):
             description=description,
             status=EntityStatus.STOPPED,
             metadata=metadata or {},
+            workspace=workspace,
         )
         log.info(f"[Case created] {case.id}")
 
@@ -585,9 +594,13 @@ class Case(CaseAbstractModel):
         description: str,
         case_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        workspace: str | None = None,
     ) -> "Case":
         """
         Start a new case.
+
+        ``workspace`` is the slug of the workspace of the job
+        (``account.job_workspace(request)``). An outbound controller needs it.
         """
         case = cls._create_started_case(
             job_id=job_id,
@@ -596,6 +609,7 @@ class Case(CaseAbstractModel):
             description=description,
             case_id=case_id,
             metadata=metadata,
+            workspace=workspace,
         )
         # Send case start event to Supervaize SaaS.
         result = await account.send_start_case(case=case)
@@ -612,8 +626,9 @@ class Case(CaseAbstractModel):
         description: str,
         case_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        workspace: str | None = None,
     ) -> "Case":
-        """Start a new case from sync-only contexts."""
+        """Start a new case from sync-only contexts. See ``start``."""
         case = cls._create_started_case(
             job_id=job_id,
             name=name,
@@ -621,6 +636,7 @@ class Case(CaseAbstractModel):
             description=description,
             case_id=case_id,
             metadata=metadata,
+            workspace=workspace,
         )
         result = account.send_start_case_sync(case=case)
         cls._log_start_result(case, result)

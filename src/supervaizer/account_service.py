@@ -38,7 +38,7 @@ from .contracts import (
     ConsumptionReportResponse,
     EventType,
 )
-from .job_push import rejected_job_push
+from .job_push import _JOB_EVENT_TYPES, rejected_job_push
 from .logging_interface import is_server_install
 from .send_log import describe_failed_send, loggable_request_id
 
@@ -106,14 +106,49 @@ if TYPE_CHECKING:
     from .server import Server
 
 
+def _workspace_target(
+    account: "Account", pattern: str, workspace: str
+) -> tuple[str, dict[str, str]]:
+    """The address and the headers of a call that names ``workspace``.
+
+    The one place where the workspace of the address and of the ``workspace``
+    header are set: they always name the same slug.
+    """
+    url = account.get_url(pattern, workspace_id=workspace)
+    return url, account.workspace_headers(workspace)
+
+
+def _event_workspace(
+    account: "Account", event: "Event", workspace: str | None
+) -> str | None:
+    """Check the workspace of ``event`` before any request. None: the account's.
+
+    An outbound controller posts a job or chat event to the workspace of its
+    job. Every other event goes to the workspace of the account.
+    """
+    if event.type not in _JOB_EVENT_TYPES:
+        if workspace is not None:
+            raise ValueError(
+                f"send_event: workspace= is for job and chat events only. "
+                f"{event.type.value} goes to the workspace of the account."
+            )
+        return None
+    source = event.source if isinstance(event.source, dict) else {}
+    return account._job_workspace("send_event", source.get("job"), workspace)
+
+
 def _event_request(
     account: "Account",
     sender: Union["Agent", "Server", "Job", "Case", "CaseNodeUpdate", None],
     event: "Event",
+    workspace: str | None = None,
 ) -> tuple[str, dict[str, str], Any]:
-    headers = account.api_headers
     payload = SvBaseModel.serialize_value(event.payload)
-    url_event = account.url_event.strip()
+    if workspace is None:
+        return account.url_event.strip(), account.api_headers, payload
+    # A job workspace: the address, the header and the body name it together.
+    url_event, headers = _workspace_target(account, "event", workspace)
+    payload["workspace"] = workspace
     return url_event, headers, payload
 
 
@@ -204,6 +239,8 @@ async def send_event(
     account: "Account",
     sender: Union["Agent", "Server", "Job", "Case", "CaseNodeUpdate", None],
     event: "Event",
+    *,
+    workspace: str | None = None,
 ) -> ApiResult:
     """Send an event to the Supervaize SaaS API.
 
@@ -211,6 +248,7 @@ async def send_event(
         account (Account): The account used to authenticate the request
         sender (Union[Agent, Server, Case, CaseNodeUpdate]): The sender of the event
         event (Event): The event to be sent
+        workspace: Slug of the workspace of the job, for a job or chat event.
 
     Returns:
         ApiResult: ApiSuccess with response details if successful,
@@ -223,11 +261,12 @@ async def send_event(
         Tested in tests/test_account_service.py
     """
 
+    workspace = _event_workspace(account, event, workspace)
     local_result = _local_mode_result(event)
     if local_result:
         return local_result
 
-    url_event, headers, payload = _event_request(account, sender, event)
+    url_event, headers, payload = _event_request(account, sender, event, workspace)
     curl_cmd = _event_curl(url_event, headers)
 
     try:
@@ -251,13 +290,16 @@ def send_event_sync(
     account: "Account",
     sender: Union["Agent", "Server", "Job", "Case", "CaseNodeUpdate", None],
     event: "Event",
+    *,
+    workspace: str | None = None,
 ) -> ApiResult:
     """Sync entry point for CLI, startup, and other non-async callers."""
+    workspace = _event_workspace(account, event, workspace)
     local_result = _local_mode_result(event)
     if local_result:
         return local_result
 
-    url_event, headers, payload = _event_request(account, sender, event)
+    url_event, headers, payload = _event_request(account, sender, event, workspace)
     curl_cmd = _event_curl(url_event, headers)
 
     try:
@@ -290,8 +332,7 @@ def _consumption_request(
         "agent_slug": agent_slug,
         "records": list(records),
     })
-    url = account.get_url("billing_consumption", workspace_id=workspace)
-    headers = {**account.api_headers, "workspace": workspace}
+    url, headers = _workspace_target(account, "billing_consumption", workspace)
     return url, headers, report
 
 

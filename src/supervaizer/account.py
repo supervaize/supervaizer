@@ -22,6 +22,7 @@ from .chat import ChatMessageStatus, ChatUsage
 from .common import ApiError, ApiResult, ApiSuccess, SvBaseModel, payload_bytes
 from .context import ContextClient
 from .contracts import (
+    ActionRequest,
     BillableConsumption,
     CaseSnapshot,
     ConsumptionReceipt,
@@ -45,6 +46,20 @@ from .common import log
 
 # Attempts to push a case when Studio answers that the revision is stale.
 CASE_PUSH_ATTEMPTS = 3
+
+
+def _scope(workspace: str | None) -> dict[str, str]:
+    """``workspace=`` only when set: a call without it is the call of before."""
+    return {} if workspace is None else {"workspace": workspace}
+
+
+def _case_workspace(case: "Case", workspace: str | None) -> str | None:
+    """The workspace of a case post: the argument, else the one of the case."""
+    if workspace is not None:
+        return workspace
+    # Only a str: a sender that is not a ``Case`` has no workspace of its job.
+    own = getattr(case, "workspace", None)
+    return own if isinstance(own, str) else None
 
 
 class AccountAbstract(SvBaseModel):
@@ -151,6 +166,67 @@ class Account(AccountAbstract):
             "workspace": self.workspace_id,
         }
 
+    def workspace_headers(self, workspace: str | None = None) -> dict[str, str]:
+        """Headers for a call about a job of ``workspace``.
+
+        Args:
+            workspace: Slug of the workspace of the job. None gives
+                ``api_headers``, with the workspace of the account.
+
+        Raises:
+            ValueError: when ``workspace`` is blank.
+
+        Tested in tests/test_job_workspace.py
+        """
+        if workspace is None:
+            return self.api_headers
+        if not isinstance(workspace, str) or not workspace.strip():
+            raise ValueError("workspace must be the slug of a workspace, not blank")
+        return {**self.api_headers, "workspace": workspace}
+
+    def job_workspace(self, request: ActionRequest) -> str | None:
+        """The workspace that the events of the job of ``request`` go to.
+
+        An outbound controller posts each job and chat event to the workspace of
+        its job: this is ``request.workspace.slug``. An HTTP controller posts to
+        the workspace of its account, so this returns None for it.
+
+        Raises:
+            ValueError: for an outbound controller, when the request has no
+                ``workspace.slug``. Nothing is sent to the account workspace.
+
+        Tested in tests/test_job_workspace.py
+        """
+        if not self._job_revision_required:
+            return None
+        slug = request.workspace.slug
+        if not slug or not slug.strip():
+            raise ValueError(
+                f"The request of job {request.job_id!r} has no workspace.slug: an "
+                "outbound controller posts the events of a job to the workspace "
+                "of the job, and Studio names it by its slug."
+            )
+        return slug.strip()
+
+    def _job_workspace(
+        self, method: str, job_id: str | None, workspace: str | None
+    ) -> str | None:
+        """Check the ``workspace`` of a job or chat post, before any request."""
+        if workspace is None:
+            if self._job_revision_required:
+                raise ValueError(
+                    f"{method}(job_id={job_id!r}): this account belongs to an "
+                    "outbound controller: pass workspace=, the slug of the "
+                    "workspace of the job. Nothing was sent."
+                )
+            return None
+        if not isinstance(workspace, str) or not workspace.strip():
+            raise ValueError(
+                f"{method}(job_id={job_id!r}): workspace must be the slug of the "
+                "workspace of the job, not blank. Nothing was sent."
+            )
+        return workspace.strip()
+
     @property
     def context(self) -> ContextClient:
         """Client for Supervaize-managed runtime context."""
@@ -202,32 +278,41 @@ class Account(AccountAbstract):
         self,
         sender: Union["Agent", "Job", "Server", "Case", "CaseNodeUpdate", None],
         event: "Event",
+        *,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Send an event to the Supervaize SaaS API.
 
         Args:
             sender (Union[Agent, Server, Case, CaseNodeUpdate]): The sender of the event
             event (Event): The event to be sent
+            workspace: Slug of the workspace of the job, for a job or chat
+                event only. The address, the ``workspace`` header and the body
+                then name it. Required for those events on an outbound account.
 
         Returns:
             ApiResult: ApiSuccess with response details if successful,
         Raises:
+            ValueError: ``workspace`` on an event that is not a job or chat
+                event, or a job or chat event of an outbound account without it.
             Request exception if the request fails.
         """
         # Import here to avoid circular imports
         from .account_service import send_event as service_send_event
 
-        return await service_send_event(self, sender, event)
+        return await service_send_event(self, sender, event, **_scope(workspace))
 
     def send_event_sync(
         self,
         sender: Union["Agent", "Job", "Server", "Case", "CaseNodeUpdate", None],
         event: "Event",
+        *,
+        workspace: str | None = None,
     ) -> ApiResult:
-        """Send an event from sync-only contexts."""
+        """Send an event from sync-only contexts. See ``send_event``."""
         from .account_service import send_event_sync as service_send_event
 
-        return service_send_event(self, sender, event)
+        return service_send_event(self, sender, event, **_scope(workspace))
 
     async def push_job_update(
         self,
@@ -238,6 +323,7 @@ class Account(AccountAbstract):
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
         revision: int | None = None,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Push a Supervaizer v2 job progress patch to Studio.
 
@@ -256,6 +342,9 @@ class Account(AccountAbstract):
             revision: Integer that increases with each push of this job. Studio
                 drops a push whose revision is not newer. Take it from
                 ``next_job_revision``. Required for an outbound controller.
+            workspace: Slug of the workspace of the job. Required for an
+                outbound controller: take it from ``job_workspace(request)``.
+                An HTTP controller omits it and posts to its own workspace.
 
         Returns:
             ``ApiSuccess``, or ``StaleRevisionResult`` when Studio holds a newer
@@ -263,7 +352,8 @@ class Account(AccountAbstract):
 
         Raises:
             ValueError: when ``job_id`` is blank, when ``revision`` is not an
-                integer of 0 or more, or when an outbound controller omits it.
+                integer of 0 or more, or when an outbound controller omits it
+                or ``workspace``. Nothing is sent then.
             JobFinalError: when the job has ended in Studio. Stop its run.
             httpx.HTTPError: when the request fails otherwise, like ``send_event``.
 
@@ -277,7 +367,8 @@ class Account(AccountAbstract):
             reason=reason,
             revision=revision,
         )
-        return await self.send_event(sender=None, event=event)
+        workspace = self._job_workspace("push_job_update", job_id, workspace)
+        return await self.send_event(sender=None, event=event, **_scope(workspace))
 
     def push_job_update_sync(
         self,
@@ -288,6 +379,7 @@ class Account(AccountAbstract):
         removed_cases: Sequence[dict[str, Any]] | None = None,
         reason: str | None = None,
         revision: int | None = None,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Push a v2 job progress patch from sync-only contexts.
 
@@ -301,7 +393,8 @@ class Account(AccountAbstract):
             reason=reason,
             revision=revision,
         )
-        return self.send_event_sync(sender=None, event=event)
+        workspace = self._job_workspace("push_job_update_sync", job_id, workspace)
+        return self.send_event_sync(sender=None, event=event, **_scope(workspace))
 
     def next_job_revision(self, job_id: str) -> int:
         """Return the ``revision`` for the next push of one job.
@@ -352,6 +445,7 @@ class Account(AccountAbstract):
         *,
         input: dict[str, Any] | None = None,
         reason: str | None = None,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Ask Studio to call ``job.sync`` on this agent for one v2 job.
 
@@ -361,9 +455,12 @@ class Account(AccountAbstract):
             job_id: Studio job id (``ActionRequest.job_id``).
             input: Passed to the ``job.sync`` action as its input.
             reason: Short text for the Studio event log.
+            workspace: Slug of the workspace of the job, as for
+                ``push_job_update``. Required for an outbound controller.
 
         Raises:
-            ValueError: when ``job_id`` is blank.
+            ValueError: when ``job_id`` is blank, or when an outbound
+                controller omits ``workspace``.
             JobFinalError: when the job has ended: stop its run.
             httpx.HTTPError: when the request fails, like ``send_event``.
 
@@ -372,7 +469,8 @@ class Account(AccountAbstract):
         event = JobRefreshRequestedEvent(
             job_id=job_id, account=self, input=input, reason=reason
         )
-        return await self.send_event(sender=None, event=event)
+        workspace = self._job_workspace("request_job_refresh", job_id, workspace)
+        return await self.send_event(sender=None, event=event, **_scope(workspace))
 
     def request_job_refresh_sync(
         self,
@@ -380,6 +478,7 @@ class Account(AccountAbstract):
         *,
         input: dict[str, Any] | None = None,
         reason: str | None = None,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Ask Studio for a ``job.sync`` from sync-only contexts.
 
@@ -388,7 +487,8 @@ class Account(AccountAbstract):
         event = JobRefreshRequestedEvent(
             job_id=job_id, account=self, input=input, reason=reason
         )
-        return self.send_event_sync(sender=None, event=event)
+        workspace = self._job_workspace("request_job_refresh_sync", job_id, workspace)
+        return self.send_event_sync(sender=None, event=event, **_scope(workspace))
 
     async def push_chat_delta(
         self,
@@ -398,6 +498,7 @@ class Account(AccountAbstract):
         message_id: str,
         seq: int,
         text: str,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Send the new part of a streamed chat reply: ``supervaizer.chat.delta``.
 
@@ -408,9 +509,12 @@ class Account(AccountAbstract):
             seq: 1, 2, 3 ... for one ``message_id``. Studio drops a delta whose
                 ``seq`` is not the next one.
             text: The new part only, 1 to 2,000 characters.
+            workspace: Slug of the workspace of the job, as for
+                ``push_job_update``. Required for an outbound controller.
 
         Raises:
-            ValueError: when ``job_id`` is blank or a field is out of its limits.
+            ValueError: when ``job_id`` is blank, a field is out of its limits,
+                or an outbound controller omits ``workspace``.
             JobFinalError: when the job has ended in Studio. Stop the run.
             httpx.HTTPError: when the request fails otherwise.
 
@@ -424,7 +528,8 @@ class Account(AccountAbstract):
             seq=seq,
             text=text,
         )
-        return await self.send_event(sender=None, event=event)
+        workspace = self._job_workspace("push_chat_delta", job_id, workspace)
+        return await self.send_event(sender=None, event=event, **_scope(workspace))
 
     def push_chat_delta_sync(
         self,
@@ -434,6 +539,7 @@ class Account(AccountAbstract):
         message_id: str,
         seq: int,
         text: str,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Send a chat delta from sync-only contexts. See ``push_chat_delta``."""
         event = ChatDeltaEvent(
@@ -444,7 +550,8 @@ class Account(AccountAbstract):
             seq=seq,
             text=text,
         )
-        return self.send_event_sync(sender=None, event=event)
+        workspace = self._job_workspace("push_chat_delta_sync", job_id, workspace)
+        return self.send_event_sync(sender=None, event=event, **_scope(workspace))
 
     async def push_chat_message(
         self,
@@ -456,6 +563,7 @@ class Account(AccountAbstract):
         status: ChatMessageStatus = "done",
         awaiting_reply: bool = False,
         usage: ChatUsage | None = None,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Send the full chat message of the agent: ``supervaizer.chat.message``.
 
@@ -475,9 +583,12 @@ class Account(AccountAbstract):
             usage: The usage of the turn (``ChatUsage``). Give it on the message
                 that ends the turn, for every status. It is refused, before
                 anything is sent, when ``awaiting_reply`` is true.
+            workspace: Slug of the workspace of the job, as for
+                ``push_job_update``. Required for an outbound controller.
 
         Raises:
-            ValueError: when ``job_id`` is blank or a field is out of its limits.
+            ValueError: when ``job_id`` is blank, a field is out of its limits,
+                or an outbound controller omits ``workspace``.
             JobFinalError: when the job has ended in Studio. Stop the run.
             httpx.HTTPError: when the request fails otherwise.
 
@@ -493,7 +604,8 @@ class Account(AccountAbstract):
             awaiting_reply=awaiting_reply,
             usage=usage,
         )
-        return await self.send_event(sender=None, event=event)
+        workspace = self._job_workspace("push_chat_message", job_id, workspace)
+        return await self.send_event(sender=None, event=event, **_scope(workspace))
 
     def push_chat_message_sync(
         self,
@@ -505,6 +617,7 @@ class Account(AccountAbstract):
         status: ChatMessageStatus = "done",
         awaiting_reply: bool = False,
         usage: ChatUsage | None = None,
+        workspace: str | None = None,
     ) -> ApiResult:
         """Send a chat message from sync-only contexts. See ``push_chat_message``."""
         event = ChatMessageEvent(
@@ -517,7 +630,8 @@ class Account(AccountAbstract):
             awaiting_reply=awaiting_reply,
             usage=usage,
         )
-        return self.send_event_sync(sender=None, event=event)
+        workspace = self._job_workspace("push_chat_message_sync", job_id, workspace)
+        return self.send_event_sync(sender=None, event=event, **_scope(workspace))
 
     async def report_consumption(
         self,
@@ -693,30 +807,56 @@ class Account(AccountAbstract):
         event = AgentRegisterEvent(agent=agent, account=self, polling=polling)
         return self.send_event_sync(agent, event)
 
-    async def send_start_case(self, case: "Case") -> ApiResult:
+    async def send_start_case(
+        self, case: "Case", *, workspace: str | None = None
+    ) -> ApiResult:
+        """Push a new case as ``supervaizer.job.updated``.
+
+        ``workspace`` is the slug of the workspace of the job, as for
+        ``push_job_update``; None takes ``case.workspace``. Required for an
+        outbound controller.
+        """
         # Import here to avoid circular imports
         from .event import CaseStartEvent
 
+        workspace = self._job_workspace(
+            "send_start_case", case.job_id, _case_workspace(case, workspace)
+        )
         for revision in self._case_revisions(case.job_id):
             event = CaseStartEvent(case=case, account=self, revision=revision)
-            result = await self.send_event(case, event)
+            result = await self.send_event(case, event, **_scope(workspace))
             if not isinstance(result, StaleRevisionResult):
                 break
         return result
 
-    def send_start_case_sync(self, case: "Case") -> ApiResult:
+    def send_start_case_sync(
+        self, case: "Case", *, workspace: str | None = None
+    ) -> ApiResult:
+        """Push a new case from sync-only contexts. See ``send_start_case``."""
         from .event import CaseStartEvent
 
+        workspace = self._job_workspace(
+            "send_start_case_sync", case.job_id, _case_workspace(case, workspace)
+        )
         for revision in self._case_revisions(case.job_id):
             event = CaseStartEvent(case=case, account=self, revision=revision)
-            result = self.send_event_sync(case, event)
+            result = self.send_event_sync(case, event, **_scope(workspace))
             if not isinstance(result, StaleRevisionResult):
                 break
         return result
 
     async def send_update_case(
-        self, case: "Case", update: "CaseNodeUpdate"
+        self, case: "Case", update: "CaseNodeUpdate", *, workspace: str | None = None
     ) -> ApiResult:
+        """Push a case with one new or changed step as ``supervaizer.job.updated``.
+
+        ``workspace`` is the slug of the workspace of the job, as for
+        ``push_job_update``; None takes ``case.workspace``. Required for an
+        outbound controller.
+        """
+        workspace = self._job_workspace(
+            "send_update_case", case.job_id, _case_workspace(case, workspace)
+        )
         # Import here to avoid circular imports
         log.debug(
             f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
@@ -730,14 +870,18 @@ class Account(AccountAbstract):
             event = CaseUpdateEvent(
                 case=case, update=update, account=self, revision=revision
             )
-            result = await self.send_event(update, event)
+            result = await self.send_event(update, event, **_scope(workspace))
             if not isinstance(result, StaleRevisionResult):
                 break
         return result
 
     def send_update_case_sync(
-        self, case: "Case", update: "CaseNodeUpdate"
+        self, case: "Case", update: "CaseNodeUpdate", *, workspace: str | None = None
     ) -> ApiResult:
+        """Push a case update from sync-only contexts. See ``send_update_case``."""
+        workspace = self._job_workspace(
+            "send_update_case_sync", case.job_id, _case_workspace(case, workspace)
+        )
         log.debug(
             f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
             f"payload_bytes={payload_bytes(update.payload)}"
@@ -750,7 +894,7 @@ class Account(AccountAbstract):
             event = CaseUpdateEvent(
                 case=case, update=update, account=self, revision=revision
             )
-            result = self.send_event_sync(update, event)
+            result = self.send_event_sync(update, event, **_scope(workspace))
             if not isinstance(result, StaleRevisionResult):
                 break
         return result

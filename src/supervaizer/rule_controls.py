@@ -71,10 +71,14 @@ class RuleCheckpointGate:
         secret_refs: tuple[str, ...] = (),
         *,
         agent_slug: str,
+        workspace: str | None = None,
     ) -> None:
         self.account = account
         self.snapshot = snapshot
         self.agent_slug = agent_slug
+        # Slug of the workspace of the job: the ``workspace`` header of each
+        # checkpoint. Required for an outbound controller.
+        self.workspace = workspace
         self.secret_refs = list(secret_refs)
         self._waiters: dict[str, asyncio.Future[RuleCheckpointResponse]] = {}
         self._pending_identities: dict[str, tuple[str, str, str, str, str]] = {}
@@ -91,11 +95,14 @@ class RuleCheckpointGate:
         """Require the frozen snapshot before running a governed job.
 
         A v1 ``JobStartRequest`` names no agent, so pass ``agent_slug``; a
-        ``ActionRequest`` carries its own.
+        ``ActionRequest`` carries its own, and the workspace of its job
+        (``Account.job_workspace``).
         """
+        workspace = None
         if isinstance(request, JobStartRequest):
             snapshot = request.rule_snapshot
         else:
+            workspace = account.job_workspace(request)
             raw_snapshot = request.input.get("rule_snapshot")
             snapshot = (
                 RuleCheckpointSnapshot.model_validate(raw_snapshot)
@@ -107,7 +114,9 @@ class RuleCheckpointGate:
             raise ValueError("Governed job requires rule_snapshot")
         if not agent_slug:
             raise ValueError("Governed job requires agent_slug")
-        return cls(account, snapshot, secret_refs, agent_slug=agent_slug)
+        return cls(
+            account, snapshot, secret_refs, agent_slug=agent_slug, workspace=workspace
+        )
 
     async def checkpoint(
         self,
@@ -129,12 +138,15 @@ class RuleCheckpointGate:
             context=context,
             secret_refs=self.secret_refs,
         )
+        workspace = self.account._job_workspace(
+            "RuleCheckpointGate.checkpoint", job_id, self.workspace
+        )
         try:
             # The snapshot arrives in request input, so its checkpoint_url is not
             # trusted with controller credentials: post only to the configured Studio.
             response = await _httpx_client.post(
                 f"{self.account.api_url}/api/v1/rule-checkpoints/",
-                headers=self.account.api_headers
+                headers=self.account.workspace_headers(workspace)
                 | {"X-Rule-Checkpoint-Token": self.snapshot.checkpoint_token},
                 json=request.model_dump(mode="json"),
             )
