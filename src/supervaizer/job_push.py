@@ -105,6 +105,15 @@ class JobFinalError(RuntimeError):
         self.revision = revision
 
 
+class JobWorkspaceError(ValueError):
+    """The workspace of a job, case or chat post is missing, blank or not a slug.
+
+    The SDK raises it before any request: nothing was sent. It is a
+    ``ValueError``, so a caller that catches ``ValueError`` still catches it,
+    and a caller that must tell it from a field-limit error catches it first.
+    """
+
+
 class StaleRevisionResult(ApiError):
     """Studio dropped this push because it holds a newer one. The run goes on.
 

@@ -43,6 +43,7 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "ApiResult": ("supervaizer.common", "ApiResult"),
     "ApiSuccess": ("supervaizer.common", "ApiSuccess"),
     "JobFinalError": ("supervaizer.job_push", "JobFinalError"),
+    "JobWorkspaceError": ("supervaizer.job_push", "JobWorkspaceError"),
     "start_job_run": ("supervaizer.protocol.a2a.job_run", "start_job_run"),
     "StaleRevisionResult": ("supervaizer.job_push", "StaleRevisionResult"),
     "Case": ("supervaizer.case", "Case"),

@@ -11,6 +11,7 @@
 # https://mozilla.org/MPL/2.0/.
 
 
+import re
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Union, cast
 
@@ -33,7 +34,7 @@ from .event import (
     JobRefreshRequestedEvent,
     JobUpdatedEvent,
 )
-from .job_push import StaleRevisionResult, next_job_revision
+from .job_push import JobWorkspaceError, StaleRevisionResult, next_job_revision
 from .telemetry import Telemetry
 
 if TYPE_CHECKING:
@@ -46,6 +47,46 @@ from .common import log
 
 # Attempts to push a case when Studio answers that the revision is stale.
 CASE_PUSH_ATTEMPTS = 3
+
+
+# The form of a Studio workspace slug: ``Team.slug`` is a Django ``SlugField``
+# (letters, digits, ``-`` and ``_``, at most 50 characters). A value of another
+# form would change the path of the address, so it is refused.
+JOB_WORKSPACE_MAX_LENGTH = 50
+_JOB_WORKSPACE_FORM = re.compile(r"[-a-zA-Z0-9_]+")
+# The part of a refused value that an error message shows.
+_SHOWN_CHARS = 20
+
+
+def _shown(value: str) -> str:
+    """A refused value for an error message: at most ``_SHOWN_CHARS`` of it."""
+    if len(value) <= _SHOWN_CHARS:
+        return repr(value)
+    return f"{value[:_SHOWN_CHARS]!r}... ({len(value)} characters)"
+
+
+def _checked_workspace(where: str, value: object) -> str:
+    """Return ``value`` stripped, when it has the form of a workspace slug.
+
+    Raises:
+        JobWorkspaceError: when it is not a string, is blank, is too long, or
+            holds another character than a letter, a digit, ``-`` or ``_``.
+            The message starts with ``where`` and shows at most
+            ``_SHOWN_CHARS`` characters of the value.
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise JobWorkspaceError(
+            f"{where}: workspace must be the slug of the workspace of the job, "
+            "not blank. Nothing was sent."
+        )
+    slug = value.strip()
+    if len(slug) > JOB_WORKSPACE_MAX_LENGTH or not _JOB_WORKSPACE_FORM.fullmatch(slug):
+        raise JobWorkspaceError(
+            f"{where}: workspace {_shown(slug)} is not a workspace slug (letters, "
+            f"digits, '-' and '_', at most {JOB_WORKSPACE_MAX_LENGTH} characters). "
+            "Nothing was sent."
+        )
+    return slug
 
 
 def _scope(workspace: str | None) -> dict[str, str]:
@@ -174,14 +215,16 @@ class Account(AccountAbstract):
                 ``api_headers``, with the workspace of the account.
 
         Raises:
-            ValueError: when ``workspace`` is blank.
+            JobWorkspaceError: when ``workspace`` is blank or not a slug.
 
         Tested in tests/test_job_workspace.py
         """
         if workspace is None:
             return self.api_headers
-        if not isinstance(workspace, str) or not workspace.strip():
-            raise ValueError("workspace must be the slug of a workspace, not blank")
+        return self._headers_for(_checked_workspace("workspace_headers", workspace))
+
+    def _headers_for(self, workspace: str) -> dict[str, str]:
+        """``api_headers`` with the ``workspace`` header set to ``workspace``."""
         return {**self.api_headers, "workspace": workspace}
 
     def job_workspace(self, request: ActionRequest) -> str | None:
@@ -192,8 +235,9 @@ class Account(AccountAbstract):
         the workspace of its account, so this returns None for it.
 
         Raises:
-            ValueError: for an outbound controller, when the request has no
-                ``workspace.slug``. Nothing is sent to the account workspace.
+            JobWorkspaceError: for an outbound controller, when the request has
+                no ``workspace.slug`` or one that is not a slug. Nothing is sent
+                to the account workspace.
 
         Tested in tests/test_job_workspace.py
         """
@@ -201,31 +245,31 @@ class Account(AccountAbstract):
             return None
         slug = request.workspace.slug
         if not slug or not slug.strip():
-            raise ValueError(
+            raise JobWorkspaceError(
                 f"The request of job {request.job_id!r} has no workspace.slug: an "
                 "outbound controller posts the events of a job to the workspace "
                 "of the job, and Studio names it by its slug."
             )
-        return slug.strip()
+        return _checked_workspace(f"job_workspace(job_id={request.job_id!r})", slug)
 
     def _job_workspace(
         self, method: str, job_id: str | None, workspace: str | None
     ) -> str | None:
-        """Check the ``workspace`` of a job or chat post, before any request."""
+        """Check the ``workspace`` of a job or chat post, before any request.
+
+        Raises:
+            JobWorkspaceError: when an outbound account passes None, or when
+                the value is blank or not a slug.
+        """
         if workspace is None:
             if self._job_revision_required:
-                raise ValueError(
+                raise JobWorkspaceError(
                     f"{method}(job_id={job_id!r}): this account belongs to an "
                     "outbound controller: pass workspace=, the slug of the "
                     "workspace of the job. Nothing was sent."
                 )
             return None
-        if not isinstance(workspace, str) or not workspace.strip():
-            raise ValueError(
-                f"{method}(job_id={job_id!r}): workspace must be the slug of the "
-                "workspace of the job, not blank. Nothing was sent."
-            )
-        return workspace.strip()
+        return _checked_workspace(f"{method}(job_id={job_id!r})", workspace)
 
     @property
     def context(self) -> ContextClient:

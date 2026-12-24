@@ -112,10 +112,12 @@ def _workspace_target(
     """The address and the headers of a call that names ``workspace``.
 
     The one place where the workspace of the address and of the ``workspace``
-    header are set: they always name the same slug.
+    header are set: they always name the same slug. The callers check the
+    value first: ``Account._job_workspace`` for a job or chat event, the blank
+    check of ``report_consumption`` for consumption.
     """
     url = account.get_url(pattern, workspace_id=workspace)
-    return url, account.workspace_headers(workspace)
+    return url, account._headers_for(workspace)
 
 
 def _event_workspace(
