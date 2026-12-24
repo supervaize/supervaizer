@@ -202,7 +202,7 @@ async def test_a_chat_event_needs_no_revision_on_an_outbound_account(
     account: Account, studio: respx.Route
 ) -> None:
     account.require_job_revision()
-    await account.push_chat_message(JOB_ID, **message_fields())
+    await account.push_chat_message(JOB_ID, workspace="ws1", **message_fields())
     assert "revision" not in sent(studio)["details"]
 
 

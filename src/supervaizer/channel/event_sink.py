@@ -15,6 +15,7 @@ from ..account import Account
 from ..common import log
 from ..contracts import EventType
 from ..event import Event
+from ..job_push import JobWorkspaceError
 from .errors import require_secure_url
 
 DEFAULT_MAX_PENDING = 1000
@@ -88,6 +89,16 @@ class StudioEventSink:
             await asyncio.wait({previous})
         try:
             await self.account.send_event(sender=None, event=event)
+        except JobWorkspaceError as error:
+            # A job event type with no job workspace. The message holds the
+            # method and the job id, no credential and no event data.
+            self.failed_event_count += 1
+            log.error(
+                "[StudioEventSink] Event not sent: type={} error={} reason={}",
+                event.type,
+                type(error).__name__,
+                error,
+            )
         except Exception as error:
             self.failed_event_count += 1
             log.error(

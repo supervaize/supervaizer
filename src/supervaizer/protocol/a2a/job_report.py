@@ -27,6 +27,7 @@ from ...controller_registry import (
     Controller,
     agent_capabilities,
 )
+from ...job_push import JobWorkspaceError
 from .job_run import JobRun, _push, _push_on_its_way, closing_job_run
 
 # The actions whose answer can end a run. The answer of a stop or complete is
@@ -194,7 +195,17 @@ def _report_answer(
         )
         return None
 
-    run = JobRun(request.job_run, report=True, start_key=request.idempotency_key)
+    try:
+        workspace = account.job_workspace(request)
+    except JobWorkspaceError as error:
+        log.error("[Job report] The end of a run is not pushed: {}", error)
+        return None
+    run = JobRun(
+        request.job_run,
+        report=True,
+        start_key=request.idempotency_key,
+        workspace=workspace,
+    )
     if active is not None:
         active.over = True
         run.old_push = _push_on_its_way(active)

@@ -1079,6 +1079,49 @@ A full handler pair is in `supervaizer/examples/job_run_example.py`.
 - Do not mix it with a counter of your own for the same job. Studio drops the pushes of the lower one.
 - Each process has its own counter. When two processes push one job, Studio can drop a push of the one that is behind.
 
+### Workspace of a job
+
+A job runs in the workspace of its mission. With a workspace grant, that is not always the workspace of the account (the owner workspace). Studio accepts a job event only at the workspace of its job.
+
+- An outbound controller passes `workspace=`, the slug of the workspace of the job, to each job and chat post: `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, their `_sync` forms, `send_start_case` and `send_update_case`. Take it from `account.job_workspace(request)`, which reads `request.workspace.slug`. The address, the `workspace` header and the body `workspace` then name it.
+- The value must have the form of a Studio workspace slug: letters, digits, `-` and `_`, at most 50 characters. Spaces around it are removed.
+- Without it, with a blank value or with a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) that names the method and the job, and sends nothing. It never posts the event to the account workspace instead. `job_workspace` raises the same error when the request has no valid `workspace.slug`.
+- The job end that the SDK reports does not raise: when the request of an outbound account has no valid `workspace.slug`, the SDK logs an ERROR (`[Job report] The end of a run is not pushed`) and does not push. The answer of the handler goes to Studio unchanged.
+- `Case.start(..., workspace=slug)` keeps the slug on the case (`Case.workspace`), so the later calls of that case use it. The slug is not sent as a field of the case.
+- `start_job_run`, the job end that the SDK reports, and `RuleCheckpointGate.from_job_start` read the slug from the request. Build `ChatReply(..., workspace=account.job_workspace(request))`. For the rule checkpoint of your own code, `account.workspace_headers(slug)` gives the headers.
+- A controller with a public URL omits `workspace=`: its posts do not change. `account.job_workspace(request)` returns None for it.
+- Registration, `supervaizer.effect` (`StudioEventSink`), context reads, agent reads and telemetry stay on the account workspace. `send_event` raises `ValueError` when `workspace=` comes with another event type.
+- Consumption: `report_consumption` does not read the workspace of a job. For a job of a guest workspace, an outbound host passes `workspace_id=account.job_workspace(request)`, which is a checked slug. `report_consumption` itself checks only that `workspace_id` is not blank, not its form, as before this change: the value goes into the address as it is.
+- The [revision counter](#job-revision) of a job stays keyed by the account workspace: one job has one counter, whatever workspace its pushes go to.
+- A workspace slug can change in Studio while a job runs. A post with the old slug gets HTTP 400 (`workspace header is invalid.`). Take the slug again from the next request of the job: `job.stop`, `job.message` and `job.sync` carry `workspace.slug`.
+
+### Upgrade an outbound host
+
+An outbound host is an application that runs the SDK with an outbound account, such as a plugin. An account is outbound when it comes from `PairingResult.account()`, when an `OutboundChannel` uses it, or after `account.require_job_revision()`. No setting turns the check off. A controller with a public URL needs no change.
+
+Store the slug of each job at its `job.start` (`account.job_workspace(request)`), update it from the later requests of the job, and pass it on:
+
+| What your code calls | What to change |
+|---|---|
+| `Account.push_job_update`, `push_job_update_sync` | Pass `workspace=slug`. |
+| `Account.request_job_refresh`, `request_job_refresh_sync` | Pass `workspace=slug`. |
+| `Account.push_chat_delta`, `push_chat_delta_sync` | Pass `workspace=slug`. |
+| `Account.push_chat_message`, `push_chat_message_sync` | Pass `workspace=slug`. |
+| `Account.send_event`, `send_event_sync` with a job, case or chat event | Pass `workspace=slug`. |
+| `Case.start`, `Case.start_sync` | Pass `workspace=slug`. The later calls of that case use it. |
+| `Account.send_start_case`, `send_start_case_sync`, `send_update_case`, `send_update_case_sync` | Pass `workspace=slug`, or set `Case.workspace`. |
+| `Case(...)` that you build yourself, or that an older version stored | Set `workspace=slug` on it, before its next call. |
+| `ChatReply(...)` | Pass `workspace=slug`. |
+| `RuleCheckpointGate(...)` | Pass `workspace=slug`. |
+| An override of `Account.send_event` or `send_event_sync` | Add `*, workspace: str \| None = None` and pass it on. |
+
+`start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` read the slug from the request: no change.
+
+- A post without a valid workspace raises `JobWorkspaceError`, a subclass of `ValueError`. A field-limit error of a chat post is a pydantic `ValidationError`: also a subclass of `ValueError`, but never a `JobWorkspaceError`. Catch `JobWorkspaceError` first to tell the two apart. Nothing was sent: do not retry the post without a workspace. A retry with a valid workspace works, also a `Case.start` with the same `case_id`, because a refused start creates no case.
+- An override of `send_event` or `send_event_sync` with the old two arguments `(sender, event)` raises `TypeError` on an outbound account. It also fails the mypy override check, for every controller.
+- A process that builds its own `Account` for an outbound controller must call `account.require_job_revision()`. Without that call the SDK does not refuse a post without `workspace=`: `account.job_workspace(request)` returns None, and the post goes to the account workspace.
+- A job that runs during the upgrade has no stored slug. Take it from the next request of the job.
+
 ### Cases sent with the `Case` API
 
 `Case.start`, `update`, `patch_step`, `request_human_input`, `receive_human_input` and `close`, and their `_sync` forms, send `supervaizer.job.updated` with one case and no job patch. Studio replaces the case fields with what it receives and matches steps by their position, so each push holds the complete case and all its steps.

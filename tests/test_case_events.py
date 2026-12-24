@@ -277,7 +277,8 @@ async def test_outbound_case_pushes_use_the_account_revision_counter(
     account: Account, studio: respx.Route, revisions: Any, sync: bool
 ) -> None:
     account.require_job_revision()
-    case = await _start(account)
+    # An outbound controller names the workspace of the job.
+    case = await _start(account, workspace="team-1")
     if sync:
         case.update_sync(CaseNodeUpdate(name="one"))
     else:
@@ -296,7 +297,8 @@ async def test_a_stale_push_is_sent_again_with_a_new_revision(
     account: Account, studio: respx.Route, revisions: Any, sync: bool
 ) -> None:
     account.require_job_revision()
-    case = await _start(account)
+    # An outbound controller names the workspace of the job.
+    case = await _start(account, workspace="team-1")
     studio.side_effect = [STALE, httpx.Response(201, json={})]
     if sync:
         case.update_sync(CaseNodeUpdate(name="one"))
@@ -311,7 +313,8 @@ async def test_stale_retries_stop_after_three_attempts(
     account: Account, studio: respx.Route, revisions: Any
 ) -> None:
     account.require_job_revision()
-    case = await _start(account)
+    # An outbound controller names the workspace of the job.
+    case = await _start(account, workspace="team-1")
     studio.side_effect = None
     studio.return_value = STALE
 
@@ -326,7 +329,8 @@ async def test_an_unconfirmed_stale_case_does_not_register_a_rule_checkpoint_cas
     account: Account, studio: respx.Route, revisions: Any
 ) -> None:
     account.require_job_revision()
-    case = await _start(account)
+    # An outbound controller names the workspace of the job.
+    case = await _start(account, workspace="team-1")
     studio.return_value = STALE
 
     with pytest.raises(RuntimeError, match="did not confirm"):
@@ -350,7 +354,8 @@ async def test_a_refused_case_push_is_not_sent_again(
     error: type[Exception],
 ) -> None:
     account.require_job_revision()
-    case = await _start(account)
+    # An outbound controller names the workspace of the job.
+    case = await _start(account, workspace="team-1")
     studio.return_value = answer
 
     with pytest.raises(error):
