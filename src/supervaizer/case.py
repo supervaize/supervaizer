@@ -547,6 +547,7 @@ class Case(CaseAbstractModel):
         description: str,
         case_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        *,
         workspace: str | None = None,
     ) -> "Case":
         case = cls(
@@ -594,6 +595,7 @@ class Case(CaseAbstractModel):
         description: str,
         case_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        *,
         workspace: str | None = None,
     ) -> "Case":
         """
@@ -626,6 +628,7 @@ class Case(CaseAbstractModel):
         description: str,
         case_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        *,
         workspace: str | None = None,
     ) -> "Case":
         """Start a new case from sync-only contexts. See ``start``."""
