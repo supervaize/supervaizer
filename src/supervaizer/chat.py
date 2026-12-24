@@ -261,8 +261,9 @@ class ChatReply:
     delta whose ``seq`` is not the next one.
 
     ``workspace`` is the slug of the workspace of the job: pass
-    ``account.job_workspace(request)``. An outbound controller needs it; an HTTP
-    controller gets None there and posts to its own workspace.
+    ``account.job_workspace(request)``. An outbound controller needs it. An HTTP
+    controller gets None only for a request that names no workspace, and then
+    posts to the workspace of its account.
     """
 
     def __init__(

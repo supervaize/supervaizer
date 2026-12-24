@@ -49,7 +49,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Entry points:
   - Declare `capabilities.chat` with `build_agent_registration(..., chat=ChatCapability(...))`.
   - Actions `job.start` (first message), `job.message` (later messages) and optional `job.message.stop` (stop a turn).
-  - Events `supervaizer.chat.delta` and `supervaizer.chat.message` with `ChatReply`, `Account.push_chat_delta` and `Account.push_chat_message`. An outbound controller posts them to the workspace of the job (`workspace=`).
+  - Events `supervaizer.chat.delta` and `supervaizer.chat.message` with `ChatReply`, `Account.push_chat_delta` and `Account.push_chat_message`. They go to the workspace of the job when the code passes `workspace=account.job_workspace(request)`; an outbound controller must pass it.
   - Optional `usage` of a turn (`ChatUsage`) on the `supervaizer.chat.message` that ends the turn, for every status; refused with `awaiting_reply` true.
 - Access: The workspace token needs the scope of each action (`job.message`, `job.message.stop`).
 - Preconditions: The registration declares `job.start` and `job.message`, and `job_end_report="agent"`.
@@ -260,7 +260,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   - `Account.push_job_update` / `push_job_update_sync` (event `supervaizer.job.updated`)
   - `Account.request_job_refresh` / `request_job_refresh_sync` (event `supervaizer.job.refresh_requested`)
 - Access: The Studio account API key, as for all controller events.
-- Preconditions: The agent has the Studio job id (`ActionRequest.job_id`). An outbound controller also has the slug of the workspace of the job (`Account.job_workspace(request)`, from `request.workspace.slug`).
+- Preconditions: The agent has the Studio job id (`ActionRequest.job_id`). The agent also has the slug of the workspace of the job (`Account.job_workspace(request)`, from `request.workspace.slug`). An outbound controller must pass it; an HTTP controller gets None only for a request that names no workspace.
 - Main flow:
   1. Return `status="in_progress"` from `job.start` and create the case with one `in_progress` step.
   2. Call `push_job_update` at each phase with the job patch and the changed cases.
