@@ -47,7 +47,7 @@ A turn is open from the `ok` answer to a `job.start` or `job.message` until the 
 
 ### Events
 
-Both events go to `ctrl-events` with `Account.send_event`, for an HTTP controller and for an outbound controller. Both carry the Studio job id in `source.job` and `object_type: "job"`. They hold no `revision`. All other fields are in `details`.
+Both events go to `ctrl-events` with `Account.send_event`, for an HTTP controller and for an outbound controller. Both carry the Studio job id in `source.job` and `object_type: "job"`. They hold no `revision`. All other fields are in `details`. An outbound controller posts them to the workspace of the job: pass `workspace=account.job_workspace(request)` (see [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job)).
 
 | Event | `details` | Limits |
 | --- | --- | --- |
@@ -110,7 +110,9 @@ await reply.finish(full_text, usage=usage)
 from supervaizer import ChatReply, read_chat_message
 
 message = read_chat_message(request, registration.capabilities.chat)
-reply = ChatReply(account, request.job_id, message.id)
+# None for a controller with a public URL; the job workspace for an outbound one.
+workspace = account.job_workspace(request)
+reply = ChatReply(account, request.job_id, message.id, workspace=workspace)
 async for piece in model.stream(message.text):
     await reply.delta(piece)
 await reply.finish(full_text)

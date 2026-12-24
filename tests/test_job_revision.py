@@ -52,8 +52,12 @@ def account_of_a_channel() -> Account:
 @pytest.mark.asyncio
 async def test_the_revision_reaches_studio(studio: respx.Route) -> None:
     account = paired_account()
-    await account.push_job_update(JOB_ID, job={"status": "in_progress"}, revision=0)
-    account.push_job_update_sync(JOB_ID, reason="next phase", revision=1)
+    await account.push_job_update(
+        JOB_ID, job={"status": "in_progress"}, revision=0, workspace="ws1"
+    )
+    account.push_job_update_sync(
+        JOB_ID, reason="next phase", revision=1, workspace="ws1"
+    )
 
     sent = events_of(studio, "supervaizer.job.updated")
     assert [event["details"] for event in sent] == [

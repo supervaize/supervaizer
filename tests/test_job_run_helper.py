@@ -790,6 +790,7 @@ async def test_the_case_calls_and_the_helper_share_one_revision_counter(
             account=account,
             description="one row",
             case_id=f"case-{agent.job_id}",
+            workspace="ws1",
         )
         await case.close({"rows": 1})
 
