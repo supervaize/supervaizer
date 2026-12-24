@@ -6,9 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The workspace of a job for job, case and chat posts** (PR #257). `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, their `_sync` forms, `send_start_case` and `send_update_case` take the keyword `workspace=`, the slug of the workspace of the job. The address, the `workspace` header and the body `workspace` then name it. New names: `Account.job_workspace(request)` (reads `request.workspace.slug`), `Account.workspace_headers(slug)`, `Case.start(..., workspace=)` (keyword only) and `Case.workspace`, `ChatReply(..., workspace=)`, `RuleCheckpointGate(..., workspace=)`, and `JobWorkspaceError`, a `ValueError`. The SDK accepts only the form of a Studio workspace slug: letters, digits, `-` and `_`, at most 50 characters. `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` pass the slug on. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job).
+
+### Changed
+
+- **Breaking for an outbound host: every job, case and chat post needs `workspace=`** (PR #257). On an outbound account, a post without it, with a blank value or with a value that is not a slug raises `JobWorkspaceError` and sends nothing; so does `Account.job_workspace` for a request without a valid `workspace.slug`. An override of `send_event` with the old two arguments fails on an outbound account and fails the mypy override check. A controller with a public URL that omits `workspace=` sends the same requests as before. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace. See [Upgrade an outbound host](2026_05_SUPERVAIZER.md#upgrade-an-outbound-host).
+
 ### Fixed
 
-- **An outbound controller posts each job and chat event to the workspace of its job** (PR #257). Studio refused with 403 the events of a job that runs in a guest workspace, because they went to the owner workspace. `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, their `_sync` forms, `send_start_case` and `send_update_case` take the keyword `workspace=`, the slug of the workspace of the job; the address, the `workspace` header and the body `workspace` then name it. New: `Account.job_workspace(request)` (reads `request.workspace.slug`), `Account.workspace_headers(slug)`, `Case.start(..., workspace=)` and `Case.workspace`, `ChatReply(..., workspace=)`, `RuleCheckpointGate(..., workspace=)`. `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` pass the slug on. **Upgrade note for outbound controllers:** a job, case or chat post without `workspace=`, or a request without `workspace.slug`, now raises `ValueError` and sends nothing. A controller with a public URL that omits it sends the same requests as before. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job).
+- **Studio no longer refuses with 403 the job and chat events of a guest job** sent by an outbound controller that passes `workspace=` (PR #257). They went to the owner workspace.
 
 ## [2.1.1] - 2026-12-23
 

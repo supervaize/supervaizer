@@ -1084,12 +1084,22 @@ A full handler pair is in `supervaizer/examples/job_run_example.py`.
 A job runs in the workspace of its mission. With a workspace grant, that is not always the workspace of the account (the owner workspace). Studio accepts a job event only at the workspace of its job.
 
 - An outbound controller passes `workspace=`, the slug of the workspace of the job, to each job and chat post: `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, their `_sync` forms, `send_start_case` and `send_update_case`. Take it from `account.job_workspace(request)`, which reads `request.workspace.slug`. The address, the `workspace` header and the body `workspace` then name it.
-- Without it, or with a blank value, the SDK raises `ValueError` that names the method and the job, and sends nothing. It never posts the event to the account workspace instead. `job_workspace` raises when the request has no `workspace.slug`.
+- The value must have the form of a Studio workspace slug: letters, digits, `-` and `_`, at most 50 characters. Spaces around it are removed.
+- Without it, with a blank value or with a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) that names the method and the job, and sends nothing. It never posts the event to the account workspace instead. `job_workspace` raises the same error when the request has no valid `workspace.slug`.
+- The job end that the SDK reports does not raise: when the request of an outbound account has no valid `workspace.slug`, the SDK logs an ERROR (`[Job report] The end of a run is not pushed`) and does not push. The answer of the handler goes to Studio unchanged.
 - `Case.start(..., workspace=slug)` keeps the slug on the case (`Case.workspace`), so the later calls of that case use it. The slug is not sent as a field of the case.
 - `start_job_run`, the job end that the SDK reports, and `RuleCheckpointGate.from_job_start` read the slug from the request. Build `ChatReply(..., workspace=account.job_workspace(request))`. For the rule checkpoint of your own code, `account.workspace_headers(slug)` gives the headers.
 - A controller with a public URL omits `workspace=`: its posts do not change. `account.job_workspace(request)` returns None for it.
-- Registration, `supervaizer.effect` (`StudioEventSink`), context reads, agent reads and telemetry stay on the account workspace. `send_event` raises `ValueError` when `workspace=` comes with another event type. `report_consumption` keeps its own `workspace_id`.
+- Registration, `supervaizer.effect` (`StudioEventSink`), context reads, agent reads and telemetry stay on the account workspace. `send_event` raises `ValueError` when `workspace=` comes with another event type.
+- Consumption: `report_consumption` does not read the workspace of a job. For a job of a guest workspace, an outbound host passes `workspace_id=`, the slug of that workspace.
 - The [revision counter](#job-revision) of a job stays keyed by the account workspace: one job has one counter, whatever workspace its pushes go to.
+- A workspace slug can change in Studio while a job runs. A post with the old slug gets HTTP 400 (`workspace header is invalid.`). Take the slug again from the next request of the job: `job.stop`, `job.message` and `job.sync` carry `workspace.slug`.
+
+### Upgrade an outbound host
+
+- Pass `workspace=` to every job, case and chat post, and to `ChatReply`. Keep the slug of each job from its `job.start` (`account.job_workspace(request)`), and update it from the later requests of the job.
+- A post without a valid workspace raises `JobWorkspaceError`, a subclass of `ValueError`. The field-limit errors of the chat posts are plain `ValueError`. Catch `JobWorkspaceError` first to tell the two apart. Nothing was sent, so do not retry the same post without a workspace.
+- An override of `Account.send_event` or `send_event_sync` with the old two arguments `(sender, event)` fails on an outbound account (`TypeError`), and it fails the mypy override check. Add `*, workspace: str | None = None` and pass it on.
 
 ### Cases sent with the `Case` API
 
