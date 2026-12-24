@@ -183,3 +183,15 @@ async def test_an_http_slug_of_another_form_raises_and_sends_nothing(
 
     assert not studio.called
     assert any("The end of a run is not pushed" in line for line in lines)
+
+
+def test_an_outbound_request_without_slug_names_the_rule() -> None:
+    account = Account(workspace_id="ws1", api_key="k", api_url="https://s.test")
+    account.require_job_revision()
+    with pytest.raises(JobWorkspaceError) as refused:
+        account.job_workspace(job_request("job-1", None))
+    assert str(refused.value) == (
+        "The request of job 'job-1' has no workspace.slug: an outbound controller "
+        "posts the events of a job to the workspace of the job, and Studio names "
+        "it by its slug."
+    )
