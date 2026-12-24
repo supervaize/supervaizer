@@ -1079,6 +1079,18 @@ A full handler pair is in `supervaizer/examples/job_run_example.py`.
 - Do not mix it with a counter of your own for the same job. Studio drops the pushes of the lower one.
 - Each process has its own counter. When two processes push one job, Studio can drop a push of the one that is behind.
 
+### Workspace of a job
+
+A job runs in the workspace of its mission. With a workspace grant, that is not always the workspace of the account (the owner workspace). Studio accepts a job event only at the workspace of its job.
+
+- An outbound controller passes `workspace=`, the slug of the workspace of the job, to each job and chat post: `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, their `_sync` forms, `send_start_case` and `send_update_case`. Take it from `account.job_workspace(request)`, which reads `request.workspace.slug`. The address, the `workspace` header and the body `workspace` then name it.
+- Without it, or with a blank value, the SDK raises `ValueError` that names the method and the job, and sends nothing. It never posts the event to the account workspace instead. `job_workspace` raises when the request has no `workspace.slug`.
+- `Case.start(..., workspace=slug)` keeps the slug on the case (`Case.workspace`), so the later calls of that case use it. The slug is not sent as a field of the case.
+- `start_job_run`, the job end that the SDK reports, and `RuleCheckpointGate.from_job_start` read the slug from the request. Build `ChatReply(..., workspace=account.job_workspace(request))`. For the rule checkpoint of your own code, `account.workspace_headers(slug)` gives the headers.
+- A controller with a public URL omits `workspace=`: its posts do not change. `account.job_workspace(request)` returns None for it.
+- Registration, `supervaizer.effect` (`StudioEventSink`), context reads, agent reads and telemetry stay on the account workspace. `send_event` raises `ValueError` when `workspace=` comes with another event type. `report_consumption` keeps its own `workspace_id`.
+- The [revision counter](#job-revision) of a job stays keyed by the account workspace: one job has one counter, whatever workspace its pushes go to.
+
 ### Cases sent with the `Case` API
 
 `Case.start`, `update`, `patch_step`, `request_human_input`, `receive_human_input` and `close`, and their `_sync` forms, send `supervaizer.job.updated` with one case and no job patch. Studio replaces the case fields with what it receives and matches steps by their position, so each push holds the complete case and all its steps.

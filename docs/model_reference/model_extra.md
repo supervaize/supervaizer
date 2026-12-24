@@ -394,6 +394,7 @@ _No additional fields beyond parent class._
 | `started_at` | `datetime` | — |  |
 | `finished_at` | `datetime` | `None` |  |
 | `metadata` | `dict[str, Any]` | — | Agent-provided domain metadata (e.g. contact context) |
+| `workspace` | `str` | `None` | Slug of the workspace of the job. The case posts of an outbound controller go there; an HTTP controller leaves it None. |
 
 ### `case.CaseNode`
 
