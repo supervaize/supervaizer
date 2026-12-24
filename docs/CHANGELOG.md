@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An HTTP controller posts the events of a guest job to the workspace of the job.** `Account.job_workspace(request)` now returns the checked `request.workspace.slug` for a controller with a public URL too, not None. So `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` post to the workspace of the job, and so do `Case.start` and `ChatReply` when the code passes `workspace=account.job_workspace(request)`. Before, these posts went to the workspace of the account, and Studio refused them for a job of a guest workspace (404 for job, case and step events; 409 `job_final` for chat on newer Studio versions, which stopped the run).
+
+### Changed
+
+- **`Account.job_workspace` on an HTTP controller.** Affected: controllers with a public URL. No signature changes.
+  - When the slug of the request equals the workspace of the account, the requests do not change (the same address, headers and body).
+  - When the request names no workspace (no `workspace.slug`, or a blank one), it returns None, and the posts go to the account workspace, as before.
+  - A `workspace.slug` that is not a slug raises `JobWorkspaceError`, and nothing is sent. Before, an HTTP controller did not read it.
+  - Not repaired: code that calls `Case.start`, `ChatReply` or a `push_*` method without `workspace=` still posts the cases and the chat of a guest job to the account workspace. The rule checkpoint of such a job then fails too (404): Studio looks up its case in the workspace of the job.
+
 ## [2.2.0] - 2026-12-24
 
 What changed and how to upgrade: [`docs/release_notes_v2_2_0.md`](release_notes_v2_2_0.md).

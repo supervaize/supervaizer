@@ -272,8 +272,9 @@ class CaseAbstractModel(SvBaseModel):
     workspace: str | None = Field(
         default=None,
         description=(
-            "Slug of the workspace of the job. The case posts of an outbound "
-            "controller go there; an HTTP controller leaves it None."
+            "Slug of the workspace of the job, from account.job_workspace(request). "
+            "The case posts go there. None: they go to the workspace of the "
+            "account (an HTTP controller with a request that names no workspace)."
         ),
     )
 

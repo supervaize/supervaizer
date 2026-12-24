@@ -230,21 +230,28 @@ class Account(AccountAbstract):
     def job_workspace(self, request: ActionRequest) -> str | None:
         """The workspace that the events of the job of ``request`` go to.
 
-        An outbound controller posts each job and chat event to the workspace of
-        its job: this is ``request.workspace.slug``. An HTTP controller posts to
-        the workspace of its account, so this returns None for it.
+        Each job and chat event goes to the workspace of its job: this is
+        ``request.workspace.slug``, for an outbound controller and for an HTTP
+        controller.
+
+        An HTTP controller gets None for a request that names no workspace
+        (no ``workspace.slug``, or a blank one). Its posts then go to the
+        workspace of its account, as for every request that names no
+        workspace. This is not a fallback after a failure: a post that Studio
+        refuses is never sent again to another workspace.
 
         Raises:
-            JobWorkspaceError: for an outbound controller, when the request has
-                no ``workspace.slug`` or one that is not a slug. Nothing is sent
+            JobWorkspaceError: when the request has a ``workspace.slug`` that is
+                not a slug, for every controller. For an outbound controller,
+                also when the request has no ``workspace.slug``. Nothing is sent
                 to the account workspace.
 
         Tested in tests/test_job_workspace.py
         """
-        if not self._job_revision_required:
-            return None
         slug = request.workspace.slug
         if not slug or not slug.strip():
+            if not self._job_revision_required:
+                return None
             raise JobWorkspaceError(
                 f"The request of job {request.job_id!r} has no workspace.slug: an "
                 "outbound controller posts the events of a job to the workspace "
@@ -386,9 +393,10 @@ class Account(AccountAbstract):
             revision: Integer that increases with each push of this job. Studio
                 drops a push whose revision is not newer. Take it from
                 ``next_job_revision``. Required for an outbound controller.
-            workspace: Slug of the workspace of the job. Required for an
-                outbound controller: take it from ``job_workspace(request)``.
-                An HTTP controller omits it and posts to its own workspace.
+            workspace: Slug of the workspace of the job: take it from
+                ``job_workspace(request)``. Required for an outbound
+                controller. Without it, an HTTP controller posts to the
+                workspace of its account.
 
         Returns:
             ``ApiSuccess``, or ``StaleRevisionResult`` when Studio holds a newer

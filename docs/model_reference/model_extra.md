@@ -2,6 +2,32 @@
 
 **Version:** 2.2.0
 
+### `contracts.ActionRequest`
+
+**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
+
+#### Model Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `request_id` | `str` | **required** |  |
+| `actor` | `ActorContext` | **required** |  |
+| `workspace` | `WorkspaceContext` | **required** |  |
+| `mission_id` | `str` | **required** |  |
+| `agent_slug` | `str` | **required** |  |
+| `surface` | `str` | **required** |  |
+| `action` | `str` | **required** |  |
+| `input` | `dict[str, Any]` | — |  |
+| `idempotency_key` | `str` | `None` |  |
+| `draft_session_id` | `str` | `None` |  |
+| `job_id` | `str` | `None` |  |
+| `case_id` | `str` | `None` |  |
+| `step_id` | `str` | `None` |  |
+| `job_run` | `int` | `None` | Run number of the job on `job.start`, `job.stop` and `job.complete`: a start names the run it starts, a stop or complete the run it closes. |
+| `mission` | `MissionContext` | `None` |  |
+| `workspace_authorization` | `VerifiedWorkspaceContext` | `None` |  |
+| `encrypted_agent_parameters` | `str` | `None` |  |
+
 ### `contracts.BillableConsumption`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -209,32 +235,6 @@ something the caller controls.
 | `refresh` | `ActionMethod` | `None` |  |
 | `custom` | `dict[str, contracts.ActionMethod]` | — |  |
 
-### `contracts.ActionRequest`
-
-**Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
-
-#### Model Fields
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `request_id` | `str` | **required** |  |
-| `actor` | `ActorContext` | **required** |  |
-| `workspace` | `WorkspaceContext` | **required** |  |
-| `mission_id` | `str` | **required** |  |
-| `agent_slug` | `str` | **required** |  |
-| `surface` | `str` | **required** |  |
-| `action` | `str` | **required** |  |
-| `input` | `dict[str, Any]` | — |  |
-| `idempotency_key` | `str` | `None` |  |
-| `draft_session_id` | `str` | `None` |  |
-| `job_id` | `str` | `None` |  |
-| `case_id` | `str` | `None` |  |
-| `step_id` | `str` | `None` |  |
-| `job_run` | `int` | `None` | Run number of the job on `job.start`, `job.stop` and `job.complete`: a start names the run it starts, a stop or complete the run it closes. |
-| `mission` | `MissionContext` | `None` |  |
-| `workspace_authorization` | `VerifiedWorkspaceContext` | `None` |  |
-| `encrypted_agent_parameters` | `str` | `None` |  |
-
 ### `contracts.AgentFullDescription`
 
 **Inherits from:** [`contracts.ContractModel`](#contractscontractmodel)
@@ -394,7 +394,7 @@ _No additional fields beyond parent class._
 | `started_at` | `datetime` | — |  |
 | `finished_at` | `datetime` | `None` |  |
 | `metadata` | `dict[str, Any]` | — | Agent-provided domain metadata (e.g. contact context) |
-| `workspace` | `str` | `None` | Slug of the workspace of the job. The case posts of an outbound controller go there; an HTTP controller leaves it None. |
+| `workspace` | `str` | `None` | Slug of the workspace of the job, from account.job_workspace(request). The case posts go there. None: they go to the workspace of the account (an HTTP controller with a request that names no workspace). |
 
 ### `case.CaseNode`
 
@@ -2270,7 +2270,7 @@ Standard error response model
 | `error` | `str` | **required** |  |
 | `error_type` | `<enum 'ErrorType'>` | **required** |  |
 | `detail` | `str` | `None` |  |
-| `timestamp` | `datetime` | datetime.datetime(2026, 12, 23, 12, 13, 44, 699871) |  |
+| `timestamp` | `datetime` | datetime.datetime(2026, 12, 24, 22, 13, 27, 318747) |  |
 | `status_code` | `int` | **required** |  |
 
 ### `routes.RegistrationRefreshRequest`
