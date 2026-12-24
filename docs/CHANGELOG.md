@@ -16,7 +16,7 @@ All notable changes to this project will be documented in this file.
   - When the slug of the request equals the workspace of the account, the requests do not change (the same address, headers and body).
   - When the request names no workspace (no `workspace.slug`, or a blank one), it returns None, and the posts go to the account workspace, as before.
   - A `workspace.slug` that is not a slug raises `JobWorkspaceError`, and nothing is sent. Before, an HTTP controller did not read it.
-  - Not repaired: code that calls `Case.start`, `ChatReply` or a `push_*` method without `workspace=` still posts the cases and the chat of a guest job to the account workspace.
+  - Not repaired: code that calls `Case.start`, `ChatReply` or a `push_*` method without `workspace=` still posts the cases and the chat of a guest job to the account workspace. The rule checkpoint of such a job then fails too (404): Studio looks up its case in the workspace of the job.
 
 ## [2.2.0] - 2026-12-24
 

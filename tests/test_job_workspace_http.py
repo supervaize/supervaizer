@@ -160,26 +160,31 @@ async def test_the_rule_checkpoint_of_an_http_guest_job_names_the_guest_workspac
 
 
 @pytest.mark.asyncio
-async def test_an_http_slug_of_another_form_raises_and_sends_nothing(
-    studio: respx.Route,
+@pytest.mark.parametrize("outbound", [False, True])
+async def test_a_slug_of_another_form_raises_and_sends_nothing(
+    studio: respx.Route, outbound: bool
 ) -> None:
     lines: list[str] = []
     sink = log.add(lambda message: lines.append(str(message)), level="ERROR")
-    agent = ReportAgent()
-    account = agent.controller.account
-    assert account is not None
-    request = job_request(agent.job_id, "a/b")
+    try:
+        agent = ReportAgent()
+        account = agent.controller.account
+        assert account is not None
+        if outbound:
+            account.require_job_revision()
+        request = job_request(agent.job_id, "a/b")
 
-    with pytest.raises(JobWorkspaceError, match="job_workspace"):
-        account.job_workspace(request)
-    with pytest.raises(JobWorkspaceError):
-        start_job_run(agent.controller, request, lambda: None)
-    assert not agent.controller.job_runs
+        with pytest.raises(JobWorkspaceError, match="job_workspace"):
+            account.job_workspace(request)
+        with pytest.raises(JobWorkspaceError):
+            start_job_run(agent.controller, request, lambda: None)
+        assert not agent.controller.job_runs
 
-    async with reporting_job_end(agent.controller, request) as answered:
-        answered(await agent.handle(request))
-    await agent.settle()
-    log.remove(sink)
+        async with reporting_job_end(agent.controller, request) as answered:
+            answered(await agent.handle(request))
+        await agent.settle()
+    finally:
+        log.remove(sink)
 
     assert not studio.called
     assert any("The end of a run is not pushed" in line for line in lines)
