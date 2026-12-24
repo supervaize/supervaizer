@@ -603,7 +603,15 @@ class Case(CaseAbstractModel):
 
         ``workspace`` is the slug of the workspace of the job
         (``account.job_workspace(request)``). An outbound controller needs it.
+
+        Raises:
+            JobWorkspaceError: when the workspace is missing on an outbound
+                account, blank or not a slug. It is checked before the case is
+                created, so no case is left behind and a retry with the same
+                ``case_id`` works.
         """
+        # Before the case exists: a refusal must not leave it registered.
+        workspace = account._job_workspace("send_start_case", job_id, workspace)
         case = cls._create_started_case(
             job_id=job_id,
             name=name,
@@ -632,6 +640,7 @@ class Case(CaseAbstractModel):
         workspace: str | None = None,
     ) -> "Case":
         """Start a new case from sync-only contexts. See ``start``."""
+        workspace = account._job_workspace("send_start_case_sync", job_id, workspace)
         case = cls._create_started_case(
             job_id=job_id,
             name=name,
