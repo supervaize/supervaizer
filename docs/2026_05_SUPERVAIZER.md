@@ -1097,9 +1097,30 @@ A job runs in the workspace of its mission. With a workspace grant, that is not 
 
 ### Upgrade an outbound host
 
-- Pass `workspace=` to every job, case and chat post, and to `ChatReply`. Keep the slug of each job from its `job.start` (`account.job_workspace(request)`), and update it from the later requests of the job.
+An outbound host is an application that runs the SDK with an outbound account, such as a plugin. An account is outbound when it comes from `PairingResult.account()`, when an `OutboundChannel` uses it, or after `account.require_job_revision()`. No setting turns the check off. A controller with a public URL needs no change.
+
+Store the slug of each job at its `job.start` (`account.job_workspace(request)`), update it from the later requests of the job, and pass it on:
+
+| What your code calls | What to change |
+|---|---|
+| `Account.push_job_update`, `push_job_update_sync` | Pass `workspace=slug`. |
+| `Account.request_job_refresh`, `request_job_refresh_sync` | Pass `workspace=slug`. |
+| `Account.push_chat_delta`, `push_chat_delta_sync` | Pass `workspace=slug`. |
+| `Account.push_chat_message`, `push_chat_message_sync` | Pass `workspace=slug`. |
+| `Account.send_event`, `send_event_sync` with a job, case or chat event | Pass `workspace=slug`. |
+| `Case.start`, `Case.start_sync` | Pass `workspace=slug`. The later calls of that case use it. |
+| `Account.send_start_case`, `send_start_case_sync`, `send_update_case`, `send_update_case_sync` | Pass `workspace=slug`, or set `Case.workspace`. |
+| `Case(...)` that you build yourself, or that an older version stored | Set `workspace=slug` on it, before its next call. |
+| `ChatReply(...)` | Pass `workspace=slug`. |
+| `RuleCheckpointGate(...)` | Pass `workspace=slug`. |
+| An override of `Account.send_event` or `send_event_sync` | Add `*, workspace: str \| None = None` and pass it on. |
+
+`start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` read the slug from the request: no change.
+
 - A post without a valid workspace raises `JobWorkspaceError`, a subclass of `ValueError`. A field-limit error of a chat post is a pydantic `ValidationError`: also a subclass of `ValueError`, but never a `JobWorkspaceError`. Catch `JobWorkspaceError` first to tell the two apart. Nothing was sent: do not retry the post without a workspace. A retry with a valid workspace works, also a `Case.start` with the same `case_id`, because a refused start creates no case.
-- An override of `Account.send_event` or `send_event_sync` with the old two arguments `(sender, event)` fails on an outbound account (`TypeError`), and it fails the mypy override check. Add `*, workspace: str | None = None` and pass it on.
+- An override of `send_event` or `send_event_sync` with the old two arguments `(sender, event)` raises `TypeError` on an outbound account. It also fails the mypy override check, for every controller.
+- A process that builds its own `Account` for an outbound controller must call `account.require_job_revision()`. Without that call the SDK does not refuse a post without `workspace=`: `account.job_workspace(request)` returns None, and the post goes to the account workspace.
+- A job that runs during the upgrade has no stored slug. Take it from the next request of the job.
 
 ### Cases sent with the `Case` API
 
