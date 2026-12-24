@@ -6,13 +6,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+What changed and how to upgrade: [`docs/release_notes_v2_2_0.md`](release_notes_v2_2_0.md).
+
 ### Added
 
 - **The workspace of a job for job, case and chat posts** (PR #257). `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, their `_sync` forms, `send_start_case` and `send_update_case` take the keyword `workspace=`, the slug of the workspace of the job. The address, the `workspace` header and the body `workspace` then name it. New names: `Account.job_workspace(request)` (reads `request.workspace.slug`), `Account.workspace_headers(slug)`, `Case.start(..., workspace=)` (keyword only) and `Case.workspace`, `ChatReply(..., workspace=)`, `RuleCheckpointGate(..., workspace=)`, and `JobWorkspaceError`, a `ValueError`. The SDK accepts only the form of a Studio workspace slug: letters, digits, `-` and `_`, at most 50 characters. `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` pass the slug on. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job).
 
 ### Changed
 
-- **Breaking for an outbound host: every job, case and chat post needs `workspace=`** (PR #257). On an outbound account, a post without it, with a blank value or with a value that is not a slug raises `JobWorkspaceError` and sends nothing; so does `Account.job_workspace` for a request without a valid `workspace.slug`. An override of `send_event` with the old two arguments fails on an outbound account and fails the mypy override check. A controller with a public URL that omits `workspace=` sends the same requests as before. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace. See [Upgrade an outbound host](2026_05_SUPERVAIZER.md#upgrade-an-outbound-host).
+- **Breaking for an outbound host: every job, case and chat post needs `workspace=`** (PR #257). An outbound host is an application that runs the SDK with an outbound account, such as a plugin. It must store the workspace slug of each job at `job.start` and pass it on. On an outbound account, a post without it, with a blank value or with a value that is not a slug raises `JobWorkspaceError` (a `ValueError`) and sends nothing. No setting turns this off.
+  - Pass `workspace=` to `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, `send_start_case`, `send_update_case` and `send_event` (job, case and chat events), to their `_sync` forms, to `Case.start` and `Case.start_sync`, and to `ChatReply` and `RuleCheckpointGate`. A `Case` that you build yourself, or that an older version stored, needs its `workspace` set.
+  - `Account.job_workspace` raises the same error for a request without a valid `workspace.slug`.
+  - An override of `send_event` or `send_event_sync` with the old two arguments fails on an outbound account and fails the mypy override check.
+  - A controller with a public URL that omits `workspace=` sends the same requests as before. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace.
+  - See [Upgrade an outbound host](2026_05_SUPERVAIZER.md#upgrade-an-outbound-host).
 
 ### Fixed
 
