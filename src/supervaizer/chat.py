@@ -21,7 +21,7 @@ import time
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 from pydantic import ConfigDict, Field, field_serializer, model_validator
@@ -259,6 +259,10 @@ class ChatReply:
 
     Await each call: concurrent sends can arrive out of order, and Studio drops a
     delta whose ``seq`` is not the next one.
+
+    ``workspace`` is the slug of the workspace of the job: pass
+    ``account.job_workspace(request)``. An outbound controller needs it; an HTTP
+    controller gets None there and posts to its own workspace.
     """
 
     def __init__(
@@ -269,9 +273,11 @@ class ChatReply:
         message_id: str | None = None,
         *,
         clock: Callable[[], float] = time.monotonic,
+        workspace: str | None = None,
     ) -> None:
         self.account = account
         self.job_id = job_id
+        self.workspace = workspace
         self.reply_to = reply_to
         self.message_id = message_id or str(uuid.uuid4())
         self.seq = 0
@@ -298,6 +304,7 @@ class ChatReply:
                 message_id=self.message_id,
                 seq=self.seq + 1,
                 text=chunk,
+                **self._scope(),
             )
         except httpx.HTTPError as error:
             self._streaming = False
@@ -328,7 +335,7 @@ class ChatReply:
         """
         self._pending = ""
         # `usage` goes only when set: a call without it is the call of before.
-        extra = {} if usage is None else {"usage": usage}
+        extra: dict[str, Any] = {} if usage is None else {"usage": usage}
         return await self.account.push_chat_message(
             self.job_id,
             reply_to=self.reply_to,
@@ -336,8 +343,12 @@ class ChatReply:
             text=text,
             status=status,
             awaiting_reply=awaiting_reply,
-            **extra,
+            **extra | self._scope(),
         )
+
+    def _scope(self) -> dict[str, str]:
+        # The workspace goes only when set: a reply without it is the one of before.
+        return {} if self.workspace is None else {"workspace": self.workspace}
 
     def _due(self) -> bool:
         return (

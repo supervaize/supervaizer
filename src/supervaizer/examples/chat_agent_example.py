@@ -91,10 +91,12 @@ def register_chat_example(
 ) -> None:
     threads: dict[str, _Thread] = {}
 
-    async def run_turn(job_id: str, message_id: str, text: str) -> None:
+    async def run_turn(
+        job_id: str, message_id: str, text: str, workspace: str | None
+    ) -> None:
         account = controller.account
         assert account is not None  # a chat agent needs an account to answer
-        reply = ChatReply(account, job_id, message_id)
+        reply = ChatReply(account, job_id, message_id, workspace=workspace)
         parts: list[str] = []
         status = "done"
         try:
@@ -129,7 +131,12 @@ def register_chat_example(
             return thread.answered[key]  # a repeat: the same answer, no second turn
         if thread.busy:
             return chat_busy_result()  # not kept: Studio may send it again
-        task = asyncio.create_task(run_turn(job_id, message.id, message.text))
+        # The workspace of the job: an outbound controller posts the reply there.
+        account = controller.account
+        workspace = account.job_workspace(request) if account else None
+        task = asyncio.create_task(
+            run_turn(job_id, message.id, message.text, workspace)
+        )
         thread.turn = _Turn(message.id, task)
         result = ActionResult(
             status="ok", job_state=_thread_state(request, "in_progress")

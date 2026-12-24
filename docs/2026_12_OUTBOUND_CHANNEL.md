@@ -73,6 +73,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 | Handlers | Use `async def`. A blocking handler stops the heartbeat and the deadlines. |
 | Dedupe store | `DedupeStore` has `async get(key)` and `async put(key, response, ttl_seconds)`. Keys are strings and responses hold JSON types only. |
 | Job revision | Pass `account.next_job_revision(job_id)` as `revision` to each job push. |
+| Job workspace | Pass `workspace=account.job_workspace(request)` to each job, case and chat post. Without a valid slug the SDK raises `JobWorkspaceError` (a `ValueError`) and sends nothing. For a job of a guest workspace, pass `workspace_id=account.job_workspace(request)` to `report_consumption`: it does not check the form of `workspace_id` itself. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job) and [Upgrade an outbound host](2026_05_SUPERVAIZER.md#upgrade-an-outbound-host). |
 | State | `channel.set_state("degraded", "reason")` and `channel.set_state("ready")`. Studio refuses `job.start` while degraded. The reason is cut at 500 characters; you can pass an exception. |
 | Private key | Pass `private_key=` to `Controller` for encrypted job parameters. The registration then carries the public key. |
 
@@ -134,7 +135,7 @@ Every other close or network failure leads to a reconnect.
 
 `StudioEventSink` posts each dispatch event to `ctrl-events` with the controller credential, in order, without delaying the action result. A failed or dropped event is logged and counted in `failed_event_count`. It is not an outbox: nothing is retried. Studio currently stores `supervaizer.effect` events and does not act on them; the action response carries the same effects.
 
-Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n)`. A chat agent sends `supervaizer.chat.delta` and `supervaizer.chat.message` with `account.push_chat_delta` and `account.push_chat_message`, in the same way and with no `revision`: see [Chat agents](2026_12_CHAT_AGENTS.md).
+Job progress is not sent by the channel. Use `account.push_job_update(job_id, ..., revision=n, workspace=slug)`, where `slug` is `account.job_workspace(request)`: Studio accepts a job event only at the workspace of its job (see [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job)). A chat agent sends `supervaizer.chat.delta` and `supervaizer.chat.message` with `account.push_chat_delta` and `account.push_chat_message`, in the same way and with no `revision`: see [Chat agents](2026_12_CHAT_AGENTS.md).
 
 The host of an outbound controller must pass `revision` on every job push. It is an integer of 0 or more that increases with each push of one job, and Studio drops a push whose revision is not newer. Take it from `account.next_job_revision(job_id)`: the host needs no counter of its own (see [Job revision](2026_05_SUPERVAIZER.md#job-revision)). `push_job_update` does not add it by itself (the [`Case` calls](2026_05_SUPERVAIZER.md#cases-sent-with-the-case-api) do): an account from `PairingResult.account()`, or one that an `OutboundChannel` uses, raises `ValueError` without it. A process that builds its own `Account` to push updates calls `account.require_job_revision()` to get the same rule.
 

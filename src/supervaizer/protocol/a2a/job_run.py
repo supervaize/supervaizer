@@ -45,8 +45,12 @@ class JobRun:
         *,
         report: bool = False,
         start_key: str | None = None,
+        workspace: str | None = None,
     ) -> None:
         self.job_run = job_run
+        # Slug of the workspace of the job, for the pushes of an outbound
+        # controller. None for an HTTP controller: it posts to its own.
+        self.workspace = workspace
         # True for the push of a final job_state that a handler answered.
         self.report = report
         # ``idempotency_key`` of the call that was answered.
@@ -87,7 +91,8 @@ def start_job_run(
 
     Raises:
         ValueError: when the controller has no account, the request is not a
-            ``job.start``, or it has no ``job_id``.
+            ``job.start``, or it has no ``job_id``; for an outbound controller,
+            also when the request has no ``workspace.slug``.
     """
     controller = resolve_controller(target)
     account = controller.account
@@ -98,6 +103,7 @@ def start_job_run(
     job_id = request.job_id
     if not job_id:
         raise ValueError("start_job_run needs the job_id of the request")
+    workspace = account.job_workspace(request)
 
     request._reports_run = True
     answer = ActionResult(
@@ -111,7 +117,7 @@ def start_job_run(
             return answer
         active.over = True
 
-    run = JobRun(request.job_run)
+    run = JobRun(request.job_run, workspace=workspace)
     if active is not None:
         run.old_push = _push_on_its_way(active)
     controller.job_runs[key] = run
@@ -201,7 +207,7 @@ async def closing_job_run(
             await run.old_push.wait()
         account = controller.account
         if new_start and on_its_way and account is not None and request.job_id:
-            again = JobRun(request.job_run)
+            again = JobRun(request.job_run, workspace=account.job_workspace(request))
             patch = {"status": "in_progress"}
             await _push(account, request.job_id, again, patch, None)
         yield answered
@@ -310,6 +316,9 @@ async def _push(
     cases: list[Any] | None = None,
     removed_cases: list[Any] | None = None,
 ) -> None:
+    # The workspace goes only when set: the push of an HTTP controller is the
+    # push of before.
+    scope = {} if run.workspace is None else {"workspace": run.workspace}
     try:
         for _ in range(_FINAL_PUSH_ATTEMPTS):
             # A second handler can clear the event again before this task resumes.
@@ -326,6 +335,7 @@ async def _push(
                     removed_cases=removed_cases,
                     reason=reason,
                     revision=account.next_job_revision(job_id),
+                    **scope,
                 )
             finally:
                 run.sent.set()

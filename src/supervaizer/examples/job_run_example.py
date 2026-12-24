@@ -30,14 +30,17 @@ def register_job_run_example(controller: Controller, agent_slug: str) -> None:
     cases: dict[str, CaseSnapshot] = {}
     stopped: set[str] = set()
 
-    async def push_case(job_id: str) -> None:
+    async def push_case(request: ActionRequest) -> None:
+        job_id = request.job_id or ""
         account = controller.account
         assert account is not None  # start_job_run refuses to start without one
         # Send the full snapshot each time: Studio resets the fields left out.
+        # An outbound controller posts to the workspace of the job (None: HTTP).
         await account.push_job_update(
             job_id,
             cases=[cases[job_id]],
             revision=account.next_job_revision(job_id),
+            workspace=account.job_workspace(request),
         )
 
     async def start(request: ActionRequest) -> ActionResult:
@@ -54,12 +57,12 @@ def register_job_run_example(controller: Controller, agent_slug: str) -> None:
                 case.steps.append(
                     StepSnapshot(id=name, activity="operation", status="completed")
                 )
-                await push_case(job_id)
+                await push_case(request)
             # A stop can answer while the push above is on its way.
             if job_id in stopped:
                 return
             case.status = "completed"
-            await push_case(job_id)
+            await push_case(request)
 
         stopped.discard(job_id)
         return start_job_run(controller, request, work)
@@ -73,7 +76,7 @@ def register_job_run_example(controller: Controller, agent_slug: str) -> None:
             # The last case state goes out before the answer: after it, Studio
             # can refuse every push of this job.
             try:
-                await push_case(job_id)
+                await push_case(request)
             except JobFinalError:
                 pass  # Studio already closed the job.
         # The stop answer carries the final state of the job.
