@@ -1091,14 +1091,14 @@ A job runs in the workspace of its mission. With a workspace grant, that is not 
 - `start_job_run`, the job end that the SDK reports, and `RuleCheckpointGate.from_job_start` read the slug from the request. Build `ChatReply(..., workspace=account.job_workspace(request))`. For the rule checkpoint of your own code, `account.workspace_headers(slug)` gives the headers.
 - A controller with a public URL omits `workspace=`: its posts do not change. `account.job_workspace(request)` returns None for it.
 - Registration, `supervaizer.effect` (`StudioEventSink`), context reads, agent reads and telemetry stay on the account workspace. `send_event` raises `ValueError` when `workspace=` comes with another event type.
-- Consumption: `report_consumption` does not read the workspace of a job. For a job of a guest workspace, an outbound host passes `workspace_id=`, the slug of that workspace.
+- Consumption: `report_consumption` does not read the workspace of a job. For a job of a guest workspace, an outbound host passes `workspace_id=account.job_workspace(request)`, which is a checked slug. `report_consumption` itself checks only that `workspace_id` is not blank, not its form, as before this change: the value goes into the address as it is.
 - The [revision counter](#job-revision) of a job stays keyed by the account workspace: one job has one counter, whatever workspace its pushes go to.
 - A workspace slug can change in Studio while a job runs. A post with the old slug gets HTTP 400 (`workspace header is invalid.`). Take the slug again from the next request of the job: `job.stop`, `job.message` and `job.sync` carry `workspace.slug`.
 
 ### Upgrade an outbound host
 
 - Pass `workspace=` to every job, case and chat post, and to `ChatReply`. Keep the slug of each job from its `job.start` (`account.job_workspace(request)`), and update it from the later requests of the job.
-- A post without a valid workspace raises `JobWorkspaceError`, a subclass of `ValueError`. The field-limit errors of the chat posts are plain `ValueError`. Catch `JobWorkspaceError` first to tell the two apart. Nothing was sent, so do not retry the same post without a workspace.
+- A post without a valid workspace raises `JobWorkspaceError`, a subclass of `ValueError`. A field-limit error of a chat post is a pydantic `ValidationError`: also a subclass of `ValueError`, but never a `JobWorkspaceError`. Catch `JobWorkspaceError` first to tell the two apart. Nothing was sent: do not retry the post without a workspace. A retry with a valid workspace works, also a `Case.start` with the same `case_id`, because a refused start creates no case.
 - An override of `Account.send_event` or `send_event_sync` with the old two arguments `(sender, event)` fails on an outbound account (`TypeError`), and it fails the mypy override check. Add `*, workspace: str | None = None` and pass it on.
 
 ### Cases sent with the `Case` API

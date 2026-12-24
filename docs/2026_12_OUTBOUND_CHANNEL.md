@@ -73,7 +73,7 @@ reason = await channel.run()  # until channel.stop() or a final close code
 | Handlers | Use `async def`. A blocking handler stops the heartbeat and the deadlines. |
 | Dedupe store | `DedupeStore` has `async get(key)` and `async put(key, response, ttl_seconds)`. Keys are strings and responses hold JSON types only. |
 | Job revision | Pass `account.next_job_revision(job_id)` as `revision` to each job push. |
-| Job workspace | Pass `workspace=account.job_workspace(request)` to each job, case and chat post. Without a valid slug the SDK raises `JobWorkspaceError` (a `ValueError`) and sends nothing. Pass `workspace_id=` to `report_consumption` for a job of a guest workspace. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job) and [Upgrade an outbound host](2026_05_SUPERVAIZER.md#upgrade-an-outbound-host). |
+| Job workspace | Pass `workspace=account.job_workspace(request)` to each job, case and chat post. Without a valid slug the SDK raises `JobWorkspaceError` (a `ValueError`) and sends nothing. For a job of a guest workspace, pass `workspace_id=account.job_workspace(request)` to `report_consumption`: it does not check the form of `workspace_id` itself. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job) and [Upgrade an outbound host](2026_05_SUPERVAIZER.md#upgrade-an-outbound-host). |
 | State | `channel.set_state("degraded", "reason")` and `channel.set_state("ready")`. Studio refuses `job.start` while degraded. The reason is cut at 500 characters; you can pass an exception. |
 | Private key | Pass `private_key=` to `Controller` for encrypted job parameters. The registration then carries the public key. |
 
