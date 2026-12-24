@@ -56,7 +56,7 @@ def targets(route: respx.Route) -> list[tuple[str, str, str]]:
 
 
 async def start(account: Any, sync: bool, **kwargs: Any) -> Case:
-    fields = dict(job_id="job-1", name="c", account=account, description="d")
+    fields = {"job_id": "job-1", "name": "c", "account": account, "description": "d"}
     if sync:
         return Case.start_sync(case_id=str(uuid4()), **fields, **kwargs)
     return await Case.start(case_id=str(uuid4()), **fields, **kwargs)
