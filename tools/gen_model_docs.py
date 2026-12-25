@@ -59,8 +59,8 @@ import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
-from typing import Any, Union
+from types import ModuleType, UnionType
+from typing import Any, Union, get_args, get_origin
 
 from pydantic import BaseModel
 from rich import print
@@ -262,88 +262,22 @@ def clean_type_string(type_str: str) -> str:
     return type_str
 
 
+def _format_type(type_: Any) -> str:
+    """Format a type as inline code. A union leaves out None: the default shows it."""
+    if get_origin(type_) in (Union, UnionType):
+        return " \\| ".join(
+            f"`{arg if '[' in str(arg) else getattr(arg, '__name__', arg)}`"
+            for arg in get_args(type_)
+            if arg is not type(None)
+        )
+    return f"`{clean_type_string(str(type_))}`"
+
+
 def get_model_fields(model: type[BaseModel]) -> list[tuple[str, str, str, str]]:
     fields = getattr(model, "model_fields", {})
     result: list[tuple[str, str, str, str]] = []
     for name, field in fields.items():
-        # Try to get type/annotation consistently across pydantic versions
-        type_obj = getattr(field, "annotation", None) or getattr(field, "type_", None)
-
-        # Format type string properly
-        if (
-            type_obj is not None
-            and hasattr(type_obj, "__origin__")
-            and getattr(type_obj, "__origin__", None) is Union
-        ) or (
-            type_obj is not None
-            and hasattr(type_obj, "__args__")
-            and type(type_obj).__name__ == "UnionType"
-        ):
-            # Handle Union types (e.g., str | None)
-            type_args = getattr(type_obj, "__args__", [])
-            type_parts = []
-            non_none_types = []
-            for arg in type_args:
-                if arg is type(None):
-                    # Skip None types, we'll handle them via default value
-                    continue
-                else:
-                    # Handle complex types like list[str]
-                    arg_str = str(arg)
-                    if "[" in arg_str and "]" in arg_str:
-                        # Complex type like list[str], dict[str, int], etc.
-                        non_none_types.append(f"`{arg_str}`")
-                    else:
-                        non_none_types.append(
-                            f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                        )
-
-            # If we have non-None types, use them; otherwise fall back to original logic
-            if non_none_types:
-                type_str = " \\| ".join(non_none_types)
-            else:
-                # Fallback to original logic if no non-None types found
-                for arg in type_args:
-                    if arg is type(None):
-                        type_parts.append("`None`")
-                    else:
-                        # Handle complex types like list[str]
-                        arg_str = str(arg)
-                        if "[" in arg_str and "]" in arg_str:
-                            # Complex type like list[str], dict[str, int], etc.
-                            type_parts.append(f"`{arg_str}`")
-                        else:
-                            type_parts.append(
-                                f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                            )
-                type_str = " \\| ".join(type_parts)
-        elif type_obj is not None and str(type_obj).startswith("typing.Union"):
-            # Handle older Union syntax
-            type_str = (
-                str(type_obj)
-                .replace("typing.Union[", "")
-                .replace("]", "")
-                .replace(", ", " | ")
-            )
-            # Add backticks around each type
-            type_parts = type_str.split(" | ")
-            type_parts = [f"`{part.strip()}`" for part in type_parts]
-            type_str = " \\| ".join(type_parts)
-        elif type_obj is not None and str(type_obj).startswith("typing.Optional"):
-            # Handle Optional types (which are Union[T, None])
-            inner_type = str(type_obj).replace("typing.Optional[", "").replace("]", "")
-            cleaned_inner_type = clean_type_string(inner_type)
-            type_str = f"`{cleaned_inner_type}` | `None`"
-        else:
-            # Handle generic types and other types
-            type_str_raw = str(type_obj)
-            if "[" in type_str_raw and "]" in type_str_raw:
-                # Complex type like list[str], dict[str, int], etc.
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
-            else:
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
+        type_str = _format_type(field.annotation)
 
         # Required detection compatible with pydantic v1/v2
         required: bool
@@ -423,83 +357,7 @@ def get_dataclass_fields(model: Any) -> list[tuple[str, str, str, str]]:
     fields = getattr(model, "__dataclass_fields__", {})
     result = []
     for name, field in fields.items():
-        type_ = getattr(field, "type", str)
-
-        # Format type string properly
-        if (
-            type_ is not None
-            and hasattr(type_, "__origin__")
-            and getattr(type_, "__origin__", None) is Union
-        ) or (
-            type_ is not None
-            and hasattr(type_, "__args__")
-            and type(type_).__name__ == "UnionType"
-        ):
-            # Handle Union types (e.g., str | None)
-            type_args = getattr(type_, "__args__", [])
-            type_parts = []
-            non_none_types = []
-            for arg in type_args:
-                if arg is type(None):
-                    # Skip None types, we'll handle them via default value
-                    continue
-                else:
-                    # Handle complex types like list[str]
-                    arg_str = str(arg)
-                    if "[" in arg_str and "]" in arg_str:
-                        # Complex type like list[str], dict[str, int], etc.
-                        non_none_types.append(f"`{arg_str}`")
-                    else:
-                        non_none_types.append(
-                            f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                        )
-
-            # If we have non-None types, use them; otherwise fall back to original logic
-            if non_none_types:
-                type_str = " \\| ".join(non_none_types)
-            else:
-                # Fallback to original logic if no non-None types found
-                for arg in type_args:
-                    if arg is type(None):
-                        type_parts.append("`None`")
-                    else:
-                        # Handle complex types like list[str]
-                        arg_str = str(arg)
-                        if "[" in arg_str and "]" in arg_str:
-                            # Complex type like list[str], dict[str, int], etc.
-                            type_parts.append(f"`{arg_str}`")
-                        else:
-                            type_parts.append(
-                                f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                            )
-                type_str = " \\| ".join(type_parts)
-        elif type_ is not None and str(type_).startswith("typing.Union"):
-            # Handle older Union syntax
-            type_str = (
-                str(type_)
-                .replace("typing.Union[", "")
-                .replace("]", "")
-                .replace(", ", " | ")
-            )
-            # Add backticks around each type
-            type_parts = type_str.split(" | ")
-            type_parts = [f"`{part.strip()}`" for part in type_parts]
-            type_str = " \\| ".join(type_parts)
-        elif type_ is not None and str(type_).startswith("typing.Optional"):
-            # Handle Optional types (which are Union[T, None])
-            inner_type = str(type_).replace("typing.Optional[", "").replace("]", "")
-            cleaned_inner_type = clean_type_string(inner_type)
-            type_str = f"`{cleaned_inner_type}` | `None`"
-        else:
-            # Handle generic types and other types
-            type_str_raw = str(type_)
-            if "[" in type_str_raw and "]" in type_str_raw:
-                # Complex type like list[str], dict[str, int], etc.
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
-            else:
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
+        type_str = _format_type(field.type)
 
         required = (
             field.default is dataclasses.MISSING
