@@ -90,8 +90,6 @@ agent = Agent(
     name="Research Agent",
     version="1.0.0",
     registration=registration,
-    # v1 fields may still exist during transition in older agents,
-    # but new v2 agents should model Studio operation through v2.
 )
 ```
 
@@ -267,7 +265,7 @@ registration = build_agent_registration(
     agent_id="research-agent",
     agent_slug="research-agent",
     display_name="Research Agent",
-    agent_card_url="/.well-known/agents/v1.0.0/research-agent_agent.json",
+    agent_card_url="/.well-known/agents/research-agent_agent.json",
     controller_url="/a2a",
     a2ui_catalog_version="research-agent.2026-09-29",
     rule_checkpoints={

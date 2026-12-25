@@ -133,7 +133,7 @@ A registration can carry the optional `ag_ui_version` field, so an agent can lat
 curl https://your-server/.well-known/agents.json
 
 # Agent card
-curl https://your-server/.well-known/agents/v1.0.0/myagent_agent.json
+curl https://your-server/.well-known/agents/myagent_agent.json
 ```
 
 With a running controller, the A2A routes are listed under the `Protocol A2A` tag in the Swagger UI at `http://127.0.0.1:8000/docs`.
