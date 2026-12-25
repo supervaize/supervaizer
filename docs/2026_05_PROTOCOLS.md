@@ -122,33 +122,9 @@ SUPERVAIZER does not render A2UI. The controller transports A2UI documents throu
 
 ## Agent-User Interaction (AG-UI) Protocol
 
-AG-UI is the [Agent-User Interaction Protocol](https://docs.ag-ui.com/introduction). It is an event-based protocol for connecting agent backends to user-facing applications when the interaction is live, streaming, and bidirectional.
+[AG-UI](https://docs.ag-ui.com/introduction) is an event protocol for live, streaming agent-user sessions. It is **not** a runtime in Supervaizer: Studio operates agents through A2A actions, A2UI surface documents, and `job.sync` snapshots.
 
-Useful source links:
-
-- [AG-UI documentation](https://docs.ag-ui.com/introduction)
-- [AG-UI core architecture](https://docs.ag-ui.com/concepts/architecture)
-- [AG-UI agents concept](https://docs.ag-ui.com/concepts/agents)
-- [AG-UI GitHub repository](https://github.com/ag-ui-protocol/ag-ui)
-
-AG-UI is a good fit for:
-
-- streaming assistant messages and partial outputs
-- exposing tool calls and tool results while they happen
-- synchronizing live agent state into a frontend
-- collaborative chat-style workflows
-- interrupt, approval, or live human-in-the-loop interactions
-
-In the Supervaizer MVP, AG-UI is **not** the runtime used for Studio job management. Studio currently operates agents through A2A JSON-RPC actions, A2UI surface documents, and `job.sync` snapshots. The v2 registration has an optional `ag_ui_version` field so an agent can later advertise a compatible AG-UI runtime without changing the rest of the v2 contract.
-
-The intended division is:
-
-| Need                                                             | Use            |
-| ---------------------------------------------------------------- | -------------- |
-| Discover an agent and call controller methods                    | A2A            |
-| Render a stable Studio form, dashboard, detail view, or workflow | A2UI           |
-| Run a live streaming agent-user session                          | AG-UI          |
-| Persist and reconcile Studio operational state                   | Supervaizer |
+A registration can carry the optional `ag_ui_version` field, so an agent can later advertise an AG-UI runtime without a change to the rest of the contract.
 
 ### A2A Examples
 
