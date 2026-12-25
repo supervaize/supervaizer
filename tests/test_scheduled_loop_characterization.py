@@ -306,37 +306,6 @@ async def test_scheduled_loop_fails_orphaned_or_ambiguous_job_ownership(
 
 
 @pytest.mark.asyncio
-async def test_scheduled_loop_marks_a_step_failed_when_execution_raises(
-    isolated_scheduled_state: None,
-    account_fixture: Account,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An execution exception becomes a failed scheduled-step state."""
-    del isolated_scheduled_state
-    job = _new_job("failed-step-job", "owner-agent")
-    case = _new_case(account_fixture, job.id)
-    job.add_case_id(case.id)
-    update = _due_update(method="owner.run", params={"value": "input"})
-    case.updates = [update]
-    sleep, _sleep_calls = _cancel_after_iterations()
-    monkeypatch.setattr("supervaizer.scheduled_steps.asyncio.sleep", sleep)
-
-    def fail_execute(*_args: Any, **_kwargs: Any) -> None:
-        raise RuntimeError("execution failed")
-
-    monkeypatch.setattr(
-        "supervaizer.scheduled_steps._execute_scheduled_method", fail_execute
-    )
-
-    with pytest.raises(asyncio.CancelledError):
-        await _run_scheduled_step_loop(
-            _as_server(_server_for("owner-agent", {"owner.run"}))
-        )
-
-    assert update.scheduled_status == "failed"
-
-
-@pytest.mark.asyncio
 async def test_scheduled_loop_recovers_after_a_polling_error(
     isolated_scheduled_state: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

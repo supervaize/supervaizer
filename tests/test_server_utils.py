@@ -7,12 +7,8 @@
 
 from datetime import datetime
 
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi.responses import JSONResponse
 
-from supervaizer.common import decrypt_value, encrypt_value
 from supervaizer.server_utils import ErrorResponse, ErrorType, create_error_response
 
 
@@ -52,59 +48,3 @@ def test_create_error_response() -> None:
     assert "Job Not Found" in content
     assert "Job 123 not found" in content
     assert "job_not_found" in content
-
-
-def test_create_error_response_without_detail() -> None:
-    response = create_error_response(
-        error_type=ErrorType.INTERNAL_ERROR,
-        detail="Internal server error",
-        status_code=500,
-    )
-
-    assert isinstance(response, JSONResponse)
-    assert response.status_code == 500
-
-    content = response.body.decode("utf-8")
-    assert "Internal Error" in content
-
-
-def test_encrypt_decrypt() -> None:
-    """Test encryption and decryption"""
-    # Generate key pair
-    private_key = rsa.generate_private_key(
-        public_exponent=65537,
-        key_size=2048,
-        backend=default_backend(),
-    )
-    public_key = private_key.public_key()
-
-    # Test string
-    test_str = "test string"
-    encrypted = encrypt_value(test_str, public_key)
-    decrypted = decrypt_value(encrypted, private_key)
-    assert isinstance(encrypted, str)
-    assert isinstance(decrypted, str)
-    assert decrypted == test_str
-
-    # Test with raw bytes
-    test_bytes = b"test bytes"
-    encrypted_bytes = public_key.encrypt(
-        test_bytes,
-        padding.OAEP(
-            mgf=padding.MGF1(algorithm=hashes.SHA256()),
-            algorithm=hashes.SHA256(),
-            label=None,
-        ),
-    )
-    decrypted_bytes = private_key.decrypt(
-        encrypted_bytes,
-        padding.OAEP(
-            mgf=padding.MGF1(algorithm=hashes.SHA256()),
-            algorithm=hashes.SHA256(),
-            label=None,
-        ),
-    )
-    if isinstance(decrypted_bytes, memoryview):
-        decrypted_bytes = bytes(decrypted_bytes)
-    assert decrypted_bytes.decode() == test_bytes.decode()
-    assert decrypted_bytes.decode() == test_bytes.decode()

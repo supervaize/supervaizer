@@ -60,16 +60,6 @@ def temp_script() -> Generator[str, None, None]:
     os.unlink(f.name)
 
 
-@pytest.fixture
-def mock_examples_dir() -> Generator[str, None, None]:
-    """Mock the examples directory."""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        examples_dir = Path(temp_dir)
-        example_file = examples_dir / "a2a-controller.py"
-        example_file.write_text("# Example controller")
-        yield str(examples_dir)
-
-
 class TestCLIStart:
     def test_start_with_missing_script(self, runner: CliRunner) -> None:
         result = runner.invoke(app, ["start", "nonexistent.py"])
@@ -240,7 +230,7 @@ class TestCLIInstall:
         with (
             patch("os.path.exists", return_value=False),
             patch("supervaizer.cli.Path") as mock_path_class,
-            patch("shutil.copy") as _mock_copy,
+            patch("shutil.copy") as mock_copy,
         ):
             # Create proper mock chain
             mock_examples_dir = Mock()
@@ -259,6 +249,7 @@ class TestCLIInstall:
 
             assert result.exit_code == 0
             assert f"Success: Created an example file at {custom_path}" in result.stdout
+            mock_copy.assert_called_once()
 
     def test_scaffold_template_is_a_working_v2_agent(
         self, monkeypatch: pytest.MonkeyPatch
@@ -334,37 +325,6 @@ class TestCLIInstall:
             assert result.exit_code == 1
             assert "Error: Example file not found" in result.stdout
 
-    def test_scaffold_uses_environment_defaults(self, runner: CliRunner) -> None:
-        """Test that scaffold command properly handles output path and force options."""
-        with (
-            patch("os.path.exists", return_value=False),
-            patch("supervaizer.cli.Path") as mock_path_class,
-            patch("shutil.copy") as mock_copy,
-        ):
-            # Create proper mock chain
-            mock_examples_dir = Mock()
-            mock_example_file = Mock()
-            mock_example_file.exists.return_value = True
-
-            mock_file_path = Mock()
-            mock_parent1 = Mock()
-
-            mock_path_class.return_value = mock_file_path
-            mock_file_path.parent = mock_parent1
-            mock_parent1.__truediv__ = Mock(return_value=mock_examples_dir)
-            mock_examples_dir.__truediv__ = Mock(return_value=mock_example_file)
-
-            # Test with custom output path
-            result = runner.invoke(
-                app, ["scaffold", "--output-path", "custom_script.py"]
-            )
-
-            assert result.exit_code == 0
-            assert (
-                "Success: Created an example file at custom_script.py" in result.stdout
-            )
-            mock_copy.assert_called_once()
-
 
 class TestCLIApp:
     def test_app_help(self, runner: CliRunner) -> None:
@@ -386,19 +346,6 @@ class TestCLIApp:
 
         assert result.exit_code == 0
         assert "Scaffold commands for creating project files" in str(result.stdout)
-
-
-@patch("supervaizer.cli.app")
-def test_main_execution(mock_app: Mock) -> None:
-    """Test main execution when module is run directly."""
-    # Import the module to trigger the if __name__ == "__main__" block
-    import importlib
-
-    import supervaizer.cli
-
-    # Reload to trigger main execution
-    with patch("sys.argv", ["cli.py"]):
-        importlib.reload(supervaizer.cli)
 
     # Note: We can't easily test the actual execution due to typer's nature,
     # but we can verify the structure is correct

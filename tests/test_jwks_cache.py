@@ -88,12 +88,6 @@ def warnings(mocker: MockerFixture) -> list[tuple[Any, ...]]:
     return logged
 
 
-def test_the_limits_allow_a_rotation_without_a_restart() -> None:
-    assert authorization.JWKS_KEY_MAX_AGE_SECONDS == 300
-    assert authorization.JWKS_KEY_STALE_GRACE_SECONDS == 900
-    assert authorization.JWKS_RETRY_SECONDS == 30
-
-
 def test_the_age_does_not_follow_the_wall_clock() -> None:
     assert authorization._clock is time.monotonic
 

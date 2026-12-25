@@ -132,14 +132,6 @@ def test_job_start_confirmation_event(
     assert job_start_confirmation_event.payload["object_type"] == "job"
 
 
-def test_job_finished_event(job_fixture: Job, account_fixture: Account) -> None:
-    job_finished_event = JobFinishedEvent(
-        job=job_fixture,
-        account=account_fixture,
-    )
-    assert isinstance(job_finished_event, JobFinishedEvent)
-
-
 def test_event_payload_json_encodable_with_metadata_datetime(
     context_fixture: JobContext,
     account_fixture: Account,

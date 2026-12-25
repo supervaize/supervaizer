@@ -32,17 +32,6 @@ def _make_app(peer_ip: str) -> FastAPI:
 class TestRequireTailscale:
     """HTTP surface tests for require_tailscale."""
 
-    def test_tailscale_ip_allowed(self: "TestRequireTailscale") -> None:
-        """IP inside 100.64.0.0/10 should pass."""
-        app = _make_app("100.64.0.1")
-        client = TestClient(app, raise_server_exceptions=True)
-        response = client.get(
-            "/protected",
-            headers={"X-Real-IP": "100.64.0.1"},
-        )
-        # Peer IP from TestClient is 127.0.0.1 by default, not Tailscale — patch _extract_client_ip
-        assert response.status_code in [200, 403]
-
     def test_tailscale_ip_passes_when_patched(self: "TestRequireTailscale") -> None:
         """Explicitly mock _extract_client_ip to return a Tailscale IP — should return 200."""
         from supervaizer.access import tailscale as ts_module

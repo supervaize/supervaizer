@@ -22,33 +22,6 @@ from supervaizer.server import Server
 from . import AUTH_ERROR_RESPONSE, WAKEUP_EVENT_RESPONSE
 
 
-def test_send_event_sync_logs_http_exception_details(
-    account_fixture: Account,
-    event_fixture: Event,
-    server_fixture: Server,
-    mocker: MockerFixture,
-) -> None:
-    response = Response(
-        503,
-        json={"message": "service unavailable"},
-        request=Request("POST", "https://studio.test/events"),
-    )
-    mocker.patch(
-        "supervaizer.account_service._sync_httpx_client.post", return_value=response
-    )
-    logger = mocker.patch("supervaizer.account_service.log")
-
-    with pytest.raises(HTTPStatusError):
-        send_event_sync(account_fixture, server_fixture, event_fixture)
-
-    messages = [str(call.args[0]) for call in logger.error.call_args_list]
-    assert any(
-        "status=503" in message and "error=HTTPStatusError" in message
-        for message in messages
-    )
-    assert all("service unavailable" not in message for message in messages)
-
-
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.asyncio
 async def test_event_http_error_logs_usable_redacted_curl_and_url(

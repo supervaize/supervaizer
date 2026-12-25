@@ -228,44 +228,6 @@ def test_case_node_callable(
     assert "supervaizer_form" in (update.payload or {})
 
 
-def test_case_node_callable_with_multiple_args(
-    case_node_start_call: CaseNode,
-) -> None:
-    """Test CaseNode callable with multiple arguments."""
-    attempt = 1
-    call_id = "call_123"
-    update = case_node_start_call(attempt=attempt, call_id=call_id)
-
-    assert isinstance(update, CaseNodeUpdate)
-    assert update.name == f"📞 Starting Outgoing Call (Try #{attempt})"
-    assert update.cost == 0.0
-    assert update.payload is not None
-    assert update.payload.get("attempt") == attempt
-    assert update.payload.get("call_id") == call_id
-
-
-def test_case_node_callable_with_error(
-    case_node_update_call_failed: CaseNode,
-) -> None:
-    """Test CaseNode callable that includes error in CaseNodeUpdate."""
-
-    class MockCall:
-        cost = 5.0
-
-    call = MockCall()
-    attempt = 2
-    error = "Connection failed"
-    update = case_node_update_call_failed(call=call, attempt=attempt, error=error)
-
-    assert isinstance(update, CaseNodeUpdate)
-    assert update.name == f"❌ Call Failed (Try #{attempt})"
-    assert update.cost == 5.0
-    assert update.error == error
-    assert update.payload is not None
-    assert update.payload.get("status") == "failed"
-    assert update.payload.get("error") == error
-
-
 def test_case_nodes_instantiation(
     case_nodes_all_steps: CaseNodes,
 ) -> None:
@@ -349,40 +311,6 @@ def test_case_node_different_types() -> None:
         assert isinstance(node, CaseNode)
         assert node.type == node_type
         assert node.name == f"test_{node_type.value}"
-
-
-def test_case_node_with_complex_factory(
-    case_node_update_call_completed: CaseNode,
-) -> None:
-    """Test CaseNode with complex factory function that takes multiple parameters."""
-
-    class MockCall:
-        call_id = "call_456"
-        cost = 10.5
-
-    call = MockCall()
-    call_status = "ended"
-    duration_seconds = 120.5
-    extracted_values = {"name": "John", "email": "john@example.com"}
-    metadata = {"key": "value"}
-
-    update = case_node_update_call_completed(
-        call=call,
-        call_status=call_status,
-        duration_seconds=duration_seconds,
-        extracted_values=extracted_values,
-        metadata=metadata,
-    )
-
-    assert isinstance(update, CaseNodeUpdate)
-    assert update.name == "✅ Call Completed Successfully"
-    assert update.cost == 10.5
-    assert update.payload is not None
-    assert update.payload.get("call_id") == "call_456"
-    assert update.payload.get("call_status") == call_status
-    assert update.payload.get("duration_seconds") == duration_seconds
-    assert update.payload.get("extracted_values") == extracted_values
-    assert update.payload.get("metadata") == metadata
 
 
 def test_case_node_update_registration_info_includes_upsert() -> None:

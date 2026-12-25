@@ -20,11 +20,6 @@ from supervaizer.telemetry import (
 )
 
 
-def test_account(account_fixture: Account) -> None:
-    assert isinstance(account_fixture, Account)
-    assert account_fixture.workspace_id == "o34Z484gY9Nxz8axgTAdiH"
-
-
 def test_account_api_headers(account_fixture: Account) -> None:
     apikey = account_fixture.api_key
     assert account_fixture.api_headers == {
@@ -40,12 +35,6 @@ def test_account_url_event(account_fixture: Account) -> None:
         account_fixture.url_event
         == f"{apiurl}/w/o34Z484gY9Nxz8axgTAdiH/api/v1/ctrl-events/"
     )
-
-
-def test_account_api_url_w_v1(account_fixture: Account) -> None:
-    """Test the api_url_w_v1 property."""
-    expected = f"{account_fixture.api_url}/w/{account_fixture.workspace_id}/api/v1"
-    assert account_fixture.api_url_w_v1 == expected
 
 
 def test_account_api_url_team(account_fixture: Account) -> None:

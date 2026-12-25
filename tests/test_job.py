@@ -111,24 +111,6 @@ def test_job_error_response(job_fixture: Job) -> None:
     assert isinstance(job.finished_at, datetime)
 
 
-def test_job_human_request(job_fixture: Job) -> None:
-    job = job_fixture
-    assert job.status == EntityStatus.IN_PROGRESS
-    job_id = job.id
-    response = JobResponse(
-        job_id=job_id,
-        status=EntityStatus.AWAITING,
-        message="Need human input",
-        payload={"question": "What next?"},
-    )
-
-    job.add_response(response)
-
-    assert job.status == EntityStatus.AWAITING
-    assert job.finished_at is None
-    assert job.payload == {"question": "What next?"}
-
-
 def test_job_status_transitions(job_fixture: Job) -> None:
     assert job_fixture.status == EntityStatus.IN_PROGRESS
 
@@ -265,14 +247,3 @@ def test_job_registration_info_includes_metadata(context_fixture: JobContext) ->
     job = Job.new(job_context=context_fixture, agent_name="test-agent", metadata=meta)
     info = job.registration_info
     assert info["metadata"] == {"campaign_id": "c1", "phase": "interviews"}
-
-
-def test_job_new_accepts_metadata(context_fixture: JobContext) -> None:
-    """Job.new() passes metadata through to the Job instance."""
-    meta = {"campaign_id": "c1", "scenario": "hr_screening"}
-    job = Job.new(
-        job_context=context_fixture,
-        agent_name="test-agent",
-        metadata=meta,
-    )
-    assert job.metadata == meta

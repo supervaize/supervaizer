@@ -751,23 +751,6 @@ def test_check_pyproject_toml_stops_before_fourth_parent(
     show_help.assert_called_once_with()
 
 
-@pytest.mark.parametrize("module", [plan, up, down, status])
-@pytest.mark.parametrize(
-    ("platform", "expected"),
-    [
-        ("cloud-run", "us-central1"),
-        ("aws-app-runner", "us-east-1"),
-        ("do-app-platform", "nyc3"),
-        ("unknown", "us-central1"),
-    ],
-)
-def test_default_region_helpers_keep_existing_platform_and_unknown_defaults(
-    module: ModuleType, platform: str, expected: str
-) -> None:
-    helper: Callable[[str], str] = module._get_default_region
-    assert helper(platform) == expected
-
-
 @pytest.mark.parametrize("module", [plan, up])
 def test_generated_image_tag_uses_service_environment_and_short_git_sha(
     module: ModuleType, mocker: MockerFixture

@@ -97,13 +97,6 @@ class TestPersistenceOptional:
 
 
 class TestStorageManager:
-    def test_storage_manager_init(self, temp_db_path: str) -> None:
-        """Test StorageManager initialization."""
-        storage = StorageManager(db_path=temp_db_path)
-        assert hasattr(storage, "_lock")
-        assert hasattr(storage, "_db")
-        assert Path(temp_db_path).parent.exists()
-
     def test_save_object(self, storage_manager: StorageManager) -> None:
         test_obj = {"id": "test-123", "name": "Test Object", "status": "active"}
 

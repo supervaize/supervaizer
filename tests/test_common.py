@@ -70,20 +70,6 @@ def test_api_success_basic() -> None:
     assert str(success) == json_str
 
 
-def test_api_error_basic() -> None:
-    """Test basic ApiError functionality"""
-    error = ApiError(message="error message", detail={"error": "details"}, code="400")
-
-    assert error.message == "error message"
-    assert error.detail == {"error": "details"}
-    assert error.code == "400"
-
-    # Verify JSON serialization
-    json_data = json.loads(error.json_return)
-    assert json_data["message"] == "error message"
-    assert json_data["detail"] == {"error": "details"}
-
-
 def test_api_error_with_exception() -> None:
     test_exception = ValueError("test error")
     error = ApiError(message="error occurred", exception=test_exception)

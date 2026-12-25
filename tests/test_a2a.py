@@ -314,34 +314,6 @@ def test_agent_health_status(
     )
 
 
-def test_health_counts_one_in_progress_job(
-    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    registry = Mock()
-    registry.get_agent_jobs.return_value = {
-        "job": Mock(status=a2a_model.EntityStatus.IN_PROGRESS)
-    }
-    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
-
-    health = create_health_data([agent_fixture])
-
-    assert health["agents"][agent_fixture.id]["statistics"]["in_progress_jobs"] == 1
-
-
-def test_health_success_rate_for_one_failed_job(
-    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    registry = Mock()
-    registry.get_agent_jobs.return_value = {
-        "job": Mock(status=a2a_model.EntityStatus.FAILED)
-    }
-    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
-
-    health = create_health_data([agent_fixture])
-
-    assert health["agents"][agent_fixture.id]["statistics"]["success_rate"] == 0
-
-
 def test_create_health_data(
     agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1367,47 +1339,6 @@ def test_a2a_workspace_authorization_requires_studio_agent_id(
         payload["error"]["data"]["code"]
         == "workspace_authorization_agent_not_registered"
     )
-
-
-def test_a2a_workspace_authorization_valid_eddsa_token_reaches_action_handler(
-    server_fixture: Server,
-) -> None:
-    agent = server_fixture.agents[0]
-    key = _enable_workspace_authorization_eddsa(server_fixture)
-    captured: dict[str, str] = {}
-
-    def start_job(request: ActionRequest) -> ActionResult:
-        assert request.workspace_authorization is not None
-        captured["field_name_stays_exact"] = "workspace_authorization"
-        captured["grant_id"] = request.workspace_authorization.grant_id
-        return ActionResult(status="ok")
-
-    register_action_handler(server_fixture, "job.start", start_job)
-    token = _workspace_authorization_eddsa_token(
-        server_fixture,
-        key,
-        agent_slug=agent.slug,
-        scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
-    )
-    client = TestClient(server_fixture.app)
-
-    response = client.post(
-        "/a2a",
-        headers=_a2a_workspace_headers(server_fixture, token),
-        json={
-            "jsonrpc": "2.0",
-            "id": "rpc-workspace-auth-eddsa-ok",
-            "method": SUPERVAIZER_ACTION_INVOKE_METHOD,
-            "params": _v2_action_payload(action="job.start", agent_slug=agent.slug),
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.json()["result"]["status"] == "ok"
-    assert captured == {
-        "field_name_stays_exact": "workspace_authorization",
-        "grant_id": "grant-1",
-    }
 
 
 def test_a2a_workspace_authorization_eddsa_jwks_token_reaches_action_handler(

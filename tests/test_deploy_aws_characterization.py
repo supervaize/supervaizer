@@ -489,22 +489,6 @@ def test_prepare_registry_propagates_ecr_access_denial(mocker: MockerFixture) ->
     driver.ecr_client.create_repository.assert_not_called()
 
 
-def test_wait_uses_elapsed_time_and_requests_the_selected_service(
-    mocker: MockerFixture,
-) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
-    driver.apprunner_client.describe_service.return_value = {
-        "Service": {"Status": "RUNNING", "ServiceUrl": "https://app.aws"}
-    }
-    mocker.patch.object(aws_app_runner.time, "time", side_effect=[100.0, 101.0])
-
-    assert driver._wait_for_service_ready("arn:service", 5) == "https://app.aws"
-    driver.apprunner_client.describe_service.assert_called_once_with(
-        ServiceArn="arn:service"
-    )
-
-
 def test_status_returns_identity_and_unhealthy_result(mocker: MockerFixture) -> None:
     mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
     driver = AWSAppRunnerDriver("us-east-1", "account")
@@ -551,6 +535,9 @@ def test_plan_preserves_target_settings_and_scoped_resource_names(
         "agent", "prod", "image:next", secrets={"SUPERVAIZER_API_KEY": "test-key"}
     )
 
+    driver.apprunner_client.describe_service.assert_called_once_with(
+        ServiceArn="arn:aws:apprunner:us-east-1:123456789012:service/agent-prod"
+    )
     assert plan.target_port == 8000
     assert plan.project_id == "account"
     assert plan.target_secrets == {"SUPERVAIZER_API_KEY": "test-key"}

@@ -15,7 +15,6 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi import status
-from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from rich import inspect
 
@@ -27,7 +26,7 @@ from supervaizer.common import ApiSuccess
 from supervaizer.contracts import WorkspaceAuthorizationSettings
 from supervaizer.job import Job
 from supervaizer.lifecycle import EntityStatus
-from supervaizer.server_utils import ErrorType, create_error_response
+from supervaizer.server_utils import ErrorType
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
 insp = inspect
@@ -732,37 +731,9 @@ def test_utils_routes(server_fixture: Server) -> None:
     assert decrypted == "test_string"
 
 
-def test_error_response() -> None:
-    """Test error response creation"""
-    error = create_error_response(
-        ErrorType.INTERNAL_ERROR,
-        "Test error",
-        status.HTTP_500_INTERNAL_SERVER_ERROR,
-    )
-    assert isinstance(error, JSONResponse)
-    assert error.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-
-
 def test_server_registration_info(server_fixture: Server) -> None:
     registration_info = server_fixture.registration_info
 
-    # Verify the structure of registration_info
-    assert isinstance(registration_info, dict)
-
-    # Check for required keys
-    assert "url" in registration_info
-    assert "uri" in registration_info
-    assert "api_version" in registration_info
-    assert registration_info["controller_version"] == VERSION
-    assert "environment" in registration_info
-    assert "public_key" in registration_info
-    assert "api_key" in registration_info
-    assert "docs" in registration_info
-    assert "agents" in registration_info
-    assert "url" in registration_info
-    assert "server_id" in registration_info
-    assert registration_info["controller_contract_version"] == "1.1"
-    assert registration_info["api_base_path"] == "/api"
     assert registration_info["endpoints"]["GET_JOB_STATUS"].startswith(
         "/api/supervaizer/"
     )

@@ -151,17 +151,6 @@ def _run(script: str, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_manifest_modules_import_without_server_dependencies(tmp_path: Path) -> None:
-    vendored = tmp_path / "vendored_core"
-    _copy_core(vendored)
-    modules = [
-        f"vendored_core.{_dotted(path)}" for path in MODULES if path != "__version__.py"
-    ]
-    modules.append("vendored_core.__version__")
-    result = _run(_IMPORT_SCRIPT, str(tmp_path), *modules)
-    assert result.returncode == 0, result.stderr
-
-
 def test_import_blocking_catches_a_forbidden_import(tmp_path: Path) -> None:
     (tmp_path / "bad.py").write_text("import loguru\n")
     result = _run(_IMPORT_SCRIPT, str(tmp_path), "bad")
@@ -244,10 +233,7 @@ def test_embedded_controller_dispatches_without_server_dependencies(
     tmp_path: Path,
 ) -> None:
     _copy_core(tmp_path / "vendored_core")
-    modules = [
-        f"vendored_core.{_dotted(path)}" for path in MODULES if path != "__version__.py"
-    ]
-    modules.append("vendored_core.__version__")
+    modules = [f"vendored_core.{_dotted(path)}" for path in MODULES]
     result = subprocess.run(
         [
             sys.executable,

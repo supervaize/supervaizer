@@ -4,10 +4,8 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 from supervaizer.agent import Agent
 from supervaizer.routes import create_agent_route, create_default_routes
@@ -98,14 +96,3 @@ def test_agent_info_route_keeps_its_bound_agent(
     assert response.status_code == 200
     assert response.json()["id"] == agent_fixture.id
     assert response.json()["name"] == agent_fixture.name
-
-
-def test_agent_requires_registration(
-    agent_registration_fixture: object,
-) -> None:
-    with pytest.raises((TypeError, ValidationError, ValueError)):
-        Agent(  # type: ignore[call-arg]
-            name="No Registration",
-            version="1.0.0",
-            description="missing registration",
-        )

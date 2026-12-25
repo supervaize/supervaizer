@@ -17,6 +17,7 @@ from supervaizer.deploy.utils import get_default_region
         ("cloud-run", "us-central1"),
         ("aws-app-runner", "us-east-1"),
         ("do-app-platform", "nyc3"),
+        ("unknown", "us-central1"),
     ],
 )
 def test_provider_default_region(platform: str, region: str) -> None:

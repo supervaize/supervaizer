@@ -8,7 +8,6 @@
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,7 +16,6 @@ from pytest_mock import MockerFixture
 from supervaizer.case import Case, CaseNodeUpdate, Cases
 from supervaizer.examples.hello_world_agent import (
     HITL_POLL_INTERVAL,
-    _job_id_from_params,
     _job_options,
     _wait_for_human_review,
     handle_action,
@@ -147,22 +145,6 @@ def test_human_answer_preserves_job_case_and_fields(
     assert response.job_id == job_id
     assert response.status == EntityStatus.IN_PROGRESS
     assert response.payload == {"case_id": "case-1", "answer": {"approved": True}}
-
-
-@pytest.mark.parametrize(
-    ("params", "expected_job_id"),
-    [
-        ({}, "local-job"),
-        ({"context": SimpleNamespace(job_id="object-job")}, "object-job"),
-        ({"context": {"job_id": "dict-job"}}, "dict-job"),
-        ({"context": {}}, "local-job"),
-    ],
-)
-def test_job_id_from_params_uses_context_when_available(
-    params: dict[str, Any], expected_job_id: str
-) -> None:
-    """The local handler uses object and dictionary job context forms."""
-    assert _job_id_from_params(params) == expected_job_id
 
 
 def test_job_start_defaults_to_one_case_when_count_is_empty(

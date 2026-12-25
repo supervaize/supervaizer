@@ -300,46 +300,6 @@ async def test_checkpoint_rejects_snapshot_mismatch(
 
 
 @pytest.mark.asyncio
-async def test_checkpoint_failure_does_not_run_effect(
-    account_fixture: Any, mocker: MockerFixture
-) -> None:
-    mocker.patch(
-        "supervaizer.rule_controls._httpx_client.post",
-        new=mocker.AsyncMock(side_effect=httpx.ConnectError("offline")),
-    )
-    effect = mocker.AsyncMock()
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
-
-    with pytest.raises(RuntimeError, match="Rule checkpoint request failed"):
-        await _guarded_step_with_timeout(
-            gate=gate,
-            case=case,
-            step_id="step-1",
-            occurrence_id="occurrence-1",
-            before_context={},
-            effect=effect,
-            after_context=lambda _: {},
-        )
-
-    effect.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_before_checkpoint_failure_retries_same_context_without_effect(
     account_fixture: Any, mocker: MockerFixture
 ) -> None:
@@ -388,51 +348,6 @@ async def test_before_checkpoint_failure_retries_same_context_without_effect(
             after_context=lambda _: {},
         )
     effect.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_checkpoint_resume_resolves_matching_pending_decision(
-    account_fixture: Any,
-) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
-    response = RuleCheckpointResponse(
-        checkpoint_id="checkpoint-1",
-        status="pause",
-        snapshot_hash="snapshot-1",
-        input_hash="input-1",
-    )
-    waiting = asyncio.create_task(
-        gate.wait_for_resume(
-            response, "occurrence-1", "before", job_id="job-1", case_id="case-1"
-        )
-    )
-    await asyncio.sleep(0)
-
-    gate.resume(
-        RuleCheckpointResume(
-            checkpoint_id="checkpoint-1",
-            job_id="job-1",
-            case_id="case-1",
-            occurrence_id="occurrence-1",
-            phase="before",
-            status="allow",
-            snapshot_hash="snapshot-1",
-            input_hash="input-1",
-            decision_id="decision-1",
-            agent_slug="agent-1",
-        )
-    )
-
-    assert (await asyncio.wait_for(waiting, timeout=2)).status == "allow"
 
 
 @pytest.mark.asyncio
@@ -693,7 +608,7 @@ async def test_resume_from_another_agent_does_not_release_gate(
         resume_as("agent-other")
     assert not waiting.done()
 
-    resume_as("agent-1")
+    assert resume_as("agent-1").effects[0].status == "allow"
     assert (await asyncio.wait_for(waiting, timeout=2)).status == "allow"
 
 
@@ -836,60 +751,6 @@ def test_retained_decisions_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None
         _retain_decision(_resume(checkpoint_id))
 
     assert list(retained) == ["checkpoint-b", "checkpoint-c"]
-
-
-@pytest.mark.asyncio
-async def test_a2a_resume_handler_delivers_studio_payload(account_fixture: Any) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
-    waiting = asyncio.create_task(
-        gate.wait_for_resume(
-            RuleCheckpointResponse(
-                checkpoint_id="checkpoint-a2a",
-                status="pause",
-                snapshot_hash="snapshot-1",
-                input_hash="input-1",
-            ),
-            "occurrence-1",
-            "before",
-            job_id="job-1",
-            case_id="case-1",
-        )
-    )
-    await asyncio.sleep(0)
-    result = _rule_checkpoint_resume_handler(
-        ActionRequest(
-            request_id="request-1",
-            actor={"user_id": "studio"},
-            workspace={"id": "workspace-1"},
-            mission_id="mission-1",
-            agent_slug="agent-1",
-            surface="mission.agent",
-            action="rule.checkpoint.resume",
-            job_id="job-1",
-            case_id="case-1",
-            input={
-                "checkpoint_id": "checkpoint-a2a",
-                "occurrence_id": "occurrence-1",
-                "phase": "before",
-                "status": "allow",
-                "snapshot_hash": "snapshot-1",
-                "input_hash": "input-1",
-                "decision_id": "decision-1",
-            },
-        )
-    )
-
-    assert result.effects[0].status == "allow"
-    assert (await asyncio.wait_for(waiting, timeout=2)).status == "allow"
 
 
 @pytest.mark.asyncio

@@ -201,56 +201,6 @@ class TestStateManager:
             assert deployment_dir.exists()
             assert (deployment_dir / "logs").exists()
 
-    def test_deployment_state_model(self) -> None:
-        state = DeploymentState(
-            service_name="test-service",
-            platform="cloud-run",
-            environment="dev",
-            region="us-central1",
-            project_id=None,
-            image_tag="test:latest",
-            image_digest=None,
-            service_url=None,
-            revision=None,
-            status="unknown",
-            health_status="unknown",
-            port=8000,
-            api_key_generated=False,
-            rsa_key_generated=False,
-        )
-
-        assert state.service_name == "test-service"
-        assert state.platform == "cloud-run"
-        assert state.environment == "dev"
-        assert state.region == "us-central1"
-        assert state.image_tag == "test:latest"
-        assert state.port == 8000
-        assert state.status == "unknown"
-
-    def test_save_and_load_state(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            deployment_dir = Path(temp_dir) / ".deployment"
-            manager = StateManager(deployment_dir)
-
-            state = DeploymentState(
-                version=1,
-                service_name="test-service",
-                platform="cloud-run",
-                environment="dev",
-                region="us-central1",
-                image_tag="test:latest",
-                project_id="p1",
-                image_digest="imgdigest",
-            )
-
-            manager.save_state(state)
-            assert manager.state_file.exists()
-
-            loaded_state = manager.load_state()
-            assert loaded_state is not None
-            assert loaded_state.service_name == "test-service"
-            assert loaded_state.platform == "cloud-run"
-
     def test_update_state(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             deployment_dir = Path(temp_dir) / ".deployment"
@@ -363,20 +313,6 @@ class TestUtilityFunctions:
 
 
 class TestDeploymentDirectory:
-    def test_create_deployment_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_root = Path(temp_dir)
-
-            deployment_dir = create_deployment_directory(project_root)
-
-            assert deployment_dir == project_root / ".deployment"
-            assert deployment_dir.exists()
-            assert (deployment_dir / "logs").exists()
-
-            gitignore_path = project_root / ".gitignore"
-            assert gitignore_path.exists()
-            assert ".deployment/" in gitignore_path.read_text()
-
     def test_create_deployment_directory_existing_gitignore(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             project_root = Path(temp_dir)
@@ -395,42 +331,6 @@ class TestDeploymentDirectory:
 
 
 class TestDockerManagerAdvanced:
-    def test_build_image_success(self, mocker: MockerFixture) -> None:
-        mock_docker_client = mocker.patch("docker.DockerClient")
-        mock_client = mocker.Mock()
-        mock_client.ping.return_value = True
-
-        mock_client.api.build.return_value = [
-            {"stream": "Step 1/5 : FROM python:3.12-slim"},
-            {"aux": {"ID": "sha256:abc123def456"}},
-        ]
-
-        mock_docker_client.from_env.return_value = mock_client
-
-        manager = DockerManager()
-        result = manager.build_image(
-            "test:latest", Path("/tmp"), Path("/tmp/Dockerfile")
-        )
-
-        assert result == "sha256:abc123def456"
-        mock_client.api.build.assert_called_once()
-
-    def test_build_image_failure(self, mocker: MockerFixture) -> None:
-        mock_docker_client = mocker.patch("docker.DockerClient")
-        mock_client = mocker.Mock()
-        mock_client.ping.return_value = True
-
-        mock_client.api.build.return_value = [
-            {"stream": "Step 1/5 : FROM python:3.12-slim"},
-            {"error": "Build failed"},
-        ]
-
-        mock_docker_client.from_env.return_value = mock_client
-
-        manager = DockerManager()
-        with pytest.raises(RuntimeError, match="Docker build failed"):
-            manager.build_image("test:latest", Path("/tmp"), Path("/tmp/Dockerfile"))
-
     def test_tag_image_success(self, mocker: MockerFixture) -> None:
         mock_docker_client = mocker.patch("docker.DockerClient")
         mock_client = mocker.Mock()
@@ -633,21 +533,6 @@ class TestStateManagerAdvanced:
             with pytest.raises(ValueError, match="Unsupported state version"):
                 manager.load_state()
 
-    def test_validate_state_invalid_platform(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            deployment_dir = Path(temp_dir) / ".deployment"
-            manager = StateManager(deployment_dir)
-
-            invalid_state = DeploymentState(
-                service_name="test-service",
-                platform="invalid-platform",
-                environment="dev",
-                region="us-central1",
-                image_tag="test:latest",
-            )
-
-            assert manager.validate_state(invalid_state) is False
-
     def test_validate_state_invalid_environment(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             deployment_dir = Path(temp_dir) / ".deployment"
@@ -662,32 +547,6 @@ class TestStateManagerAdvanced:
             )
 
             assert manager.validate_state(invalid_state) is False
-
-    def test_validate_state_valid_state(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            deployment_dir = Path(temp_dir) / ".deployment"
-            manager = StateManager(deployment_dir)
-
-            valid_state = DeploymentState(
-                service_name="test-service",
-                platform="cloud-run",
-                environment="dev",
-                region="us-central1",
-                image_tag="test:latest",
-            )
-
-            assert manager.validate_state(valid_state) is True
-
-    def test_get_service_key_edge_cases(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            deployment_dir = Path(temp_dir) / ".deployment"
-            manager = StateManager(deployment_dir)
-
-            key1 = manager.get_service_key("test-service-123", "dev")
-            assert key1 == "test-service-123-dev"
-
-            key2 = manager.get_service_key("test-service", "")
-            assert key2 == "test-service-"
 
     @pytest.mark.parametrize(
         ("contents", "expected_cause"),

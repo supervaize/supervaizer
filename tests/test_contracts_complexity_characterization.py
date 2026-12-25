@@ -8,8 +8,6 @@ import pytest
 from pydantic import ValidationError
 
 from supervaizer.contracts import (
-    RULE_CHECKPOINT_RESUME_ACTION,
-    AgentCapabilities,
     SetupFieldDefinition,
     build_agent_registration,
 )
@@ -33,24 +31,6 @@ def test_unknown_field_types_use_string_rules() -> None:
             "label": "Agent format",
             "type": "agent_specific",
             "validation": {"min": 1},
-        })
-
-
-def test_list_fields_reject_nested_list_item_definitions() -> None:
-    """List fields allow one level of item definitions only."""
-    with pytest.raises(ValidationError, match=r"item fields \['nested'\] cannot"):
-        SetupFieldDefinition.model_validate({
-            "id": "contacts",
-            "label": "Contacts",
-            "type": "list",
-            "item_fields": [
-                {
-                    "id": "nested",
-                    "label": "Nested contacts",
-                    "type": "list",
-                    "item_fields": [{"id": "email", "label": "Email"}],
-                }
-            ],
         })
 
 
@@ -81,16 +61,3 @@ def test_derived_action_collision_keeps_the_first_derived_metadata() -> None:
         (action.id, action.mutating, action.scope)
         for action in registration.capabilities.actions
     ] == [("resource.contacts.list", True, "workspace")]
-
-
-def test_rule_checkpoints_add_the_resume_action() -> None:
-    """Checkpoint support supplies its required resume action."""
-    capabilities = AgentCapabilities.model_validate({
-        "rule_checkpoints": {"phases": ["before"]},
-    })
-
-    assert [action.id for action in capabilities.actions] == [
-        RULE_CHECKPOINT_RESUME_ACTION
-    ]
-    assert capabilities.actions[0].mutating is True
-    assert capabilities.actions[0].scope == "job"

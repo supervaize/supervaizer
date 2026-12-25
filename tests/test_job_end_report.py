@@ -51,7 +51,6 @@ from .fake_studio import (
     mock_events,
     until,
 )
-from .test_core_manifest import MODULES
 
 PUSH = "supervaizer.job.updated"
 
@@ -951,13 +950,6 @@ async def test_the_channel_pushes_the_end_of_a_run(studio: respx.Route) -> None:
     assert response["body"]["result"]["status"] == "ok"
     assert statuses(studio) == ["completed"]
     assert pushes(studio)[0]["revision"] > 0
-
-
-# The copy of the embeddable core
-
-
-def test_the_core_manifest_holds_the_report() -> None:
-    assert "protocol/a2a/job_report.py" in MODULES
 
 
 @pytest.mark.asyncio

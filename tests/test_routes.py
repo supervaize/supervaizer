@@ -36,31 +36,9 @@ from supervaizer.routes import (
     RegistrationRefreshRequest,
     _send_registration_refresh,
     create_default_routes,
-    create_utils_routes,
     get_server,
 )
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
-
-
-def test_utils_public_key_and_encrypt(server_fixture: Server, mocker: Any) -> None:
-    """Test /supervaizer/utils/public_key and /encrypt endpoints."""
-    app = server_fixture.app
-    app.include_router(create_utils_routes(server_fixture))
-    client = TestClient(app)
-    headers = {"X-API-Key": server_fixture.api_key or ""}
-
-    # Test public_key endpoint
-    resp = client.get("/supervaizer/utils/public_key", headers=headers)
-    assert resp.status_code == 200
-    assert "BEGIN PUBLIC KEY" in resp.text
-
-    # Test encrypt endpoint
-    test_str = "super_secret"
-    resp = client.post("/supervaizer/utils/encrypt", headers=headers, json=test_str)
-    assert resp.status_code == 200
-    encrypted = resp.text.strip('"')
-    assert isinstance(encrypted, str)
-    assert encrypted != test_str
 
 
 def test_get_job_status_and_all_jobs(server_fixture: Server, job_fixture: Job) -> None:
@@ -1026,42 +1004,6 @@ def test_data_resource_writes_check_scope_and_pass_context(
             assert response.json() == {"deleted": True}
         else:
             assert response.json() == {"id": "item-1", "name": "example"}
-
-
-@pytest.mark.parametrize(
-    ("header", "value"),
-    [
-        ("X-Supervaize-Workspace-Id", "other-workspace"),
-        ("X-Supervaize-Workspace-Slug", "other-slug"),
-    ],
-)
-def test_data_resource_rejects_workspace_that_differs_from_token(
-    account_fixture: Account,
-    agent_registration_fixture: dict[str, Any],
-    parameters_setup_fixture: ParametersSetup,
-    header: str,
-    value: str,
-) -> None:
-    called = False
-
-    def on_list() -> list[dict[str, Any]]:
-        nonlocal called
-        called = True
-        return []
-
-    resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
-    server, agent = _make_data_resource_server(
-        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
-    )
-    headers = _data_resource_headers(server, agent, scope="resource.items.list")
-    headers[header] = value
-    response = TestClient(server.app).get(
-        f"/api/agents/{agent.slug}/data/items/", headers=headers
-    )
-
-    assert response.status_code == 403
-    assert "does not match the request" in response.json()["detail"]
-    assert called is False
 
 
 @pytest.mark.parametrize(

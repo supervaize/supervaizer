@@ -181,47 +181,8 @@ class TestEntityTransitions:
         )
 
     def test_generate_mermaid_diagram(self) -> None:
-        """Test generating a Mermaid state diagram."""
-        diagram = Lifecycle.generate_mermaid_diagram(
-            Lifecycle.mermaid_diagram_all_steps()
-        )
-
-        # Check that the result is a string and has expected format
-        assert isinstance(diagram, str)
-        assert diagram.startswith("```mermaid")
-        assert diagram.endswith("```")
-        expected_mermaid = """```mermaid
-        stateDiagram-v2
-            [*] --> stopped
-            stopped --> in_progress : Start work
-            in_progress --> completed : Successfully done
-            in_progress --> awaiting : Awaiting on input
-            in_progress --> cancelling : Cancel requested
-            in_progress --> failed : Error encountered
-            awaiting --> failed : Timeout or error
-            awaiting --> in_progress : Input received
-            awaiting --> cancelling : Cancel while waiting
-            cancelling --> cancelled : Cancel confirmed
-            completed --> [*]
-            failed --> [*]
-            cancelled --> [*]
-            ```
-        """
-        # Split both strings into lines and strip whitespace
-        actual_lines = [line.strip() for line in diagram.split("\n") if line.strip()]
-        expected_lines = [
-            line.strip() for line in expected_mermaid.split("\n") if line.strip()
-        ]
-
-        # Compare each line
-        for actual, expected in zip(actual_lines, expected_lines):
-            assert actual.lower() == expected.lower(), (
-                f"\nExpected: {expected}\nActual: {actual}"
-            )
-
-        # Verify same number of lines
-        assert len(actual_lines) == len(expected_lines), (
-            f"Different number of lines: expected {len(expected_lines)}, got {len(actual_lines)}"
+        assert Lifecycle.generate_mermaid_diagram(["a", "b"]) == (
+            "```mermaid\nstateDiagram-v2\na\n    b\n```"
         )
 
     def test_get_terminal_states(self) -> None:

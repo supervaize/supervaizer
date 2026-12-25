@@ -111,62 +111,6 @@ def test_manage_dashboard_displays_storage_details(mocker: "MockerFixture") -> N
     assert "Database: TinyDB | Collections: 2" in response.text
 
 
-class TestAdminModels:
-    """Tests for admin data models."""
-
-    def test_admin_stats_model(self) -> None:
-        """Test AdminStats model creation."""
-        stats = AdminStats(
-            jobs={"active": 5, "completed": 10},
-            cases={"open": 3, "closed": 7},
-            collections=2,
-        )
-        assert stats.jobs["active"] == 5
-        assert stats.cases["open"] == 3
-        assert stats.collections == 2
-
-    def test_server_status_model(self) -> None:
-        """Test ServerStatus model creation."""
-        status = ServerStatus(
-            status="running",
-            uptime="1h 30m",
-            uptime_seconds=5400,
-            memory_usage="256 MB",
-            memory_usage_mb=256.0,
-            memory_percent=15.5,
-            cpu_percent=12.3,
-            active_connections=5,
-            agents_count=2,
-            host="localhost",
-            port=8001,
-            environment="test",
-            database_type="sqlite",
-            storage_path="/tmp/test.db",
-        )
-        assert status.status == "running"
-        assert status.uptime_seconds == 5400
-        assert status.memory_usage_mb == 256.0
-
-    def test_server_configuration_model(self) -> None:
-        """Test ServerConfiguration model creation."""
-        config = ServerConfiguration(
-            host="localhost",
-            port=8001,
-            api_version="1.0.0",
-            environment="test",
-            database_type="sqlite",
-            storage_path="/tmp/test.db",
-            agents=[{"name": "test-agent", "version": "1.0.0"}],
-        )
-        assert config.host == "localhost"
-        assert config.port == 8001
-        assert len(config.agents) == 1
-
-
-# <-- REMOVED: TestAdminAuthentication class
-# (verify_admin_access removed; Tailscale is the gate; see test_access_tailscale.py)
-
-
 class TestAdminDataFunctions:
     def test_get_server_status(self, mocker: "MockerFixture") -> None:
         """Test getting server status."""

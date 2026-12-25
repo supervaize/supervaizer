@@ -6,7 +6,6 @@
 
 """Tests for require_api_key and require_scope dependencies."""
 
-import os
 from unittest.mock import patch
 
 import pytest
@@ -69,15 +68,6 @@ class TestRequireApiKey:
             client = TestClient(app)
             response = client.get("/guarded", headers={"X-API-Key": "test-write-key"})
         assert response.status_code == 200
-
-    def test_env_key_preloaded_as_write(self: "TestRequireApiKey") -> None:
-        """SUPERVAIZER_API_KEY env var should be in API_KEYS with write scope."""
-        from supervaizer.access.api_auth import API_KEYS
-
-        env_key = os.getenv("SUPERVAIZER_API_KEY", "").strip()
-        if env_key:
-            assert env_key in API_KEYS
-            assert API_KEYS[env_key]["scope"] == "write"
 
     def test_live_server_key_fallback(self: "TestRequireApiKey") -> None:
         """Key matching app.state.server.api_key is accepted even if not in API_KEYS."""

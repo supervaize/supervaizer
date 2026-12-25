@@ -20,22 +20,12 @@ from pytest_mock import MockerFixture
 from supervaizer import (
     Account,
     CaseSnapshot,
-    EventType,
     JobRefreshRequestedEvent,
     JobUpdatedEvent,
     StepSnapshot,
 )
 
 JOB_ID = "job-123"
-
-
-def test_event_type_values() -> None:
-    assert EventType.JOB_UPDATED.value == "supervaizer.job.updated"
-    assert EventType.JOB_REFRESH_REQUESTED.value == "supervaizer.job.refresh_requested"
-    assert EventType.JOB_UPDATED.value != "supervaizer.v2.job.updated"
-    assert (
-        EventType.JOB_REFRESH_REQUESTED.value != "supervaizer.v2.job.refresh_requested"
-    )
 
 
 def test_job_updated_payload(account_fixture: Account) -> None:
@@ -123,44 +113,6 @@ def test_blank_job_id_is_refused(account_fixture: Account, job_id: str) -> None:
         JobUpdatedEvent(job_id=job_id, account=account_fixture)
     with pytest.raises(ValueError, match="Studio job id"):
         JobRefreshRequestedEvent(job_id=job_id, account=account_fixture)
-
-
-@pytest.mark.asyncio
-async def test_account_helpers_use_send_event(
-    account_fixture: Account, mocker: MockerFixture
-) -> None:
-    mock_post = mocker.patch(
-        "supervaizer.account_service._httpx_client.post", new=mocker.AsyncMock()
-    )
-    mock_post.return_value.text = "{}"
-    mock_post.return_value.raise_for_status = mocker.Mock()
-
-    await account_fixture.push_job_update(JOB_ID, job={"status": "awaiting"})
-    await account_fixture.request_job_refresh(JOB_ID, reason="pull")
-
-    sent = [call.kwargs["json"] for call in mock_post.call_args_list]
-    assert [body["event_type"] for body in sent] == [
-        "supervaizer.job.updated",
-        "supervaizer.job.refresh_requested",
-    ]
-    assert all(body["source"] == {"job": JOB_ID} for body in sent)
-    assert sent[0]["details"] == {"job": {"status": "awaiting"}}
-    assert sent[1]["details"] == {"reason": "pull"}
-
-
-def test_account_sync_helpers_use_send_event_sync(
-    account_fixture: Account, mocker: MockerFixture
-) -> None:
-    mock_post = mocker.patch("supervaizer.account_service._sync_httpx_client.post")
-    mock_post.return_value.text = "{}"
-
-    account_fixture.push_job_update_sync(JOB_ID, removed_cases=[{"id": "case-0"}])
-    account_fixture.request_job_refresh_sync(JOB_ID, input={"cursor": "abc"})
-
-    sent = [call.kwargs["json"] for call in mock_post.call_args_list]
-    assert sent[0]["details"] == {"removed_cases": [{"id": "case-0"}]}
-    assert sent[1]["details"] == {"input": {"cursor": "abc"}}
-    assert all(body["source"] == {"job": JOB_ID} for body in sent)
 
 
 @pytest.mark.asyncio
