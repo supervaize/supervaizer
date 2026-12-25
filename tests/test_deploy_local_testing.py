@@ -935,9 +935,7 @@ def test_start_compose_checks_case_sensitive_file_path(mocker: MockerFixture) ->
     compose_path.assert_called_once_with(".deployment/docker-compose.yml")
 
 
-def test_local_docker_shows_commands_after_success(
-    mocker: MockerFixture,
-) -> None:
+def test_local_docker_shows_commands_after_success(mocker: MockerFixture) -> None:
     output = StringIO()
     mocker.patch(
         "supervaizer.deploy.commands.local.console",

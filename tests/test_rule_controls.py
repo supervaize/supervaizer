@@ -142,12 +142,7 @@ async def test_guarded_step_prevents_effect_before_allow(
         new=mocker.AsyncMock(return_value=_response("stop")),
     )
     effect = mocker.AsyncMock(return_value="effect-result")
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
+    case = _stub_case()
     gate = RuleCheckpointGate(
         account_fixture,
         RuleCheckpointSnapshot(
@@ -189,22 +184,8 @@ async def test_guarded_step_prevents_advancement_after_stop(
     )
     effect = mocker.AsyncMock(return_value="effect-result")
     advance = mocker.AsyncMock()
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    case = _stub_case()
+    gate = _gate(account_fixture)
 
     with pytest.raises(RuleCheckpointBlocked, match="stop"):
         await _guarded_step_with_timeout(
@@ -277,16 +258,7 @@ async def test_checkpoint_rejects_snapshot_mismatch(
         "supervaizer.rule_controls._httpx_client.post",
         new=mocker.AsyncMock(return_value=_response("allow", "different-snapshot")),
     )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
 
     with pytest.raises(RuntimeError, match="snapshot_hash"):
         await gate.checkpoint(
@@ -310,22 +282,8 @@ async def test_before_checkpoint_failure_retries_same_context_without_effect(
         ),
     )
     effect = mocker.AsyncMock()
-    case = SimpleNamespace(
-        id="case-retry",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    case = _stub_case("case-retry")
+    gate = _gate(account_fixture)
 
     with pytest.raises(RuntimeError, match="Rule checkpoint request failed"):
         await _guarded_step_with_timeout(
@@ -387,24 +345,10 @@ async def test_checkpoint_credentials_go_only_to_configured_studio(
 async def test_pause_resume_is_rejected_and_keeps_waiter_pending(
     account_fixture: Any,
 ) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
     waiting = asyncio.create_task(
         gate.wait_for_resume(
-            RuleCheckpointResponse(
-                checkpoint_id="checkpoint-pause",
-                status="pause",
-                snapshot_hash="snapshot-1",
-                input_hash="input-1",
-            ),
+            _paused("checkpoint-pause"),
             "occurrence-1",
             "before",
             job_id="job-1",
@@ -430,6 +374,15 @@ async def test_pause_resume_is_rejected_and_keeps_waiter_pending(
 
     gate.resume(RuleCheckpointResume.model_validate(decision | {"status": "allow"}))
     assert (await asyncio.wait_for(waiting, timeout=2)).status == "allow"
+
+
+def _stub_case(case_id: str = "case-1") -> SimpleNamespace:
+    return SimpleNamespace(
+        id=case_id,
+        job_id="job-1",
+        metadata={"_rule_checkpoint_case_registered": True},
+        _persist=lambda: None,
+    )
 
 
 def _resume(checkpoint_id: str, case_id: str = "case-1") -> RuleCheckpointResume:
@@ -757,38 +710,13 @@ def test_retained_decisions_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None
 async def test_checkpoint_resume_retained_until_waiter_is_registered(
     account_fixture: Any,
 ) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
-    decision = RuleCheckpointResume(
-        checkpoint_id="checkpoint-race",
-        job_id="job-1",
-        case_id="case-1",
-        occurrence_id="occurrence-1",
-        phase="before",
-        status="allow",
-        snapshot_hash="snapshot-1",
-        input_hash="input-1",
-        decision_id="decision-1",
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
+    decision = _resume("checkpoint-race")
     assert resume_rule_checkpoint(decision) is None
 
     resumed = await asyncio.wait_for(
         gate.wait_for_resume(
-            RuleCheckpointResponse(
-                checkpoint_id="checkpoint-race",
-                status="pause",
-                snapshot_hash="snapshot-1",
-                input_hash="input-1",
-            ),
+            _paused("checkpoint-race"),
             "occurrence-1",
             "before",
             job_id="job-1",
@@ -823,18 +751,7 @@ async def test_persisted_resume_wakes_later_waiter(
             "_rule_checkpoints": {"occurrence-1:before": state},
         },
     )
-    decision = RuleCheckpointResume(
-        checkpoint_id="checkpoint-race",
-        job_id="job-1",
-        case_id="case-race",
-        occurrence_id="occurrence-1",
-        phase="before",
-        status="allow",
-        snapshot_hash="snapshot-1",
-        input_hash="input-1",
-        decision_id="decision-1",
-        agent_slug="agent-1",
-    )
+    decision = _resume("checkpoint-race", "case-race")
 
     assert resume_rule_checkpoint(decision) is not None
     assert state["status"] == "allow"
@@ -844,25 +761,11 @@ async def test_persisted_resume_wakes_later_waiter(
         ]["occurrence-1:before"]["status"]
         == "allow"
     )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
 
     resumed = await asyncio.wait_for(
         gate.wait_for_resume(
-            RuleCheckpointResponse(
-                checkpoint_id="checkpoint-race",
-                status="pause",
-                snapshot_hash="snapshot-1",
-                input_hash="input-1",
-            ),
+            _paused("checkpoint-race"),
             "occurrence-1",
             "before",
             job_id="job-1",
@@ -883,22 +786,8 @@ async def test_started_effect_is_never_replayed_after_failure(
         new=mocker.AsyncMock(return_value=_response("allow")),
     )
     effect = mocker.AsyncMock(side_effect=RuntimeError("effect failed"))
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    case = _stub_case()
+    gate = _gate(account_fixture)
 
     with pytest.raises(RuntimeError, match="effect failed"):
         await _guarded_step_with_timeout(
@@ -934,22 +823,8 @@ async def test_lost_after_response_never_replays_completed_effect(
         ),
     )
     effect = mocker.AsyncMock(return_value="done")
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    case = _stub_case()
+    gate = _gate(account_fixture)
 
     with pytest.raises(RuntimeError, match="Rule checkpoint request failed"):
         await _guarded_step_with_timeout(
@@ -978,16 +853,7 @@ async def test_lost_after_response_never_replays_completed_effect(
 async def test_recovery_retries_pending_after_without_replaying_effect(
     account_fixture: Any, mocker: MockerFixture
 ) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
     checkpoint = mocker.patch.object(
         gate,
         "checkpoint",
@@ -1009,12 +875,7 @@ async def test_recovery_retries_pending_after_without_replaying_effect(
     )
     effect = mocker.AsyncMock(return_value="done")
     advance = mocker.AsyncMock()
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
+    case = _stub_case()
 
     with pytest.raises(RuntimeError, match="transport lost"):
         await _guarded_step_with_timeout(
@@ -1059,16 +920,7 @@ async def test_recovery_retries_pending_after_without_replaying_effect(
 async def test_persisted_before_allow_continues_without_rechecking(
     account_fixture: Any, mocker: MockerFixture, storage_manager: Any
 ) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
     checkpoint = mocker.patch.object(
         gate,
         "checkpoint",
@@ -1130,16 +982,7 @@ async def test_persisted_before_allow_rejects_changed_step(
     account_fixture: Any, mocker: MockerFixture
 ) -> None:
     checkpoint = mocker.AsyncMock()
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
     mocker.patch.object(gate, "checkpoint", checkpoint)
     effect = mocker.AsyncMock()
     case = SimpleNamespace(
@@ -1180,16 +1023,7 @@ async def test_persisted_before_allow_rejects_changed_step(
 async def test_concurrent_recovery_advances_only_once(
     account_fixture: Any, mocker: MockerFixture
 ) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
     mocker.patch.object(
         gate,
         "checkpoint",
@@ -1267,16 +1101,7 @@ async def test_concurrent_recovery_advances_only_once(
 async def test_recovery_cannot_advance_while_original_after_request_is_active(
     account_fixture: Any, mocker: MockerFixture
 ) -> None:
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    gate = _gate(account_fixture)
     after_waiting = asyncio.Event()
     release_after = asyncio.Event()
     calls: list[str] = []
@@ -1299,12 +1124,7 @@ async def test_recovery_cannot_advance_while_original_after_request_is_active(
         )
 
     mocker.patch.object(gate, "checkpoint", side_effect=checkpoint)
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
+    case = _stub_case()
 
     async def effect() -> str:
         calls.append("effect")
@@ -1351,22 +1171,8 @@ async def test_duplicate_completed_occurrence_never_replays_effect(
         new=mocker.AsyncMock(side_effect=[_response("allow"), _response("allow")]),
     )
     effect = mocker.AsyncMock(return_value="done")
-    case = SimpleNamespace(
-        id="case-1",
-        job_id="job-1",
-        metadata={"_rule_checkpoint_case_registered": True},
-        _persist=lambda: None,
-    )
-    gate = RuleCheckpointGate(
-        account_fixture,
-        RuleCheckpointSnapshot(
-            hash="snapshot-1",
-            checkpoint_url="https://studio.example/api/v1/rule-checkpoints/",
-            version=1,
-            checkpoint_token="token",
-        ),
-        agent_slug="agent-1",
-    )
+    case = _stub_case()
+    gate = _gate(account_fixture)
     await _guarded_step_with_timeout(
         gate=gate,
         case=case,

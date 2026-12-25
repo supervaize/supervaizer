@@ -155,23 +155,9 @@ class TestCLIInstall:
     def test_scaffold_success(self, runner: CliRunner) -> None:
         with (
             patch("os.path.exists", return_value=False),
-            patch("supervaizer.cli.Path") as mock_path_class,
+            patch("supervaizer.cli.Path"),
             patch("shutil.copy") as mock_copy,
         ):
-            # Create a proper mock for the Path object chain
-            mock_examples_dir = Mock()
-            mock_example_file = Mock()
-            mock_example_file.exists.return_value = True
-
-            # Mock the chain: Path(__file__).parent / "examples" / "a2a-controller.py"
-            mock_file_path = Mock()
-            mock_parent1 = Mock()
-
-            mock_path_class.return_value = mock_file_path
-            mock_file_path.parent = mock_parent1
-            mock_parent1.__truediv__ = Mock(return_value=mock_examples_dir)
-            mock_examples_dir.__truediv__ = Mock(return_value=mock_example_file)
-
             result = runner.invoke(app, ["scaffold"])
 
             assert result.exit_code == 0
@@ -193,25 +179,12 @@ class TestCLIInstall:
     def test_scaffold_with_force(self, runner: CliRunner) -> None:
         with (
             patch("os.path.exists", return_value=True),
-            patch("supervaizer.cli.Path") as mock_path_class,
+            patch("supervaizer.cli.Path"),
             patch("shutil.copy") as mock_copy,
             patch(
                 "supervaizer.cli._create_instructions_file"
             ) as mock_create_instructions,
         ):
-            # Create proper mock chain
-            mock_examples_dir = Mock()
-            mock_example_file = Mock()
-            mock_example_file.exists.return_value = True
-
-            mock_file_path = Mock()
-            mock_parent1 = Mock()
-
-            mock_path_class.return_value = mock_file_path
-            mock_file_path.parent = mock_parent1
-            mock_parent1.__truediv__ = Mock(return_value=mock_examples_dir)
-            mock_examples_dir.__truediv__ = Mock(return_value=mock_example_file)
-
             mock_instructions_path = Mock()
             mock_create_instructions.return_value = mock_instructions_path
 
@@ -229,22 +202,9 @@ class TestCLIInstall:
 
         with (
             patch("os.path.exists", return_value=False),
-            patch("supervaizer.cli.Path") as mock_path_class,
+            patch("supervaizer.cli.Path"),
             patch("shutil.copy") as mock_copy,
         ):
-            # Create proper mock chain
-            mock_examples_dir = Mock()
-            mock_example_file = Mock()
-            mock_example_file.exists.return_value = True
-
-            mock_file_path = Mock()
-            mock_parent1 = Mock()
-
-            mock_path_class.return_value = mock_file_path
-            mock_file_path.parent = mock_parent1
-            mock_parent1.__truediv__ = Mock(return_value=mock_examples_dir)
-            mock_examples_dir.__truediv__ = Mock(return_value=mock_example_file)
-
             result = runner.invoke(app, ["scaffold", "--output-path", custom_path])
 
             assert result.exit_code == 0
@@ -319,6 +279,9 @@ class TestCLIInstall:
             mock_file_path.parent = mock_parent1
             mock_parent1.__truediv__ = Mock(return_value=mock_examples_dir)
             mock_examples_dir.__truediv__ = Mock(return_value=mock_example_file)
+
+            example_file = mock_path_class.return_value.parent / "examples" / "file"
+            example_file.exists.return_value = False
 
             result = runner.invoke(app, ["scaffold"])
 

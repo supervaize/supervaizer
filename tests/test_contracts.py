@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -168,12 +169,15 @@ def test_contract_models_export_json_schema() -> None:
 
 
 def test_contract_module_import_does_not_load_controller_runtime() -> None:
-    sys.modules.pop("supervaizer.server", None)
-    sys.modules.pop("supervaizer.routes", None)
-    importlib.import_module("supervaizer.contracts")
+    script = (
+        "import sys, supervaizer.contracts\n"
+        "print({'supervaizer.server', 'supervaizer.routes'} & sys.modules.keys())"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
 
-    assert "supervaizer.server" not in sys.modules
-    assert "supervaizer.routes" not in sys.modules
+    assert result.stdout.strip() == "set()"
 
 
 def test_event_type_agent_anomaly_members_are_not_aliases() -> None:
