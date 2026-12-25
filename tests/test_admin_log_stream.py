@@ -77,20 +77,6 @@ async def test_queued_entries_are_replayed_in_order(queue: asyncio.Queue[Any]) -
 
 
 @pytest.mark.asyncio
-async def test_queued_entry_that_is_not_a_dict_becomes_an_info_message(
-    queue: asyncio.Queue[Any],
-) -> None:
-    queue.put_nowait("plain text")
-    stream = await open_stream()
-    await anext(stream)
-    replayed = event(await anext(stream))
-    await stream.aclose()  # type: ignore[attr-defined]
-    assert replayed["level"] == "INFO"
-    assert replayed["message"] == "plain text"
-    assert replayed["timestamp"]
-
-
-@pytest.mark.asyncio
 async def test_entry_added_after_connect_is_pushed(queue: asyncio.Queue[Any]) -> None:
     stream = await open_stream()
     await anext(stream)
@@ -100,20 +86,6 @@ async def test_entry_added_after_connect_is_pushed(queue: asyncio.Queue[Any]) ->
     pushed = event(await asyncio.wait_for(pending, timeout=2))
     await stream.aclose()  # type: ignore[attr-defined]
     assert pushed == {"timestamp": "t", "level": "WARNING", "message": "late"}
-
-
-@pytest.mark.asyncio
-async def test_late_entry_that_is_not_a_dict_becomes_an_info_message(
-    queue: asyncio.Queue[Any],
-) -> None:
-    stream = await open_stream()
-    await anext(stream)
-    pending = asyncio.ensure_future(anext(stream))
-    await asyncio.sleep(0)
-    queue.put_nowait(42)
-    pushed = event(await asyncio.wait_for(pending, timeout=2))
-    await stream.aclose()  # type: ignore[attr-defined]
-    assert (pushed["level"], pushed["message"]) == ("INFO", "42")
 
 
 @pytest.mark.asyncio
@@ -151,19 +123,3 @@ async def test_unexpected_error_is_sent_as_an_error_event_then_the_stream_ends(
         await anext(stream)
     assert failure["level"] == "ERROR"
     assert failure["message"] == "Log stream error: queue broke"
-
-
-@pytest.mark.asyncio
-async def test_unreadable_queue_during_replay_falls_through_to_waiting(
-    mocker: MockerFixture,
-) -> None:
-    broken = Mock()
-    broken.empty.return_value = False
-    broken.get_nowait.side_effect = asyncio.QueueEmpty
-    mocker.patch.object(admin_routes, "log_queue", broken)
-    waiting_fails_with(mocker, TimeoutError())
-    stream = await open_stream()
-    await anext(stream)
-    after_replay = event(await anext(stream))
-    await stream.aclose()  # type: ignore[attr-defined]
-    assert after_replay["message"] == "keepalive"

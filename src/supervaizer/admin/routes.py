@@ -30,7 +30,6 @@ from supervaizer.__version__ import VERSION
 from supervaizer.common import ApiError, ApiSuccess, log
 from supervaizer.contracts import API_VERSION
 from supervaizer.lifecycle import EntityStatus
-from supervaizer.routes import get_server
 from supervaizer.storage import (
     StorageManager,
 )
@@ -51,15 +50,11 @@ def register_log_listener(listener: Any) -> None:
 def add_log_to_queue(timestamp: str, level: str, message: str) -> None:
     """Add a log message to the streaming queue and notify listeners."""
     log_data = {"timestamp": timestamp, "level": level, "message": message}
-    try:
-        log_queue.put_nowait(log_data)
-    except asyncio.QueueFull:
-        pass  # Skip if queue is full
+    log_queue.put_nowait(log_data)
     for listener in _log_listeners:
         listener(timestamp, level, message)
 
 
-# Initialize templates
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
@@ -150,16 +145,13 @@ def get_server_status(request: Request | None = None) -> ServerStatus:
             detail="Server information not available in storage. Server may not be properly initialized.",
         )
 
-    # Calculate uptime from stored start time
     uptime_seconds = int(time.time() - server_info.start_time)
     uptime_str = format_uptime(uptime_seconds)
 
-    # Get memory usage
     memory = psutil.virtual_memory()
     process = psutil.Process()
     process_memory = process.memory_info().rss / 1024 / 1024  # MB
 
-    # Get CPU usage
     cpu_percent = psutil.cpu_percent(interval=0.1)
 
     # Get network connections (approximate active connections)
@@ -314,29 +306,15 @@ def _system_entry(level: str, message: str) -> dict[str, str]:
     return {"timestamp": datetime.now().isoformat(), "level": level, "message": message}
 
 
-def _log_entry(item: Any) -> dict[str, str]:
-    """A queued item as a log entry; anything that is not a dict becomes an INFO message."""
-    return item if isinstance(item, dict) else _system_entry("INFO", str(item))
-
-
 async def _log_events() -> AsyncGenerator[str, None]:
-    """Server-Sent Events: a hello, the queued backlog, then live entries and keep-alives."""
+    """Server-Sent Events: a hello, then the queued and live entries, and keep-alives."""
     try:
         yield _sse_event(_system_entry("INFO", "Log stream connected"))
 
-        # Send any existing messages in the queue
-        while not log_queue.empty():
-            try:
-                event = _sse_event(_log_entry(log_queue.get_nowait()))
-            except Exception:  # QueueEmpty or an entry that cannot be serialized
-                break
-            yield event
-
-        # Keep alive and wait for new messages
         while True:
             try:
                 item = await asyncio.wait_for(log_queue.get(), timeout=30.0)
-                yield _sse_event(_log_entry(item))
+                yield _sse_event(item)
             except TimeoutError:
                 yield _sse_event(_system_entry("SYSTEM", "keepalive"))
 
@@ -361,20 +339,6 @@ def _http_errors(label: str, *, keep_http: bool = True) -> Iterator[None]:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-async def _resolve_server(request: Request) -> Any | None:
-    """The live server: `app.state.server` (set at launch), else the dependency override."""
-    server = getattr(request.app.state, "server", None)
-    if server is not None:
-        return server
-    get_current = request.app.dependency_overrides.get(get_server)
-    if get_current is None:
-        return None
-    try:
-        return await get_current()
-    except (NotImplementedError, TypeError):
-        return None
-
-
 def _registration_response(result: ApiSuccess | ApiError) -> JSONResponse:
     """200 when Studio accepted the registration, 502 when it refused it."""
     if isinstance(result, ApiSuccess):
@@ -397,13 +361,13 @@ def _list_page(request: Request, template: str) -> Response:
         request,
         template,
         {
-            "request": request,
             "api_version": API_VERSION,
             "local_mode": _is_local_mode(request),
         },
     )
 
 
+_ACTIVITY_KEYS = ("id", "name", "status", "created_at")
 _FINISHED_STATUSES = ("completed", "failed", "cancelled")
 
 
@@ -436,14 +400,12 @@ class AdminHandlers:
     async def admin_dashboard(self, request: Request) -> Response:
         """Admin dashboard page."""
         with _http_errors("Admin dashboard", keep_http=False):
-            # Get stats
             stats = get_dashboard_stats(self.storage)
 
             return templates.TemplateResponse(
                 request,
                 "dashboard.html",
                 {
-                    "request": request,
                     "api_version": VERSION,
                     "stats": stats,
                     "system_status": "Online",
@@ -473,7 +435,6 @@ class AdminHandlers:
                 request,
                 "server.html",
                 {
-                    "request": request,
                     "api_version": VERSION,
                     "server_status": server_status,
                     "server_config": server_config,
@@ -494,7 +455,6 @@ class AdminHandlers:
                 request,
                 "agents.html",
                 {
-                    "request": request,
                     "api_version": VERSION,
                     "agents": server_info.agents,
                     "local_mode": _is_local_mode(request),
@@ -545,7 +505,6 @@ class AdminHandlers:
                 request,
                 "server_status_cards.html",
                 {
-                    "request": request,
                     "server_status": server_status,
                 },
             )
@@ -553,7 +512,7 @@ class AdminHandlers:
     async def register_server_with_supervisor(self, request: Request) -> JSONResponse:
         """Trigger SERVER_REGISTER to the supervaizer supervisor (no frontend API key; backend sends to SUPERVAIZE_API_URL)."""
         with _http_errors("Server register API"):
-            server = await _resolve_server(request)
+            server = getattr(request.app.state, "server", None)
             if server is None:
                 raise HTTPException(
                     status_code=503,
@@ -609,13 +568,9 @@ class AdminHandlers:
                     status_code=503, detail="Server information not available"
                 )
 
-            # Find the agent by slug
-            agent = None
-            for a in server_info.agents:
-                if a.get("slug") == agent_slug:
-                    agent = a
-                    break
-
+            agent = next(
+                (a for a in server_info.agents if a.get("slug") == agent_slug), None
+            )
             if not agent:
                 raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -623,7 +578,6 @@ class AdminHandlers:
                 request,
                 "agent_detail.html",
                 {
-                    "request": request,
                     "agent": agent,
                 },
             )
@@ -652,7 +606,6 @@ class AdminHandlers:
                 request,
                 "jobs_table.html",
                 {
-                    "request": request,
                     "jobs": [_job_row(j) for j in jobs_page],
                     **paging,
                 },
@@ -665,14 +618,12 @@ class AdminHandlers:
             if not job_data:
                 raise HTTPException(status_code=404, detail="Job not found")
 
-            # Get related cases
             cases_data = self.storage.get_cases_for_job(job_id)
 
             return templates.TemplateResponse(
                 request,
                 "job_detail.html",
                 {
-                    "request": request,
                     "job": job_data,
                     "cases": cases_data,
                 },
@@ -702,7 +653,6 @@ class AdminHandlers:
                 request,
                 "cases_table.html",
                 {
-                    "request": request,
                     "cases": [_case_row(c) for c in cases_page],
                     **paging,
                 },
@@ -715,7 +665,6 @@ class AdminHandlers:
             if not case_data:
                 raise HTTPException(status_code=404, detail="Case not found")
 
-            # Get parent job if exists
             job_data = None
             if case_data.get("job_id"):
                 job_data = self.storage.get_object_by_id("Job", case_data["job_id"])
@@ -724,7 +673,6 @@ class AdminHandlers:
                 request,
                 "case_detail.html",
                 {
-                    "request": request,
                     "case": case_data,
                     "job": job_data,
                 },
@@ -756,7 +704,6 @@ class AdminHandlers:
             for case_data in cases_data:
                 self.storage.delete_object("Case", case_data["id"])
 
-            # Delete the job
             deleted = self.storage.delete_object("Job", job_id)
             if not deleted:
                 raise HTTPException(status_code=404, detail="Job not found")
@@ -775,41 +722,20 @@ class AdminHandlers:
     async def get_recent_activity(self, request: Request) -> Response:
         """Get recent entity activity."""
         with _http_errors("Get recent activity", keep_http=False):
-            # Get recent jobs and cases
-            recent_jobs = self.storage.get_objects("Job")[-5:]  # Last 5 jobs
-            recent_cases = self.storage.get_objects("Case")[-5:]  # Last 5 cases
-
-            # Combine and sort by created_at
-            activities = []
-            for job in recent_jobs:
-                activities.append({
-                    "type": "job",
-                    "id": job.get("id"),
-                    "name": job.get("name"),
-                    "status": job.get("status"),
-                    "created_at": job.get("created_at"),
-                    "agent_name": job.get("agent_name"),
-                })
-
-            for case in recent_cases:
-                activities.append({
-                    "type": "case",
-                    "id": case.get("id"),
-                    "name": case.get("name"),
-                    "status": case.get("status"),
-                    "created_at": case.get("created_at"),
-                    "job_id": case.get("job_id"),
-                })
-
-            # Sort by created_at descending
+            activities = [
+                {
+                    "type": kind.lower(),
+                    **{key: row.get(key) for key in (*_ACTIVITY_KEYS, parent)},
+                }
+                for kind, parent in (("Job", "agent_name"), ("Case", "job_id"))
+                for row in self.storage.get_objects(kind)[-5:]
+            ]
             activities.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
-            activities = activities[:10]  # Top 10 recent activities
 
             return templates.TemplateResponse(
                 request,
                 "recent_activity.html",
                 {
-                    "request": request,
                     "activities": activities,
                 },
             )
@@ -865,28 +791,17 @@ class AdminHandlers:
         if not command:
             return {"status": "error", "message": "No command provided"}
 
-        # Add command to log stream
         add_log_to_queue(
             timestamp=datetime.now().isoformat(), level="USER", message=f"$ {command}"
         )
 
-        # Process the command
-        try:
-            result = await process_console_command(command)
-            # Add result to log stream
-            add_log_to_queue(
-                timestamp=datetime.now().isoformat(),
-                level=result.get("level", "INFO"),
-                message=result.get("message", "Command executed"),
-            )
-            return {"status": "success", "message": "Command executed"}
-        except Exception as e:
-            add_log_to_queue(
-                timestamp=datetime.now().isoformat(),
-                level="ERROR",
-                message=f"Command execution failed: {e!s}",
-            )
-            return {"status": "error", "message": str(e)}
+        result = await process_console_command(command)
+        add_log_to_queue(
+            timestamp=datetime.now().isoformat(),
+            level=result.get("level", "INFO"),
+            message=result.get("message", "Command executed"),
+        )
+        return {"status": "success", "message": "Command executed"}
 
 
 # (HTTP method, path, AdminHandlers method name, extra add_api_route options).
@@ -930,7 +845,6 @@ def create_admin_routes() -> APIRouter:
             route_path, getattr(handlers, name), methods=[method], **options
         )
 
-    # Include workbench sub-router
     from supervaizer.admin.workbench_routes import create_workbench_routes
 
     # Tailscale covers both HTTP and WS, so no extra dependency here.
@@ -940,50 +854,23 @@ def create_admin_routes() -> APIRouter:
     return router
 
 
+def _status_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+    statuses = [row.get("status") for row in rows]
+    return {
+        "total": len(rows),
+        "running": statuses.count("in_progress") + statuses.count("awaiting"),
+        "completed": statuses.count("completed"),
+        "failed": statuses.count("failed") + statuses.count("cancelled"),
+    }
+
+
 def get_dashboard_stats(storage: StorageManager) -> AdminStats:
     """Get statistics for dashboard."""
     try:
-        # Get all jobs and cases
-        all_jobs = storage.get_objects("Job")
-        all_cases = storage.get_objects("Case")
-
-        # Calculate job stats
-        job_total = len(all_jobs)
-        job_running = len([
-            j for j in all_jobs if j.get("status") in ["in_progress", "awaiting"]
-        ])
-        job_completed = len([j for j in all_jobs if j.get("status") == "completed"])
-        job_failed = len([
-            j for j in all_jobs if j.get("status") in ["failed", "cancelled"]
-        ])
-
-        # Calculate case stats
-        case_total = len(all_cases)
-        case_running = len([
-            c for c in all_cases if c.get("status") in ["in_progress", "awaiting"]
-        ])
-        case_completed = len([c for c in all_cases if c.get("status") == "completed"])
-        case_failed = len([
-            c for c in all_cases if c.get("status") in ["failed", "cancelled"]
-        ])
-
-        # TinyDB collections count (tables)
-        collections_count = len(storage._db.tables())
-
         return AdminStats(
-            jobs={
-                "total": job_total,
-                "running": job_running,
-                "completed": job_completed,
-                "failed": job_failed,
-            },
-            cases={
-                "total": case_total,
-                "running": case_running,
-                "completed": case_completed,
-                "failed": case_failed,
-            },
-            collections=collections_count,
+            jobs=_status_counts(storage.get_objects("Job")),
+            cases=_status_counts(storage.get_objects("Case")),
+            collections=len(storage._db.tables()),
         )
 
     except Exception as e:
