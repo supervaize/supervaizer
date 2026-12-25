@@ -8,16 +8,32 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **An HTTP controller posts the events of a guest job to the workspace of the job.** `Account.job_workspace(request)` now returns the checked `request.workspace.slug` for a controller with a public URL too, not None. So `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` post to the workspace of the job, and so do `Case.start` and `ChatReply` when the code passes `workspace=account.job_workspace(request)`. Before, these posts went to the workspace of the account, and Studio refused them for a job of a guest workspace (404 for job, case and step events; 409 `job_final` for chat on newer Studio versions, which stopped the run).
+- **An HTTP controller posts the events of a guest job to the workspace of the job** (PR #261). `Account.job_workspace(request)` now returns the checked `request.workspace.slug` for a controller with a public URL too, not None. So `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` post to the workspace of the job, and so do `Case.start` and `ChatReply` when the code passes `workspace=account.job_workspace(request)`. Before, these posts went to the workspace of the account, and Studio refused them for a job of a guest workspace (404 for job, case and step events; 409 `job_final` for chat on newer Studio versions, which stopped the run).
 
 ### Changed
 
-- **`Account.job_workspace` on an HTTP controller.** Affected: controllers with a public URL. No signature changes.
+- **`Account.job_workspace` on an HTTP controller** (PR #261). In 2.2.0 it returned None for every controller with a public URL. Affected: controllers with a public URL whose agents run jobs of a guest workspace. Outbound controllers do not change. No signature changes.
   - When the slug of the request equals the workspace of the account, the requests do not change (the same address, headers and body).
   - When the request names no workspace (no `workspace.slug`, or a blank one), it returns None, and the posts go to the account workspace, as before.
   - A `workspace.slug` that is not a slug raises `JobWorkspaceError`, and nothing is sent. Before, an HTTP controller did not read it.
+  - Code that already passes `workspace=account.job_workspace(request)` needs no change: its posts now go to the workspace of the job.
   - Not repaired: code that calls `Case.start`, `ChatReply` or a `push_*` method without `workspace=` still posts the cases and the chat of a guest job to the account workspace. The rule checkpoint of such a job then fails too (404): Studio looks up its case in the workspace of the job.
-- **Source cleanup without a change of the public API** (PR #265). Dead code, repeated code, narrating comments and double license headers are gone from `src/`. The admin pages no longer show placeholder values (agent type, status, model settings and the debug box) or agent filters that did nothing, and `supervaizer deploy` prints a shorter message when `pyproject.toml` is missing.
+  - What to do: pass `workspace=account.job_workspace(request)` to `Case.start`, `ChatReply`, `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message` and their `_sync` forms. Set `Case.workspace` on a `Case` that you build yourself. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job). When all jobs run in the workspace of the account, you need no change.
+- **Source cleanup without a change of the documented API** (PR #265). Dead code, repeated code, narrating comments and double license headers are gone from `src/`. The admin pages no longer show placeholder values (agent type, status, model settings and the debug box) or agent filters that did nothing, and `supervaizer deploy` prints a shorter message when `pyproject.toml` is missing. The server no longer logs its public key at start. The validator methods `ActionDefinition.strip_display_text` and `SurfaceDefinition.strip_display_text` are gone; the fields are checked as before.
+- **Repository housekeeping** (PRs #262, #263, #264, #266). Dead tools and settings, stale documentation and repeated tests are gone, and the integration and migration skills link to the Hello World example that exists. The file list of the wheel differs from 2.2.0 by two templates (PR #265): an unused deploy template is gone and an admin template is new.
+
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+TOTAL    10474    330    97%
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 3203  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 186s  |
 
 ## [2.2.0] - 2026-12-24
 
