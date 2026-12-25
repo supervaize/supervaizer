@@ -24,8 +24,6 @@ from supervaizer.protocol.a2a.controller import dispatch_json_rpc
 
 from .fake_controller import (
     AGENT_SLUG,
-    STUDIO_AGENT_ID,
-    STUDIO_SERVER_PK,
     action_body,
     build_controller,
     signed_token,
@@ -61,11 +59,7 @@ def studio(monkeypatch: pytest.MonkeyPatch) -> Iterator[respx.Route]:
 
 
 def build(backend: Backend) -> Any:
-    controller = build_controller(HandlerLog())
-    controller.workspace_authorization.audience = (
-        f"supervaizer-server:{STUDIO_SERVER_PK}"
-    )
-    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
+    controller = build_controller(HandlerLog(), registered=True)
     register_chat_example(controller, AGENT_SLUG, backend)
     return controller
 

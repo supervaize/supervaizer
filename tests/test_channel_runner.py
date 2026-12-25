@@ -20,8 +20,6 @@ from supervaizer.channel.frames import RequestFrame
 
 from .fake_controller import (
     AGENT_SLUG,
-    STUDIO_AGENT_ID,
-    STUDIO_SERVER_PK,
     HandlerLog,
     action_body,
     build_controller,
@@ -44,11 +42,7 @@ def build_runner(send: Sender, store: Any = None) -> CallRunner:
 
 def build_registered_runner(send: Sender, store: Any) -> CallRunner:
     """A ready runner: the registration gave the audience and the agent id."""
-    controller = build_controller(HandlerLog())
-    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
-    controller.workspace_authorization = controller.workspace_authorization.model_copy(
-        update={"audience": f"supervaizer-server:{STUDIO_SERVER_PK}"}
-    )
+    controller = build_controller(HandlerLog(), registered=True)
     ready = asyncio.Event()
     ready.set()
     return CallRunner(controller, store, send, ready)

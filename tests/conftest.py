@@ -4,6 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
+import io
 import os
 import tempfile
 from collections.abc import Generator, Iterator
@@ -38,6 +39,7 @@ from supervaizer import (
     workspace_authorization,
 )
 from supervaizer.case import Cases
+from supervaizer.common import configure_controller_logging, log
 from supervaizer.contracts import build_agent_registration
 from supervaizer.job import Jobs
 from supervaizer.storage import EntityRepository, StorageManager
@@ -442,3 +444,19 @@ def workbench(
     wb = WorkbenchRig(account_fixture, mocker)
     yield wb
     wb.close()
+
+
+@pytest.fixture(params=["text", "json"])
+def sdk_log(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[io.StringIO]:
+    """The log sink that ``Server.launch()`` installs, in both formats."""
+    monkeypatch.delenv("SUPERVAIZER_LOCAL_MODE", raising=False)
+    if request.param == "json":
+        monkeypatch.setenv("SUPERVAIZER_LOG_FORMAT", "json")
+    stream = io.StringIO()
+    sink = configure_controller_logging("DEBUG", sink=stream)
+    try:
+        yield stream
+    finally:
+        log.remove(sink)
