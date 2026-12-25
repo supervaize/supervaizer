@@ -40,6 +40,19 @@ What changed and how to upgrade: [`docs/release_notes_v2_2_0.md`](release_notes_
 
 - **Studio no longer refuses with 403 the job and chat events of a guest job** sent by an outbound controller that passes `workspace=` (PR #257). They went to the owner workspace.
 
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+TOTAL    10727    354    97%
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 3394  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 64s   |
+
 ## [2.1.1] - 2026-12-23
 
 ### Changed
