@@ -26,45 +26,28 @@ RELEASE_RE = re.compile(r"^\d+\.\d+\.\d+$")
 DEV_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)\.dev(\d+)$")
 
 
-def _read_version_py() -> str:
-    text = VERSION_FILE.read_text(encoding="utf-8")
-    m = VERSION_LINE_RE.search(text)
+def _read(path: Path, line_re: re.Pattern[str], label: str) -> str:
+    m = line_re.search(path.read_text(encoding="utf-8"))
     if not m:
-        msg = f'Could not find VERSION = "..." line in {VERSION_FILE}'
-        raise SystemExit(msg)
+        raise SystemExit(f"Could not find {label} in {path}")
     return m.group(2)
 
 
-def _write_version_py(new_ver: str) -> None:
-    text = VERSION_FILE.read_text(encoding="utf-8")
-    new_text, n = VERSION_LINE_RE.subn(rf"\g<1>{new_ver}\g<3>", text, count=1)
+def _write(path: Path, line_re: re.Pattern[str], new_ver: str, label: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    new_text, n = line_re.subn(rf"\g<1>{new_ver}\g<3>", text, count=1)
     if n != 1:
-        msg = f"Failed to replace VERSION in {VERSION_FILE}"
-        raise SystemExit(msg)
-    VERSION_FILE.write_text(new_text, encoding="utf-8", newline="\n")
-
-
-def _read_pyproject_version() -> str:
-    text = PYPROJECT.read_text(encoding="utf-8")
-    m = CURRENT_VERSION_LINE_RE.search(text)
-    if not m:
-        msg = f'Could not find current_version = "..." under [tool.bumpversion] in {PYPROJECT}'
-        raise SystemExit(msg)
-    return m.group(2)
-
-
-def _write_pyproject_version(new_ver: str) -> None:
-    text = PYPROJECT.read_text(encoding="utf-8")
-    new_text, n = CURRENT_VERSION_LINE_RE.subn(rf"\g<1>{new_ver}\g<3>", text, count=1)
-    if n != 1:
-        msg = f"Failed to replace current_version in {PYPROJECT}"
-        raise SystemExit(msg)
-    PYPROJECT.write_text(new_text, encoding="utf-8", newline="\n")
+        raise SystemExit(f"Failed to replace {label} in {path}")
+    path.write_text(new_text, encoding="utf-8", newline="\n")
 
 
 def _assert_sync() -> str:
-    v_py = _read_version_py()
-    v_toml = _read_pyproject_version()
+    v_py = _read(VERSION_FILE, VERSION_LINE_RE, 'VERSION = "..." line')
+    v_toml = _read(
+        PYPROJECT,
+        CURRENT_VERSION_LINE_RE,
+        'current_version = "..." under [tool.bumpversion]',
+    )
     if v_py != v_toml:
         msg = (
             "Version mismatch — fix manually or run one of:\n"
@@ -84,8 +67,8 @@ def cmd_on() -> None:
         msg = f"Expected release X.Y.Z (got {v!r}); cannot add .dev0."
         raise SystemExit(msg)
     new_v = f"{v}.dev0"
-    _write_version_py(new_v)
-    _write_pyproject_version(new_v)
+    _write(VERSION_FILE, VERSION_LINE_RE, new_v, "VERSION")
+    _write(PYPROJECT, CURRENT_VERSION_LINE_RE, new_v, "current_version")
     print(f"Dev on:  {v} → {new_v}")
 
 
@@ -96,8 +79,8 @@ def cmd_off() -> None:
         print(f"No .devN suffix ({v!r}); nothing to do.")
         return
     base = f"{m.group(1)}.{m.group(2)}.{m.group(3)}"
-    _write_version_py(base)
-    _write_pyproject_version(base)
+    _write(VERSION_FILE, VERSION_LINE_RE, base, "VERSION")
+    _write(PYPROJECT, CURRENT_VERSION_LINE_RE, base, "current_version")
     print(f"Dev off: {v} → {base}")
 
 
