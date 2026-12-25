@@ -13,22 +13,6 @@
             white-space: pre-wrap;
             word-wrap: break-word;
         }
-        .json-key {
-            color: #0369a1;
-            font-weight: 600;
-        }
-        .json-string {
-            color: #059669;
-        }
-        .json-number {
-            color: #dc2626;
-        }
-        .json-boolean {
-            color: #7c3aed;
-        }
-        .json-null {
-            color: #6b7280;
-        }
     </style>
 </head>
 <body class="bg-gray-50 min-h-screen">
@@ -107,56 +91,6 @@
         </div>
         {% endif %}
 
-        <!-- Methods -->
-        {% if registration_info.methods %}
-        <div class="bg-white shadow rounded-lg mb-6 p-6">
-            <h2 class="text-xl font-semibold text-gray-900 mb-4">Available Methods</h2>
-            <div class="space-y-4">
-                {% if registration_info.methods.job_start %}
-                <div class="border-l-4 border-green-500 pl-4">
-                    <h3 class="font-medium text-gray-900">Job Start</h3>
-                    {% if registration_info.methods.job_start.description %}
-                    <p class="text-sm text-gray-600 mt-1">{{ registration_info.methods.job_start.description }}</p>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {% if registration_info.methods.job_stop %}
-                <div class="border-l-4 border-red-500 pl-4">
-                    <h3 class="font-medium text-gray-900">Job Stop</h3>
-                    {% if registration_info.methods.job_stop.description %}
-                    <p class="text-sm text-gray-600 mt-1">{{ registration_info.methods.job_stop.description }}</p>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {% if registration_info.methods.job_status %}
-                <div class="border-l-4 border-blue-500 pl-4">
-                    <h3 class="font-medium text-gray-900">Job Status</h3>
-                    {% if registration_info.methods.job_status.description %}
-                    <p class="text-sm text-gray-600 mt-1">{{ registration_info.methods.job_status.description }}</p>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {% if registration_info.methods.chat %}
-                <div class="border-l-4 border-purple-500 pl-4">
-                    <h3 class="font-medium text-gray-900">Chat</h3>
-                    {% if registration_info.methods.chat.description %}
-                    <p class="text-sm text-gray-600 mt-1">{{ registration_info.methods.chat.description }}</p>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {% if registration_info.methods.custom %}
-                {% for method_name, method_info in registration_info.methods.custom.items() %}
-                <div class="border-l-4 border-yellow-500 pl-4">
-                    <h3 class="font-medium text-gray-900">{{ method_name }}</h3>
-                    {% if method_info.description %}
-                    <p class="text-sm text-gray-600 mt-1">{{ method_info.description }}</p>
-                    {% endif %}
-                </div>
-                {% endfor %}
-                {% endif %}
-            </div>
-        </div>
-        {% endif %}
         <!-- Parameters Setup -->
         <div class="bg-white shadow rounded-lg mb-6 p-6">
             <h2 class="text-xl font-semibold text-gray-900 mb-4">Parameters</h2>

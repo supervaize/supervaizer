@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """
 Up Command
 
@@ -65,32 +59,26 @@ def deploy_up(
     if not _valid_deployment_inputs(platform, image):
         return
 
-    # Set defaults
     project_dir = source_dir or Path.cwd()
     name, region = _deployment_defaults(platform, project_dir, name, region)
 
     _display_deployment_target(platform, name, env, region, port, project_id, image)
 
     try:
-        # Check Docker
         if not ensure_docker_running():
             console.print("[bold red]Error:[/] Docker is not running")
             return
 
-        # Create deployment directory
         deployment_dir = create_deployment_directory(project_dir)
         state_manager = StateManager(deployment_dir)
 
-        # Create driver
         driver = create_driver(platform, region, project_id)
 
-        # Check prerequisites
         if not prerequisites_met(driver, console):
             return
 
-        # Generate image tag
         if not image:
-            image = _generate_image_tag(name, env)
+            image = format_image_tag(name, env, get_git_sha())
 
         env_vars, secrets_dict = build_service_env(
             env, port, _generate_secrets(generate_api_key, generate_rsa)
@@ -100,7 +88,6 @@ def deploy_up(
             driver, image, project_dir, deployment_dir, port
         )
 
-        # Deploy service
         with Progress(
             SpinnerColumn(),
             TextColumn("[progress.description]{task.description}"),
@@ -118,7 +105,6 @@ def deploy_up(
                 timeout=timeout,
             )
 
-        # Update state
         if result.success:
             state_manager.update_state(
                 service_name=name,
@@ -137,7 +123,6 @@ def deploy_up(
                 rsa_key_generated=generate_rsa,
             )
 
-            # Display results
             _display_deployment_result(result)
         else:
             console.print(f"[bold red]Deployment failed:[/] {result.error_message}")
@@ -223,11 +208,6 @@ def _build_and_push_image(
         docker_manager.tag_image(image, remote_image)
         docker_manager.push_image(remote_image, auth_config=driver.registry_auth())
     return remote_image
-
-
-def _generate_image_tag(service_name: str, environment: str) -> str:
-    """Generate image tag for deployment."""
-    return format_image_tag(service_name, environment, get_git_sha())
 
 
 def _generate_secrets(generate_api_key: bool, generate_rsa: bool) -> dict[str, str]:

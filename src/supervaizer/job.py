@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import time
 import traceback
 import uuid
@@ -44,9 +38,6 @@ class Jobs:
 
         Args:
             job (Job): The job to add
-
-        Raises:
-            ValueError: If job with same ID already exists for this agent
         """
         agent_name = job.agent_name
 
@@ -123,7 +114,7 @@ class JobInstructions(SvBaseModel):
 
         Args:
             cases (int): Number of cases processed so far
-            start_time (float): Start time of the job - using time.perf_counter()
+            cost (float): Cost so far
 
         Returns:
             tuple[bool, str]: True if job can continue, False if it should stop,
@@ -209,9 +200,6 @@ class JobResponse(SvBaseModel):
         error: Exception | None = None,
         **kwargs: Any,
     ) -> None:
-        log.debug(
-            f"[JobResponse __init__] job_id={job_id}, status={status}, message={message}, payload={payload}, error={error}, kwargs={kwargs}"
-        )
         if error:
             error_message = str(error)
             error_traceback = traceback.format_exc()

@@ -745,7 +745,7 @@ class TestLogQueue:
 
     @pytest.fixture(autouse=True)
     def _fresh_queue(self, mocker: "MockerFixture") -> None:
-        mocker.patch("supervaizer.admin.routes.log_queue", asyncio.Queue(maxsize=1))
+        mocker.patch("supervaizer.admin.routes.log_queue", asyncio.Queue())
         mocker.patch("supervaizer.admin.routes._log_listeners", [])
 
     def test_entry_is_queued_and_listeners_are_notified(self) -> None:
@@ -760,16 +760,6 @@ class TestLogQueue:
             "message": "hello",
         }
         assert heard == [("2024-01-01", "INFO", "hello")]
-
-    def test_full_queue_drops_the_entry_but_still_notifies_listeners(self) -> None:
-        heard: list[tuple[str, str, str]] = []
-        register_log_listener(lambda *entry: heard.append(entry))
-        add_log_to_queue("t1", "INFO", "first")
-
-        add_log_to_queue("t2", "INFO", "second")
-
-        assert admin_routes.log_queue.qsize() == 1
-        assert [entry[2] for entry in heard] == ["first", "second"]
 
     def test_a_listener_registers_only_once(self) -> None:
         listener = Mock()

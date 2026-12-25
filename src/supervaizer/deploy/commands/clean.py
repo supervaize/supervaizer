@@ -27,24 +27,15 @@ def clean_deployment(
     force: bool = False,
     verbose: bool = False,
 ) -> None:
-    """
-    Clean up deployment artifacts and generated files.
-
-    Args:
-        deployment_dir: Path to deployment directory (default: .deployment)
-        force: Skip confirmation prompt
-        verbose: Show detailed output
-    """
+    """Clean up deployment artifacts and generated files."""
     if deployment_dir is None:
         deployment_dir = Path(".deployment")
 
-    # Check if deployment directory exists
     if not deployment_dir.exists():
         console.print(f"[yellow]No deployment directory found at {deployment_dir}[/]")
         console.print("Nothing to clean up.")
         return
 
-    # Show what will be deleted
     console.print(f"[bold blue]Cleaning deployment directory: {deployment_dir}[/]")
 
     if verbose:
@@ -69,7 +60,6 @@ def clean_deployment(
     ):
         return
 
-    # Perform cleanup
     try:
         console.print(f"\n[bold]Deleting {deployment_dir}...[/]")
         shutil.rmtree(deployment_dir)
@@ -94,13 +84,7 @@ def clean_docker_artifacts(
     force: bool = False,
     verbose: bool = False,
 ) -> None:
-    """
-    Clean up Docker-related artifacts only.
-
-    Args:
-        force: Skip confirmation prompt
-        verbose: Show detailed output
-    """
+    """Clean up Docker-related artifacts only."""
     deployment_dir = Path(".deployment")
 
     if not deployment_dir.exists():
@@ -119,7 +103,6 @@ def clean_docker_artifacts(
         console.print("[yellow]No Docker artifacts found to clean[/]")
         return
 
-    # Show what will be deleted
     console.print("[bold blue]Cleaning Docker artifacts[/]")
 
     if verbose:
@@ -158,13 +141,7 @@ def clean_state_only(
     force: bool = False,
     verbose: bool = False,
 ) -> None:
-    """
-    Clean up deployment state only, preserving generated files.
-
-    Args:
-        force: Skip confirmation prompt
-        verbose: Show detailed output
-    """
+    """Clean up deployment state only, preserving generated files."""
     deployment_dir = Path(".deployment")
 
     if not deployment_dir.exists():
@@ -179,7 +156,6 @@ def clean_state_only(
         console.print("[yellow]No state files found to clean[/]")
         return
 
-    # Show what will be deleted
     console.print("[bold blue]Cleaning deployment state[/]")
 
     if verbose:
@@ -197,7 +173,6 @@ def clean_state_only(
     ):
         return
 
-    # Perform cleanup
     try:
         _delete_paths(deployment_dir, files_to_delete, verbose)
 

@@ -34,10 +34,10 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
-)  # <-- MODIFIED: removed Security, added Depends
+)
 from fastapi.responses import JSONResponse
 
-from supervaizer.access import require_scope  # <-- ADDED
+from supervaizer.access import require_scope
 from supervaizer.common import log
 from supervaizer.contracts import (
     MISSION_ID_HEADER,
@@ -102,7 +102,6 @@ def _add_read_resource_routes(
             f"{prefix}/",
             _make_list_handler(resource, prefix, agent_slug, server),
             methods=["GET"],
-            # <-- REMOVED: Security(server.verify_api_key); api_router handles auth
             summary=f"List {resource.display_name_resolved}",
             operation_id=op_id,
             name=op_id,
@@ -114,7 +113,6 @@ def _add_read_resource_routes(
             f"{prefix}/{{item_id}}",
             _make_get_handler(resource, prefix, agent_slug, server),
             methods=["GET"],
-            # <-- REMOVED: Security(server.verify_api_key); api_router handles auth
             summary=f"Get {resource.display_name_resolved}",
             operation_id=op_id,
             name=op_id,
@@ -135,9 +133,7 @@ def _add_write_resource_routes(
             f"{prefix}/",
             _make_create_handler(resource, prefix, agent_slug, server),
             methods=["POST"],
-            dependencies=[
-                Depends(require_scope("write"))
-            ],  # <-- MODIFIED: scope-enforced write
+            dependencies=[Depends(require_scope("write"))],
             summary=f"Create {resource.display_name_resolved}",
             operation_id=op_id,
             name=op_id,
@@ -149,9 +145,7 @@ def _add_write_resource_routes(
             f"{prefix}/{{item_id}}",
             _make_update_handler(resource, prefix, agent_slug, server),
             methods=["PUT"],
-            dependencies=[
-                Depends(require_scope("write"))
-            ],  # <-- MODIFIED: scope-enforced write
+            dependencies=[Depends(require_scope("write"))],
             summary=f"Update {resource.display_name_resolved}",
             operation_id=op_id,
             name=op_id,
@@ -163,9 +157,7 @@ def _add_write_resource_routes(
             f"{prefix}/{{item_id}}",
             _make_delete_handler(resource, prefix, agent_slug, server),
             methods=["DELETE"],
-            dependencies=[
-                Depends(require_scope("write"))
-            ],  # <-- MODIFIED: scope-enforced write
+            dependencies=[Depends(require_scope("write"))],
             summary=f"Delete {resource.display_name_resolved}",
             operation_id=op_id,
             name=op_id,
@@ -186,9 +178,7 @@ def _add_import_resource_route(
             f"{prefix}/import/",
             _make_import_handler(resource, prefix, agent_slug, server),
             methods=["POST"],
-            dependencies=[
-                Depends(require_scope("write"))
-            ],  # <-- MODIFIED: scope-enforced write
+            dependencies=[Depends(require_scope("write"))],
             summary=f"Import {resource.display_name_resolved} (bulk)",
             operation_id=op_id,
             name=op_id,
@@ -263,15 +253,12 @@ def _make_create_handler(
 def _make_update_handler(
     r: DataResource, prefix: str, agent_slug: str, server: Server
 ) -> Any:
-    on_update = r.on_update
-    assert on_update is not None  # route registered only when on_update is set
-
     async def _handler(
         request: Request, item_id: str, data: dict[str, Any] = Body(...)
     ) -> dict[str, Any]:
         log.info(f"📥 PUT {prefix}/{item_id} [DataResource update: {r.name}]")
         result = _call_with_context(
-            on_update,
+            r.on_update,
             _context_from_request(
                 request, agent_slug, server, _resource_scope(r, "update")
             ),

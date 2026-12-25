@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 import os
 from typing import Any, cast
@@ -71,9 +65,6 @@ class ParameterAbstract(SvBaseModel):
 class Parameter(ParameterAbstract):
     @property
     def to_dict(self) -> dict[str, Any]:
-        """
-        Override the to_dict method to handle the value field.
-        """
         data = super().to_dict
         if self.is_secret:
             data["value"] = "********"
@@ -90,11 +81,7 @@ class Parameter(ParameterAbstract):
         }
 
     def set_value(self, value: str) -> None:
-        """
-        Set the value of a parameter and update the environment variable if needed.
-        Note that environment is updated ONLY if set_value is called explicitly.
-        Tested in tests/test_parameter.py
-        """
+        """Set the value. ``os.environ`` changes only through this method."""
         self.value = value
         if self.is_environment:
             os.environ[self.name] = value
@@ -144,9 +131,6 @@ class ParametersSetup(SvBaseModel):
         )
 
     def value(self, name: str) -> str | None:
-        """
-        Get the value of a parameter from the environment.
-        """
         parameter = self.definitions.get(name, None)
         return parameter.value if parameter else None
 
@@ -157,19 +141,7 @@ class ParametersSetup(SvBaseModel):
     def update_values_from_server(
         self, server_parameters_setup: list[dict[str, Any]]
     ) -> "ParametersSetup":
-        """Update the values of the parameters from the server.
-
-        Args:
-            server_parameters_setup (List[Dict[str, Any]]): The parameters from the server.
-
-        Raises:
-            ValueError: If the parameter is not found in the definitions.
-
-        Returns:
-            ParametersSetup: The updated parameters.
-
-        Tested in tests/test_parameter.test_parameters_setup_update_values_from_server
-        """
+        """Set the values from the server. Raises ValueError for an unknown name."""
         for parameter in server_parameters_setup:
             if parameter.get("name", None) in self.definitions:
                 def_parameter = self.definitions[parameter["name"]]
@@ -184,61 +156,30 @@ class ParametersSetup(SvBaseModel):
         return self
 
     def validate_parameters(self, parameters: dict[str, Any]) -> dict[str, Any]:
-        """Validate parameters against their expected types and return validation errors.
+        """Validate parameter names and values.
 
-        Args:
-            parameters: Dictionary of parameter names and values to validate
-
-        Returns:
-            Dictionary with validation results:
-            - "valid": bool - whether all parameters are valid
-            - "errors": List[str] - list of validation error messages
-            - "invalid_parameters": Dict[str, str] - parameter name to error message mapping
+        ``invalid_parameters`` maps a parameter name to its error message;
+        ``errors`` lists the same messages.
         """
-        errors = []
-        invalid_parameters = {}
-
-        # Ensure parameters is a dictionary
+        invalid: dict[str, str] = {}
         if not isinstance(parameters, dict):
-            error_msg = (
+            invalid["parameters"] = (
                 f"Parameters must be a dictionary, got {type(parameters).__name__}"
             )
-            errors.append(error_msg)
-            return {
-                "valid": False,
-                "errors": errors,
-                "invalid_parameters": {"parameters": error_msg},
-            }
-
-        # First check for missing required parameters; a None value counts as missing.
-        for param_name, param_def in self.definitions.items():
-            if param_def.is_required and parameters.get(param_name) is None:
-                error_msg = f"Required parameter '{param_name}' is missing"
-                errors.append(error_msg)
-                invalid_parameters[param_name] = error_msg
-
-        # Then validate the provided parameters
-        for param_name, param_value in parameters.items():
-            if param_name not in self.definitions:
-                error_msg = f"Unknown parameter '{param_name}'"
-                errors.append(error_msg)
-                invalid_parameters[param_name] = error_msg
-                continue
-
-            param_def = self.definitions[param_name]
-
-            # Skip validation for None values (optional parameters)
-            if param_value is None:
-                continue
-
-            # Since Parameter values are always strings, validate that input parameters are strings
-            if not isinstance(param_value, str):
-                error_msg = f"Parameter '{param_name}' must be a string, got {type(param_value).__name__}"
-                errors.append(error_msg)
-                invalid_parameters[param_name] = error_msg
-
+        else:
+            # A None value counts as missing.
+            for name, definition in self.definitions.items():
+                if definition.is_required and parameters.get(name) is None:
+                    invalid[name] = f"Required parameter '{name}' is missing"
+            for name, value in parameters.items():
+                if name not in self.definitions:
+                    invalid[name] = f"Unknown parameter '{name}'"
+                elif value is not None and not isinstance(value, str):
+                    invalid[name] = (
+                        f"Parameter '{name}' must be a string, got {type(value).__name__}"
+                    )
         return {
-            "valid": len(errors) == 0,
-            "errors": errors,
-            "invalid_parameters": invalid_parameters,
+            "valid": not invalid,
+            "errors": list(invalid.values()),
+            "invalid_parameters": invalid,
         }
