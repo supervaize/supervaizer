@@ -4,7 +4,7 @@
 > **Created:** 2025-10-06
 > **Updated:** 2026-09-25
 
-**Status:** Partially implemented (0.10.0). `plan`, `local`, `up`, `down`, `status`, `clean` exist; image push, rollback, `--rsa-key-path`, and `SV_RSA_PRIVATE_KEY_PATH` were never implemented. `2025_08_CLI.md` documents current behaviour; this RFC records the design.
+**Status:** Partially implemented (0.10.0). `plan`, `local`, `up`, `down`, `status`, `clean` exist. Rollback and `--rsa-key-path` were never implemented. `2025_08_CLI.md` documents current behaviour; this RFC records the design.
 
 ## Abstract
 
@@ -83,20 +83,17 @@ Set for all platforms:
 - `SUPERVAIZER_ENVIRONMENT` = `--env`
 - `SUPERVAIZER_HOST=0.0.0.0`
 - `SUPERVAIZER_PORT` = `--port`
-- `SV_LOG_LEVEL=INFO` (default)
+- `SUPERVAIZER_LOG_LEVEL=INFO` (default)
 - `SUPERVAIZER_API_KEY` – stored in provider secret store (generated if `--generate-api-key`)
 - `TRUSTED_PROXIES` (optional) – comma-separated CIDRs of reverse proxies whose `X-Forwarded-For` may be trusted. The `/manage` admin UI is reachable only from Tailscale addresses (see `../2025_08_ADMIN_README.md`); `ADMIN_ALLOWED_IPS` was removed in 0.15.0.
-- **RSA** (choose one):
-  - `SV_RSA_PRIVATE_KEY` (secret value), or
-  - `SV_RSA_PRIVATE_KEY_PATH` (if platform supports volumes)
+- **RSA** (optional):
+  - `SUPERVAIZER_PRIVATE_KEY` (secret value)
 
 After provisioning, the CLI **reads the assigned URL** and sets:
 
 - `SUPERVAIZER_PUBLIC_URL` = provider service URL (applied via a zero‑downtime update).
 
 **Health check:** `/.well-known/health` (used for both liveness/readiness in v1).
-
-**Note**: The current implementation provides both A2A (`/.well-known/health`) and ACP (`/agents/health`) health endpoints. The deployment CLI will use `/.well-known/health` as the primary health check endpoint for consistency with A2A protocol standards.
 
 ---
 
@@ -127,13 +124,13 @@ Options:
 4. **Build Docker Image**: Build the service image with local-test tag.
 5. **Start Services**: Launch Docker Compose with generated secrets and environment variables.
 6. **Wait for Service**: Poll health endpoint until service is ready or timeout.
-7. **Run Health Checks**: Verify all endpoints (health, API docs, optional API health).
+7. **Run Health Checks**: Verify all endpoints (health, API docs).
 8. **Display Service Info**: Show service URL, API key, and access information.
 
 ### Local Testing Features
 
 - **Automatic Secret Generation**: Creates secure test API keys and RSA keys
-- **Health Verification**: Tests `/.well-known/health`, `/docs`, and `/agents/health` endpoints
+- **Health Verification**: Tests the `/.well-known/health` and `/docs` endpoints
 - **Service Information Display**: Shows service URL, API documentation links, and masked secrets
 - **Cleanup Instructions**: Provides commands to stop test services
 - **Error Handling**: Automatic cleanup on failure with detailed error reporting
@@ -146,15 +143,14 @@ The local testing sets the following environment variables in Docker Compose:
 - `SUPERVAIZER_HOST=0.0.0.0`
 - `SUPERVAIZER_PORT={port}`
 - `SUPERVAIZER_API_KEY={generated-test-key}`
-- `SV_RSA_PRIVATE_KEY={generated-rsa-key}`
-- `SV_LOG_LEVEL=INFO`
+- `SUPERVAIZER_PRIVATE_KEY={generated-rsa-key}`
+- `SUPERVAIZER_LOG_LEVEL=INFO`
 
 ### Health Check Endpoints
 
 Local testing verifies:
 
 - **Basic Health**: `GET http://localhost:{port}/.well-known/health`
-- **API Health**: `GET http://localhost:{port}/agents/health` (with API key header)
 - **API Documentation**: `GET http://localhost:{port}/docs`
 
 ---
@@ -164,7 +160,7 @@ Local testing verifies:
 ### GCP: Cloud Run
 
 1. **Build & Push**: Local Docker build → Artifact Registry push (or `--use-cloud-build`).
-2. **Secrets**: Create/Update Secret Manager entries for `SUPERVAIZER_API_KEY` and optional `SV_RSA_PRIVATE_KEY`.
+2. **Secrets**: Create/Update Secret Manager entries for `SUPERVAIZER_API_KEY` and optional `SUPERVAIZER_PRIVATE_KEY`.
 3. **Deploy/Update**: `gcloud run deploy` with `--port`, env vars, `--set-secrets`, min instances=1, safe concurrency.
 4. **Set Public URL**: Fetch service URL → update `SUPERVAIZER_PUBLIC_URL` via config update.
 5. **Verify**: Poll `GET {url}/.well-known/health` until 200 or timeout.
@@ -173,7 +169,7 @@ Local testing verifies:
 ### AWS: App Runner (primary)
 
 1. **ECR**: Ensure repo, login, build & push image.
-2. **Secrets Manager**: Upsert `SUPERVAIZER_API_KEY` and optional `SV_RSA_PRIVATE_KEY`.
+2. **Secrets Manager**: Upsert `SUPERVAIZER_API_KEY` and optional `SUPERVAIZER_PRIVATE_KEY`.
 3. **Create/Update Service**: Port=8000, health path, env + secret refs.
 4. **Set Public URL**: Read service URL → update env `SUPERVAIZER_PUBLIC_URL`.
 5. **Verify** and **Output** as above.
