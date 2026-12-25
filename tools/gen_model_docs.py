@@ -4,24 +4,10 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 # gen_model_docs.py
 
 """
 Model Documentation Generator
-
-** DISCLAIMER **
-This script has been almost completely written by Cursor and has not really been reviewed.
-It does the job (more or less). It probably deserves a good review...
-Most importantly, it should not be used as a reference for code quality / style of the supervaizer library.
-***
-
-# TODO: full review / optimization / testing
 
 This script automatically generates model reference documentation for the supervaizer package.
 It scans through all modules in the package and identifies Pydantic BaseModel classes and
@@ -32,7 +18,6 @@ Features:
 - Discovers all Pydantic models and dataclasses in the package
 - Extracts field information including types, defaults, and descriptions
 - Generates markdown tables for easy reading
-- Handles both Pydantic v1 and v2 field structures
 - Supports dataclass metadata for field descriptions
 - Groups models by reference_group configuration
 
@@ -108,7 +93,6 @@ print(f"EXTERNAL_REF_PATH: {EXTERNAL_REF_PATH}")
 
 def generate_slug(text: str) -> str:
     """Generate a URL-friendly slug from heading text."""
-    # Convert to lowercase and replace spaces/hyphens with hyphens
     slug = re.sub(r"[^\w\s-]", "", text.lower())
     slug = re.sub(r"[-\s]+", "-", slug)
     return slug.strip("-")
@@ -126,7 +110,6 @@ def format_json_in_doc(doc: str) -> str:
     for line in lines:
         stripped = line.strip()
 
-        # Detect start of potential JSON block
         if not in_json_block:
             if stripped.startswith(("{", "[")):
                 in_json_block = True
@@ -140,7 +123,6 @@ def format_json_in_doc(doc: str) -> str:
             brace_count += line.count("{") - line.count("}")
             bracket_count += line.count("[") - line.count("]")
 
-            # End of block when counts balance
             if brace_count == 0 and bracket_count == 0:
                 in_json_block = False
                 json_content_raw = "\n".join(json_lines_raw)
@@ -209,17 +191,13 @@ def sanitize_default_for_mdx(default_repr: str) -> str:
     # Replace enum representations that contain colons with a safer format
     if "<" in default_repr and ":" in default_repr and ">" in default_repr:
         # This looks like an enum representation like <Enum.VALUE: 'string'>
-        # Extract the enum name and value
         try:
-            # Find the colon and extract the value part
             colon_pos = default_repr.find(":")
             if colon_pos != -1:
-                # Get the part after the colon, before the closing >
                 value_start = colon_pos + 1
                 value_end = default_repr.rfind(">")
                 if value_end != -1:
                     value_part = default_repr[value_start:value_end].strip()
-                    # Remove quotes if present
                     if (
                         value_part.startswith("'")
                         and value_part.endswith("'")
@@ -238,16 +216,13 @@ def sanitize_default_for_mdx(default_repr: str) -> str:
 
 def clean_type_string(type_str: str) -> str:
     """Clean up type strings to make them more readable."""
-    # Remove typing. prefix from common types
     type_str = type_str.replace("typing.", "")
 
-    # Clean up module paths for common types
     type_str = type_str.replace("supervaizer.", "")
 
     # Handle <class 'type'> format
     if type_str.startswith("<class '") and type_str.endswith("'>"):
         inner_type = type_str[8:-2]  # Remove "<class '" and "'>"
-        # Extract just the type name, not the full module path
         if "." in inner_type:
             inner_type = inner_type.split(".")[-1]
         return inner_type
@@ -381,10 +356,8 @@ def _json_block(example: Any) -> list[str]:
 
 
 def generate_model_docs() -> None:
-    # Ensure the output directory exists
     LOCAL_MODEL_DOCS.mkdir(parents=True, exist_ok=True)
 
-    # Get all models and their reference_group
     models_by_group: dict[str, list[type[BaseModel] | type]] = {}
     seen = set()
 
@@ -435,28 +408,23 @@ def generate_model_docs() -> None:
                 link = f"{page}#{generate_slug(parent_heading)}"
                 out.append(f"**Inherits from:** [`{parent_heading}`]({link})\n")
 
-            # Show class description, but hide if it's the same as parent's
             doc = inspect.getdoc(model)
             if doc:
-                # Check if parent has the same description
                 parent_has_same_doc = False
                 if parent_model:
                     parent_doc = inspect.getdoc(parent_model)
                     if parent_doc == doc:
                         parent_has_same_doc = True
 
-                # Only show description if it's different from parent or if there's no parent
                 if not parent_has_same_doc:
                     # Filter out verbose Pydantic base class documentation
                     if (
                         "!!! abstract" in doc
                         or "A base class for creating Pydantic models" in doc
                     ):
-                        # Only show the essential base class description
                         if "A base class for creating Pydantic models" in doc:
                             out.append("A base class for creating Pydantic models.\n")
                     else:
-                        # Format JSON content in documentation
                         formatted_doc = format_json_in_doc(doc)
                         out.append(formatted_doc + "\n")
 
@@ -471,7 +439,6 @@ def generate_model_docs() -> None:
                 out.append("_No fields found._\n")
                 continue
 
-            # If this model inherits from another documented model, show only new fields
             if parent_model:
                 parent_fields = (
                     get_model_fields(parent_model)
@@ -493,7 +460,6 @@ def generate_model_docs() -> None:
                 else:
                     out.append("_No additional fields beyond parent class._\n")
             else:
-                # Show all fields for models without inheritance
                 out.append("| Field | Type | Default | Description |")
                 out.append("|---|---|---|---|")
                 for f, t, d, desc in rows:
@@ -521,7 +487,6 @@ def generate_model_docs() -> None:
                             out.append(f"**Example {i}:**\n")
                             out.extend(_json_block(example))
 
-        # Determine output filename based on group name
         if group_name == "extra":
             filename = "model_extra.md".lower()
         else:
