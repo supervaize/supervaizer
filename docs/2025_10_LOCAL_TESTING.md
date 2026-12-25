@@ -75,13 +75,7 @@ The local command creates the following files in `.deployment/`:
 
 **Solution**: Check if environment variables are properly set:
 
-1. **Debug environment variables**:
-
-   ```bash
-   docker compose -f .deployment/docker-compose.yml run --rm <service-name> python debug_env.py
-   ```
-
-2. **Set required environment variables**:
+1. **Set required environment variables**:
 
    ```bash
    export SUPERVAIZE_API_KEY="your-api-key"
@@ -90,13 +84,13 @@ The local command creates the following files in `.deployment/`:
    export SUPERVAIZER_PUBLIC_URL="https://your-app.com"
    ```
 
-3. **Regenerate deployment files**:
+2. **Regenerate deployment files**:
 
    ```bash
    supervaizer deploy local --name my-agent --docker-files-only
    ```
 
-4. **Check generated docker-compose.yml**:
+3. **Check generated docker-compose.yml**:
    ```bash
    cat .deployment/docker-compose.yml
    ```
