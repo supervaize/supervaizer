@@ -106,14 +106,6 @@ def _redact_urls_in_value(value: Any) -> Any:
     return value
 
 
-def _redact_url_in_error_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Sanitize HTTP error payloads so probe output never echoes secrets from URLs."""
-    sanitized = _redact_urls_in_value(payload)
-    if not isinstance(sanitized, dict):
-        return {"error": "<redacted>"}
-    return sanitized
-
-
 def _resolve_supervaizer_argv(project_dir: Path) -> list[str]:
     """Command prefix to run the SDK CLI from the agent project directory."""
     cli = shutil.which("supervaizer")
@@ -499,17 +491,10 @@ def _analyze_file(path: Path, project_root: Path) -> list[dict[str, Any]]:
             for child in ast.walk(node):
                 if isinstance(child, ast.For):
                     has_loop = True
-                    target = (
-                        ast.unparse(child.target)
-                        if hasattr(ast, "unparse")
-                        else "<target>"
-                    )
-                    iter_expr = (
-                        ast.unparse(child.iter)
-                        if hasattr(ast, "unparse")
-                        else "<iterable>"
-                    )
-                    loops.append({"target": target, "iter": iter_expr})
+                    loops.append({
+                        "target": ast.unparse(child.target),
+                        "iter": ast.unparse(child.iter),
+                    })
                 if isinstance(child, ast.Return) and isinstance(child.value, ast.Dict):
                     returns_dict_like = True
             results.append({
@@ -663,7 +648,7 @@ def _probe_jwks_url(timeout: int) -> dict[str, Any]:
         }
     except RuntimeError as exc:
         try:
-            payload = _redact_url_in_error_payload(json.loads(str(exc)))
+            payload = _redact_urls_in_value(json.loads(str(exc)))
         except json.JSONDecodeError:
             payload = {"error": "JWKS request failed"}
         return {
