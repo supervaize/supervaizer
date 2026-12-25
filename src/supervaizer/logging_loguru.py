@@ -8,7 +8,7 @@
 
 Not part of the embeddable core (see ``core_manifest.toml``): it imports loguru.
 ``supervaizer/__init__.py`` installs it, so every server install logs through
-loguru exactly as before.
+loguru.
 """
 
 from __future__ import annotations

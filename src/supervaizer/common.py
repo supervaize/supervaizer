@@ -112,19 +112,14 @@ class SvBaseModel(BaseModel):
         from datetime import datetime
 
         if isinstance(value, type):
-            # Convert type objects to their string name
             return value.__name__
         elif isinstance(value, datetime):
-            # Convert datetime to ISO format string
             return value.isoformat()
         elif isinstance(value, dict):
-            # Recursively process dictionaries
             return {k: SvBaseModel.serialize_value(v) for k, v in value.items()}
         elif isinstance(value, (list, tuple)):
-            # Recursively process lists and tuples
             return [SvBaseModel.serialize_value(item) for item in value]
         else:
-            # Return value as-is for other types
             return value
 
     @property
@@ -134,7 +129,6 @@ class SvBaseModel(BaseModel):
 
         Note: Handles datetime serialization and type objects by converting them
         to their string representation.
-        Tested in tests/test_common.test_sv_base_model_json_conversion
         """
         # Use mode="python" to avoid Pydantic's JSON serialization errors with type objects
         # Then post-process to handle type objects and datetimes
@@ -194,9 +188,6 @@ class ApiSuccess(ApiResult):
     JSON: ``0.1`` is a ``float``. A string that is not a valid JSON object raises
     ``json.JSONDecodeError`` (or ``AttributeError`` for JSON that is not an object).
     If the detail is a dictionary, it is used as is.
-
-
-    Tested in tests/test_common.py
     """
 
     def __init__(
@@ -230,8 +221,6 @@ class ApiError(ApiResult):
     ApiError is a class that extends ApiResult.
     It can be used to return an error response from the API.
     Note : not really useful for the moment, as API errors raise exception.
-
-    Tested in tests/test_common.py
     """
 
     def __init__(
@@ -313,10 +302,7 @@ class ApiError(ApiResult):
                     and not callable(attribute := getattr(exception, attr))
                     and getattr(exception, attr)
                 ):
-                    try:
-                        exception_dict["attributes"][attr] = json.loads(str(attribute))
-                    except json.JSONDecodeError:
-                        pass
+                    exception_dict["attributes"][attr] = json.loads(str(attribute))
             except Exception:
                 pass
 
@@ -352,9 +338,7 @@ def log_access_denied_api(key: str | None, path: str, reason: str) -> None:
 
 
 def singleton(cls: type[T]) -> Callable[..., T]:
-    """Decorator to create a singleton class
-    Tested in tests/test_common.py
-    """
+    """Decorator to create a singleton class"""
     instances: dict[type[T], T] = {}
 
     def get_instance(*args: Any, **kwargs: Any) -> T:
@@ -368,22 +352,13 @@ def singleton(cls: type[T]) -> Callable[..., T]:
 def encrypt_value(value_to_encrypt: str, public_key: rsa.RSAPublicKey) -> str:
     """Encrypt using hybrid RSA+AES encryption to handle messages of any size.
 
-    Args:
-        value_to_encrypt (str): Value to encrypt
-        public_key (rsa.RSAPublicKey): RSA public key
-
-    Returns:
-        str: Base64 encoded encrypted value containing both the encrypted AES key and encrypted data
-
     Raises:
         ValueError: If encryption fails
     """
 
-    # Generate random AES key and IV
     aes_key = os.urandom(32)  # 256-bit key
     iv = os.urandom(16)
 
-    # Encrypt the AES key with RSA
     encrypted_key = public_key.encrypt(
         aes_key,
         padding.OAEP(
@@ -393,53 +368,37 @@ def encrypt_value(value_to_encrypt: str, public_key: rsa.RSAPublicKey) -> str:
         ),
     )
 
-    # Create AES cipher
     cipher = Cipher(algorithms.AES(aes_key), modes.CBC(iv))
     encryptor = cipher.encryptor()
 
-    # Pad data to block size
     value_bytes = value_to_encrypt.encode("utf-8")
     pad_length = 16 - (len(value_bytes) % 16)
     value_bytes += bytes([pad_length]) * pad_length
 
-    # Encrypt data with AES
     encrypted_data = encryptor.update(value_bytes) + encryptor.finalize()
 
-    # Combine encrypted key, IV and data
     combined = encrypted_key + iv + encrypted_data
 
-    # Return base64 encoded result
     return base64.b64encode(combined).decode("utf-8")
 
 
 def decrypt_value(encrypted_value: str, private_key: rsa.RSAPrivateKey) -> str:
     """Decrypt using hybrid RSA+AES decryption.
 
-    Args:
-        encrypted_value (str): Base64 encoded encrypted value
-        private_key (rsa.RSAPrivateKey): RSA private key
-
-    Returns:
-        str: Decrypted value as string
-
     Raises:
         ValueError: If decryption fails
     """
 
-    # Basic validation
     if not encrypted_value:
         raise ValueError("Empty encrypted value")
 
-    # Clean the string
     encrypted_value = encrypted_value.strip()
 
-    # Decode base64
     try:
         combined = base64.b64decode(encrypted_value)
     except Exception as e:
         raise ValueError(f"Base64 decode failed: {e!s}")
 
-    # Validate combined data structure
     if len(combined) < 272:
         raise ValueError(
             f"Invalid encrypted data structure: too short ({len(combined)} bytes)"
@@ -450,7 +409,6 @@ def decrypt_value(encrypted_value: str, private_key: rsa.RSAPrivateKey) -> str:
     iv = combined[256:272]  # 16 bytes IV
     encrypted_data = combined[272:]  # Rest is encrypted data
 
-    # Decrypt AES key
     aes_key = private_key.decrypt(
         encrypted_key,
         padding.OAEP(
@@ -460,14 +418,11 @@ def decrypt_value(encrypted_value: str, private_key: rsa.RSAPrivateKey) -> str:
         ),
     )
 
-    # Create AES cipher
     cipher = Cipher(algorithms.AES(aes_key), modes.CBC(iv))
     decryptor = cipher.decryptor()
 
-    # Decrypt data
     decrypted_padded = decryptor.update(encrypted_data) + decryptor.finalize()
 
-    # Remove padding
     pad_length = decrypted_padded[-1]
     decrypted = decrypted_padded[:-pad_length]
 

@@ -317,8 +317,6 @@ async def _push(
     cases: list[Any] | None = None,
     removed_cases: list[Any] | None = None,
 ) -> None:
-    # The workspace goes only when set: without it, the push of an HTTP
-    # controller is the push of before.
     scope = {} if run.workspace is None else {"workspace": run.workspace}
     try:
         for _ in range(_FINAL_PUSH_ATTEMPTS):

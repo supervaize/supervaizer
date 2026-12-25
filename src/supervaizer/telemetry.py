@@ -67,9 +67,6 @@ class Telemetry(TelemetryModel):
         - details: A dictionary containing telemetry-specific details
     """
 
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-
     @property
     def payload(self) -> dict[str, Any]:
         return {

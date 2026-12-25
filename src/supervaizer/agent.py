@@ -20,7 +20,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    PrivateAttr,
     field_validator,
 )
 from slugify import slugify
@@ -313,8 +312,6 @@ def _validated_server_agent_id(
 
 
 class Agent(AgentAbstract):
-    _server_encrypted_parameters: str | None = PrivateAttr(default=None)
-
     def __init__(
         self,
         name: str,
@@ -347,29 +344,6 @@ class Agent(AgentAbstract):
         The agent ID is deterministically derived from ``name`` via
         ``shortuuid.uuid(name=name)``. Pass ``id`` only when it matches that
         derivation; renaming changes the ID.
-
-        Args:
-            name: Display name of the agent
-            registration: Required Supervaizer v2 registration contract
-            id: Stable ID derived from name; omit to auto-generate
-            author: Original author
-            developer: Current developer
-            maintainer: Current maintainer
-            editor: Current editor
-            version: Version string
-            release_notes_url: URL for this version's release notes
-            description: Description of what the agent does
-            tags: Tags for categorizing the agent
-            parameters_setup: Parameter configuration
-            server_agent_id: ID assigned by server
-            server_agent_status: Current status on server
-            server_agent_onboarding_status: Onboarding status
-            max_execution_time: Maximum execution time in seconds (default 1 hour)
-            introduction: Roster block Studio shows before any job exists
-            full_description: Long-form markdown/HTML Studio shows on detail page
-            billing_catalog: Billable SKUs the agent reports consumption for
-
-        Tested in tests/test_agent.py
         """
         _validate_agent_constructor_kwargs(kwargs)
         agent_id = _agent_constructor_id(name, id)
@@ -392,7 +366,6 @@ class Agent(AgentAbstract):
                 f"Agent {name!r} requires registration; use build_agent_registration()"
             )
 
-        # Initialize using Pydantic's mechanism
         super().__init__(
             name=name,
             id=agent_id,
@@ -502,11 +475,9 @@ class Agent(AgentAbstract):
     def update_agent_from_server(self, server: "Server") -> "Agent | None":
         """
         Update agent attributes and parameters from server registration information.
-        Example of agent_registration data is available in mock_api_responses.py
 
         Server is used to decrypt parameters if needed
         Returns None without a Studio account; raises if the Studio lookup fails.
-        Tested in tests/test_agent.py/test_agent_update_agent_from_server
         """
         supervisor_account = server.supervisor_account
         if not supervisor_account:
@@ -519,26 +490,17 @@ class Agent(AgentAbstract):
             self.server_agent_id, agent_from_server, self.slug
         )
 
-        # Update agent attributes
-        self.server_agent_id = server_agent_id or self.server_agent_id
-        self.server_agent_status = (
-            agent_from_server.get("status") if agent_from_server else None
-        )
-        self.server_agent_onboarding_status = (
-            agent_from_server.get("onboarding_status") if agent_from_server else None
-        )
+        self.server_agent_id = server_agent_id
+        self.server_agent_status = agent_from_server.get("status")
+        self.server_agent_onboarding_status = agent_from_server.get("onboarding_status")
 
-        # If agent is configured, get encrypted parameters
         if self.server_agent_onboarding_status == "configured":
             log.debug(
                 f"[Agent configured] getting encrypted parameters for {self.name}"
             )
-            server_encrypted_parameters = (
-                agent_from_server.get("parameters_encrypted")
-                if agent_from_server
-                else None
+            self.update_parameters_from_server(
+                server, agent_from_server.get("parameters_encrypted")
             )
-            self.update_parameters_from_server(server, server_encrypted_parameters)
         else:
             log.debug("[Agent not onboarded] skipping encrypted parameters")
 
@@ -548,7 +510,6 @@ class Agent(AgentAbstract):
         self, server: "Server", server_encrypted_parameters: str | None
     ) -> None:
         if server_encrypted_parameters and self.parameters_setup:
-            self._server_encrypted_parameters = server_encrypted_parameters
             decrypted = server.decrypt(server_encrypted_parameters)
             self.parameters_setup.update_values_from_server(json.loads(decrypted))
         else:

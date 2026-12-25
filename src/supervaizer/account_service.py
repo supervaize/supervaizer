@@ -236,21 +236,10 @@ async def send_event(
 ) -> ApiResult:
     """Send an event to the Supervaize SaaS API.
 
-    Args:
-        account (Account): The account used to authenticate the request
-        sender (Union[Agent, Server, Case, CaseNodeUpdate]): The sender of the event
-        event (Event): The event to be sent
-        workspace: Slug of the workspace of the job, for a job or chat event.
+    ``workspace`` is the slug of the workspace of the job, for a job or chat event.
 
-    Returns:
-        ApiResult: ApiSuccess with response details if successful,
     Raises:
         Request exception if the request fails.
-
-    Side effects:
-        - Sends an event to the Supervaize Control API
-
-        Tested in tests/test_account_service.py
     """
 
     workspace = _event_workspace(account, event, workspace)
@@ -398,8 +387,6 @@ async def report_consumption(
 
     Raises the httpx error of a transport failure or a whole-batch 400/403,
     like ``send_event``. In local mode every record is accepted without HTTP.
-
-    Tested in tests/test_report_consumption.py
     """
     url, headers, report = _consumption_request(
         account, agent_slug, records, workspace_id

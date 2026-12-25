@@ -41,12 +41,7 @@ class Event(AbstractEvent):
         - type: The EventType enum indicating the event category
         - account: The account that the event belongs to
         - details: A dictionary containing event-specific details
-
-    Tests in tests/test_event.py
     """
-
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
 
     @property
     def payload(self) -> dict[str, Any]:
@@ -64,10 +59,7 @@ class Event(AbstractEvent):
 
 
 class AgentRegisterEvent(Event):
-    """Event sent when an agent registers with the control system.
-
-    Test in tests/test_agent_register_event.py
-    """
+    """Event sent when an agent registers with the control system."""
 
     def __init__(
         self,
@@ -116,15 +108,10 @@ class JobStartConfirmationEvent(Event):
 
 class JobFinishedEvent(Event):
     def __init__(self, job: "Job", account: Any) -> None:
-        # Check if job has responses, otherwise use the job's current status
-        if job.responses:
-            details = job.responses[-1].status
-        else:
-            details = job.status
-
+        status = job.responses[-1].status if job.responses else job.status
         event_type = (
             EventType.JOB_END
-            if details == EntityStatus.COMPLETED
+            if status == EntityStatus.COMPLETED
             else EventType.JOB_ERROR
         )
 
@@ -148,8 +135,6 @@ class JobUpdatedEvent(Event):
 
     Studio applies only the keys that are present. A case is sent with the
     fields the agent set: a case without ``steps`` keeps its steps in Studio.
-
-    Tests in tests/test_job_events.py
     """
 
     def __init__(
@@ -190,10 +175,7 @@ class JobUpdatedEvent(Event):
 
 
 class JobRefreshRequestedEvent(Event):
-    """Ask Studio to call ``job.sync`` on the agent for one job.
-
-    Tests in tests/test_job_events.py
-    """
+    """Ask Studio to call ``job.sync`` on the agent for one job."""
 
     def __init__(
         self,
@@ -217,10 +199,7 @@ class JobRefreshRequestedEvent(Event):
 
 
 class ChatDeltaEvent(Event):
-    """Send the new part of a streamed chat reply to Studio.
-
-    Tests in tests/test_chat_events.py
-    """
+    """Send the new part of a streamed chat reply to Studio."""
 
     def __init__(
         self,
@@ -245,10 +224,7 @@ class ChatDeltaEvent(Event):
 
 
 class ChatMessageEvent(Event):
-    """Send the full chat message of the agent to Studio. Studio stores it.
-
-    Tests in tests/test_chat_events.py
-    """
+    """Send the full chat message of the agent to Studio. Studio stores it."""
 
     def __init__(
         self,
@@ -280,10 +256,7 @@ class ChatMessageEvent(Event):
 
 
 class CaseStartEvent(JobUpdatedEvent):
-    """Push a new case to Studio, as a ``supervaizer.job.updated`` event.
-
-    Tests in tests/test_case_events.py
-    """
+    """Push a new case to Studio, as a ``supervaizer.job.updated`` event."""
 
     def __init__(
         self,
@@ -303,8 +276,6 @@ class CaseUpdateEvent(JobUpdatedEvent):
     """Push a case with one new or changed step to Studio.
 
     The event holds the complete case and all its steps.
-
-    Tests in tests/test_case_events.py
     """
 
     def __init__(
