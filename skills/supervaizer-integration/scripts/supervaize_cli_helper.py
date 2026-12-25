@@ -316,7 +316,7 @@ def _load_and_validate_spec(spec_file: str | Path) -> dict[str, Any]:
     return spec
 
 
-HELLO_WORLD = "https://github.com/runwaize/supervaize_hello_world/blob/main"
+HELLO_WORLD = "https://github.com/supervaize/supervaize_hello_world/blob/main"
 DOCS = "https://docs.runwaize.com/docs/supervaizer-controller"
 
 
@@ -338,7 +338,7 @@ def _spec_checklist(spec: dict[str, Any]) -> list[dict[str, str]]:
                 f"{spec['job'].get('entrypoint')}, and return the job state for: {spec['job'].get('definition', '')}"
             ),
             "controller-setup",
-            "agent_v2.py",
+            "agent_contract.py",
         ),
         (
             spec.get("parameters"),
@@ -352,7 +352,7 @@ def _spec_checklist(spec: dict[str, Any]) -> list[dict[str, str]]:
             or any(s.get("costs_money") for s in steps),
             "Report the cost of each step and the job total.",
             "cost-reporting",
-            "agent_v2.py",
+            "agent_contract.py",
         ),
         (
             spec.get("human_in_the_loop") or any(s.get("needs_person") for s in steps),
