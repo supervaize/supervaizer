@@ -46,14 +46,12 @@ from tests.workbench_rig import WorkbenchRig
 
 @pytest.fixture(scope="session")
 def temp_db_path() -> Generator[str, None, None]:
-    """Create a temporary database path for testing."""
     with tempfile.TemporaryDirectory() as temp_dir:
         yield os.path.join(temp_dir, "test_entities.json")
 
 
 @pytest.fixture
 def storage_manager(temp_db_path: str) -> StorageManager:
-    """Create a clean StorageManager instance for testing."""
     # Clear the singleton instance to ensure fresh instance
     # The singleton decorator creates a closure with instances dict
     storage_get_instance = storage_module.StorageManager
@@ -73,7 +71,6 @@ def storage_manager(temp_db_path: str) -> StorageManager:
 
 @pytest.fixture
 def mock_entity_class() -> Any:
-    """Create a mock entity class for testing repositories."""
 
     class MockEntity:
         def __init__(self, id: str, name: str, status: str = "active"):
@@ -96,7 +93,6 @@ def mock_entity_class() -> Any:
 def mock_entity_repository(
     storage_manager: "StorageManager", mock_entity_class: Any
 ) -> "EntityRepository[Any]":  # type: ignore
-    """Create a repository with mock entity class for testing."""
     return EntityRepository(mock_entity_class, storage_manager)
 
 
@@ -154,7 +150,6 @@ def job_fixture(context_fixture: JobContext) -> Annotated[Job, "fixture"]:
 
 @pytest.fixture
 def test_job_context() -> JobContext:
-    """Create a test job context for storage tests."""
     return JobContext(
         workspace_id="test-workspace",
         job_id="test-job-123",
@@ -213,7 +208,6 @@ def case_node_update_fixture() -> Annotated[CaseNodeUpdate, "fixture"]:
 
 @pytest.fixture
 def case_node_confirm_call() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step0 from call_agent.py example."""
     return CaseNode(
         name="confirm_call",
         type=CaseNodeType.VALIDATION,
@@ -251,7 +245,6 @@ def case_node_confirm_call() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_start_call() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_start_call from call_agent.py example."""
     return CaseNode(
         name="start_call",
         type=CaseNodeType.TRIGGER,
@@ -271,7 +264,6 @@ def case_node_start_call() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_update_call_status() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_update_call_status from call_agent.py example."""
     return CaseNode(
         name="update_call_status",
         type=CaseNodeType.INFO,
@@ -289,7 +281,6 @@ def case_node_update_call_status() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_update_call_completed() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_update_call_completed from call_agent.py example."""
     return CaseNode(
         name="update_call_completed",
         type=CaseNodeType.DELIVERY,
@@ -313,7 +304,6 @@ def case_node_update_call_completed() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_update_call_failed() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_update_call_failed from call_agent.py example."""
     return CaseNode(
         name="update_call_failed",
         type=CaseNodeType.ERROR,
@@ -340,7 +330,6 @@ def case_nodes_all_steps(
     case_node_update_call_completed: CaseNode,
     case_node_update_call_failed: CaseNode,
 ) -> Annotated[CaseNodes, "fixture"]:
-    """Fixture based on all_steps_start_method from call_agent.py example."""
     return CaseNodes(
         nodes=[
             case_node_confirm_call,
@@ -395,7 +384,6 @@ def agent_fixture(
 def server_fixture(
     account_fixture: Account, agent_fixture: Agent
 ) -> Annotated[Server, "fixture"]:
-    """Create a server fixture."""
     private_key = rsa.generate_private_key(
         public_exponent=65537,
         key_size=2048,
@@ -438,7 +426,6 @@ def reset_storage_manager_singleton_global():
 @pytest.fixture(autouse=True, scope="function")
 def reset_supervaizer_environment():
     """Reset Supervaizer environment variables to defaults between tests."""
-    # Store original values
     original_env = {}
     for key in os.environ:
         if key.startswith("SUPERVAIZER_"):
@@ -446,10 +433,8 @@ def reset_supervaizer_environment():
 
     yield
 
-    # Restore original values
     for key, value in original_env.items():
         os.environ[key] = value
-    # Remove any new SUPERVAIZER_ variables that were added
     for key in list(os.environ.keys()):
         if key.startswith("SUPERVAIZER_") and key not in original_env:
             del os.environ[key]

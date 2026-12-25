@@ -107,7 +107,6 @@ def test_agent_updates_parameters_only_with_ciphertext_and_setup(
 def test_agent_update_agent_from_server(
     agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Simulate that decrypt method is called and returns the registered values
     monkeypatch.setattr(
         server_fixture.__class__,
         "decrypt",
@@ -116,10 +115,8 @@ def test_agent_update_agent_from_server(
             {"name": "parameter2", "value": "new_value2", "is_environment": False},
         ]),
     )
-    # Ensure supervisor_account is not None
     assert server_fixture.supervisor_account is not None
 
-    # Simulate server.supervisor_account.get_agent_by() returns agent details
     monkeypatch.setattr(
         server_fixture.supervisor_account.__class__,
         "get_agent_by",
@@ -140,12 +137,10 @@ def test_agent_update_agent_from_server(
     agent_parameters = agent_fixture.parameters_setup
     assert agent_parameters.definitions["parameter2"].value == "new_value2"
 
-    # Check environment variables were set correctly
     assert "parameter1" in os.environ
     assert os.environ["parameter1"] == "new_value1"
     assert "parameter2" not in os.environ
 
-    # Simulate that decrypt returns an invalid parameter name
     monkeypatch.setattr(
         server_fixture.__class__,
         "decrypt",
@@ -297,7 +292,6 @@ def test_agent_update_skips_without_studio_account(
 
 
 def test_agent_data_resources_default_empty() -> None:
-    """Agent.data_resources defaults to empty list."""
     registration = build_agent_registration(
         agent_slug="agentname",
         display_name="agentName",

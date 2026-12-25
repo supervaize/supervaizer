@@ -55,7 +55,6 @@ def _no_sleep(_duration: float) -> None:
 
 
 def _new_job(job_id: str) -> Job:
-    """Create a real in-memory job accepted by the example handler."""
     return Job.new(
         job_context=JobContext(
             workspace_id="test-workspace",
@@ -70,7 +69,6 @@ def _new_job(job_id: str) -> Job:
 
 
 def _only_case(job_id: str) -> Case:
-    """Return the single case created for a one-case job."""
     cases = list(Cases().get_job_cases(job_id).values())
     assert len(cases) == 1
     return cases[0]
@@ -170,7 +168,6 @@ def test_job_id_from_params_uses_context_when_available(
 def test_job_start_defaults_to_one_case_when_count_is_empty(
     isolated_job_registries: None, deterministic_steps: None
 ) -> None:
-    """An omitted count produces one completed case with all normal updates."""
     del isolated_job_registries, deterministic_steps
     job = _new_job("default-count-job")
 
@@ -196,7 +193,6 @@ def test_job_start_defaults_to_one_case_when_count_is_empty(
 def test_job_start_clamps_a_negative_count_to_zero(
     isolated_job_registries: None, deterministic_steps: None
 ) -> None:
-    """A negative count completes without creating cases."""
     del isolated_job_registries, deterministic_steps
     job = _new_job("negative-count-job")
 
@@ -214,7 +210,6 @@ def test_job_start_clamps_a_negative_count_to_zero(
 def test_job_start_clamps_a_large_count_to_one_hundred(
     isolated_job_registries: None, deterministic_steps: None
 ) -> None:
-    """A large count creates no more than one hundred cases."""
     del isolated_job_registries, deterministic_steps
     job = _new_job("maximum-count-job")
 
@@ -233,7 +228,6 @@ def test_job_start_clamps_a_large_count_to_one_hundred(
 
 
 def test_job_start_rejects_a_non_numeric_count(isolated_job_registries: None) -> None:
-    """A count that cannot convert to an integer raises before case creation."""
     del isolated_job_registries
     job = _new_job("invalid-count-job")
 
@@ -249,7 +243,6 @@ def test_job_start_rejects_a_non_numeric_count(isolated_job_registries: None) ->
 def test_job_start_stops_before_creating_a_case(
     isolated_job_registries: None, deterministic_steps: None
 ) -> None:
-    """A stopped job returns a stopped response without making a case."""
     del isolated_job_registries, deterministic_steps
     job = _new_job("stopped-before-case-job")
     job.status = EntityStatus.STOPPED
@@ -339,7 +332,6 @@ def test_job_start_continues_after_any_human_review_answer(
     monkeypatch: pytest.MonkeyPatch,
     approved: bool,
 ) -> None:
-    """Both approved and rejected review answers resume and complete the case."""
     del isolated_job_registries, deterministic_steps
     job = _new_job(f"review-answer-{approved}-job")
 

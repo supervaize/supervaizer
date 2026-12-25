@@ -615,27 +615,22 @@ def test_server_decrypt(server_fixture: Server) -> None:
 def test_get_job_status_endpoint(
     server_fixture: Server, job_fixture: Job, mocker: Any
 ) -> None:
-    """Test the get_job_status endpoint"""
     client = TestClient(server_fixture.app)
 
-    # Test success case
     mock_jobs = mocker.patch("supervaizer.routes.Jobs")
     mock_jobs_instance = mocker.MagicMock()
     mock_jobs_instance.get_job.return_value = job_fixture
     mock_jobs.return_value = mock_jobs_instance
 
-    # Use the API key from the server fixture
     headers = {"X-API-Key": server_fixture.api_key or ""}
     response = client.get(f"/api/supervaizer/jobs/{job_fixture.id}", headers=headers)
     assert response.status_code == 200
     assert response.json()["job_id"] == job_fixture.id
 
-    # Test unauthorized access (missing API key)
     response = client.get("/api/supervaizer/jobs/test-job-id")
     assert response.status_code == 401
     assert "API key" in response.json()["detail"]
 
-    # Test job not found case with valid API key
     mock_jobs_instance.get_job.return_value = None
     response = client.get("/api/supervaizer/jobs/non-existent-job-id", headers=headers)
     assert response.status_code == 404
@@ -674,12 +669,10 @@ async def test_get_all_jobs_endpoint(
     expected_error_type: ErrorType | None,
     expected_status: int | None,
 ) -> None:
-    """Test the GET /supervaizer/jobs endpoint for listing all jobs."""
     if not exception:
         monkeypatch.undo()
 
     if exception:
-        # Mock Jobs() to raise an exception when its attribute is accessed
         mock_jobs_class = mocker.patch("supervaizer.routes.Jobs")
         mock_jobs_instance = mocker.MagicMock()
         # Use a property to raise the exception on access
@@ -688,11 +681,9 @@ async def test_get_all_jobs_endpoint(
         )
         mock_jobs_class.return_value = mock_jobs_instance
     else:
-        # For non-exception cases, mock the Jobs registry to return jobs
         mock_jobs = mocker.patch("supervaizer.routes.Jobs")
         mock_jobs_instance = mocker.MagicMock()
         mock_jobs.return_value = mock_jobs_instance
-        # If filtering, update the job's status to match
         if status_filter:
             job_fixture.status = status_filter
         # The endpoint iterates over jobs_by_agent, so we mock that attribute
@@ -700,36 +691,29 @@ async def test_get_all_jobs_endpoint(
             agent_fixture.name: {job_fixture.id: job_fixture}
         }
 
-    # Add API key headers
     client = TestClient(server_fixture.app)
     headers = {"X-API-Key": server_fixture.api_key}
 
-    # Create test URL and add status filter if provided
     url = "/api/supervaizer/jobs"
     if status_filter:
         url += f"?status={status_filter.value}"
 
-    # Make the API call for all test cases
     response = client.get(url, headers=headers)
 
-    # Assert expected status code
     assert response.status_code == expected_status
 
     if not exception:
-        # For success cases, check the response body and unauthorized access
         response_data = response.json()
         assert agent_fixture.name in response_data
         assert len(response_data[agent_fixture.name]) > 0
         assert response_data[agent_fixture.name][0]["job_id"] == job_fixture.id
 
-        # Verify unauthorized access
         unauth_response = client.get(url)
         assert unauth_response.status_code == 401
         assert "API key" in unauth_response.json()["detail"]
 
 
 def test_utils_routes(server_fixture: Server) -> None:
-    """Test the utils routes"""
     client = TestClient(server_fixture.app)
     headers = {"X-API-Key": server_fixture.api_key or ""}
 
@@ -738,14 +722,12 @@ def test_utils_routes(server_fixture: Server) -> None:
     assert response.status_code == 200
     assert "BEGIN PUBLIC KEY" in response.text
 
-    # Test encrypt endpoint
     response = client.post(
         "/api/supervaizer/utils/encrypt", headers=headers, json="test_string"
     )
     assert response.status_code == 200
     encrypted = response.json()
     assert isinstance(encrypted, str)
-    # Optional verification if needed
     decrypted = server_fixture.decrypt(encrypted)
     assert decrypted == "test_string"
 
@@ -762,7 +744,6 @@ def test_error_response() -> None:
 
 
 def test_server_registration_info(server_fixture: Server) -> None:
-    """Test the Server.registration_info property."""
     registration_info = server_fixture.registration_info
 
     # Verify the structure of registration_info
@@ -787,7 +768,6 @@ def test_server_registration_info(server_fixture: Server) -> None:
     )
     assert "POST_AGENT_JOB_START" not in registration_info["endpoints"]
 
-    # Check values match the fixture
     assert registration_info.pop("public_key").startswith("-----BEGIN PUBLIC KEY")
     assert len(registration_info.pop("agents")) == 1
     url = registration_info.pop("url")
@@ -800,7 +780,6 @@ def test_server_registration_info(server_fixture: Server) -> None:
         "redoc": f"{url}/redoc",
         "openapi": f"{url}/openapi.json",
     }
-    # Remove server_id from registration_info
     server_id = registration_info.pop("server_id")
     assert server_id == os.getenv("SUPERVAIZER_SERVER_ID")
     assert registration_info == {
@@ -816,8 +795,6 @@ def test_server_registration_info(server_fixture: Server) -> None:
 
 
 class TestServerLocalMode:
-    """Tests for SUPERVAIZER_LOCAL_MODE behavior in Server.__init__."""
-
     def test_local_mode_injects_hello_world_agent(self, agent_fixture: Agent) -> None:
         """When SUPERVAIZER_LOCAL_MODE=true, Hello World agent is prepended."""
         os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"

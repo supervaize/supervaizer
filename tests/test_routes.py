@@ -64,25 +64,21 @@ def test_utils_public_key_and_encrypt(server_fixture: Server, mocker: Any) -> No
 
 
 def test_get_job_status_and_all_jobs(server_fixture: Server, job_fixture: Job) -> None:
-    """Test /supervaizer/jobs/{job_id} and /supervaizer/jobs endpoints."""
     app = server_fixture.app
     app.include_router(create_default_routes(server_fixture))
     client = TestClient(app)
     headers = {"X-API-Key": server_fixture.api_key or ""}
 
-    # Test get_job_status (existing job)
     resp = client.get(f"/supervaizer/jobs/{job_fixture.id}", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["job_id"] == job_fixture.id
     assert "status" in data
 
-    # Test get_job_status (nonexistent job)
     resp = client.get("/supervaizer/jobs/doesnotexist", headers=headers)
     assert resp.status_code == 404
     assert "not found" in resp.json()["detail"].lower()
 
-    # Test get_all_jobs
     resp = client.get("/supervaizer/jobs", headers=headers)
     assert resp.status_code == 200
     jobs = resp.json()
@@ -98,27 +94,23 @@ def test_get_job_status_and_all_jobs(server_fixture: Server, job_fixture: Job) -
 def test_get_agents_and_agent_details(
     server_fixture: Server, agent_fixture: Agent
 ) -> None:
-    """Test /supervaizer/agents and /supervaizer/agent/{agent_id} endpoints."""
     app = server_fixture.app
     app.include_router(create_default_routes(server_fixture))
     client = TestClient(app)
     headers = {"X-API-Key": server_fixture.api_key or ""}
 
-    # Test get_all_agents
     resp = client.get("/supervaizer/agents", headers=headers)
     assert resp.status_code == 200
     agents = resp.json()
     assert isinstance(agents, list)
     assert any(a["id"] == agent_fixture.id for a in agents)
 
-    # Test get_agent_details (existing agent)
     resp = client.get(f"/supervaizer/agent/{agent_fixture.id}", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["id"] == agent_fixture.id
     assert data["name"] == agent_fixture.name
 
-    # Test get_agent_details (nonexistent agent)
     resp = client.get("/supervaizer/agent/doesnotexist", headers=headers)
     assert resp.status_code == 404
     assert "not found" in resp.json()["detail"].lower()

@@ -6,9 +6,8 @@
 
 """Pin the public route table of the admin and workbench routers.
 
-The route factories were refactored from nested closures into module-level
-handlers. This test fixes the externally visible result: which paths, methods
-and handler names the router exposes, in match order.
+The test fixes which paths, methods and handler names the router exposes, in
+match order.
 """
 
 from fastapi import FastAPI

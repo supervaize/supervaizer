@@ -168,8 +168,6 @@ class TestAdminModels:
 
 
 class TestAdminDataFunctions:
-    """Tests for admin data retrieval functions."""
-
     def test_get_server_status(self, mocker: "MockerFixture") -> None:
         """Test getting server status."""
         # Mock server info
@@ -224,15 +222,12 @@ class TestAdminDataFunctions:
         assert "Server information not available" in exc_info.value.detail
 
     def test_get_server_configuration(self, storage_manager: "StorageManager") -> None:
-        """Test getting server configuration."""
-        # Mock server info
         mock_server_info = Mock()
         mock_server_info.host = "localhost"
         mock_server_info.port = 8001
         mock_server_info.environment = "test"
         mock_server_info.api_version = "1.0.0"  # Use real string, not mock
 
-        # Create real dictionary agents instead of Mock objects
         agent1_dict = {"name": "agent1", "version": "1.0.0"}
         agent2_dict = {"name": "agent2", "version": "2.0.0"}
         mock_server_info.agents = [agent1_dict, agent2_dict]  # Use actual dictionaries
@@ -257,8 +252,6 @@ class TestAdminDataFunctions:
     def test_get_dashboard_stats(
         self, storage_manager: "StorageManager", monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Test getting dashboard statistics."""
-        # Mock storage data
         mock_jobs = [
             {"status": "in_progress"},
             {"status": "completed"},
@@ -287,7 +280,6 @@ class TestAdminDataFunctions:
             ),
         )
 
-        # Mock TinyDB tables
         mock_db = Mock()
         mock_db.tables.return_value = ["Job", "Case"]
         monkeypatch.setattr(storage_manager, "_db", mock_db)
@@ -307,11 +299,8 @@ class TestAdminDataFunctions:
 
 
 class TestConsoleCommands:
-    """Tests for console command processing."""
-
     @pytest.mark.asyncio
     async def test_process_console_command_help(self) -> None:
-        """Test processing help command."""
         result = await process_console_command("help")
 
         assert isinstance(result, dict)
@@ -322,7 +311,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_status(self) -> None:
-        """Test processing status command."""
         result = await process_console_command("status")
 
         assert isinstance(result, dict)
@@ -333,8 +321,6 @@ class TestConsoleCommands:
     async def test_process_console_command_server_info(
         self, mocker: "MockerFixture"
     ) -> None:
-        """Test processing server-info command."""
-        # Mock server status
         mock_status = Mock()
         mock_status.status = "running"
         mock_status.uptime = "1h 30m"
@@ -356,7 +342,6 @@ class TestConsoleCommands:
     async def test_process_console_command_memory(
         self, mocker: "MockerFixture"
     ) -> None:
-        """Test processing memory command."""
         mock_status = Mock()
         mock_status.memory_usage = "256 MB"
         mock_status.memory_percent = 65.5
@@ -375,7 +360,6 @@ class TestConsoleCommands:
     async def test_process_console_command_uptime(
         self, mocker: "MockerFixture"
     ) -> None:
-        """Test processing uptime command."""
         mock_status = Mock()
         mock_status.uptime = "2h 15m"
         mock_status.uptime_seconds = 8100
@@ -392,7 +376,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_debug(self, mocker: "MockerFixture") -> None:
-        """Test processing debug command."""
         mocker.patch.dict("os.environ", {"SUPERVAIZER_ENVIRONMENT": "test"})
 
         result = await process_console_command("debug")
@@ -413,7 +396,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_clear(self) -> None:
-        """Test processing clear command."""
         result = await process_console_command("clear")
 
         assert isinstance(result, dict)
@@ -431,7 +413,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_unknown(self) -> None:
-        """Test processing unknown command."""
         result = await process_console_command("unknown_command")
 
         assert isinstance(result, dict)
@@ -440,7 +421,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_empty(self) -> None:
-        """Test processing empty command."""
         result = await process_console_command("")
 
         assert isinstance(result, dict)

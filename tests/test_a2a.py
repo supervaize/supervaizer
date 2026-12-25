@@ -345,7 +345,6 @@ def test_health_success_rate_for_one_failed_job(
 def test_create_health_data(
     agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Test the create_health_data function."""
     agent_fixture.server_agent_id = "studio-agent-1"
     idle_agent = agent_fixture.model_copy(
         update={"id": "idle-agent", "name": "idle-agent"}
@@ -366,18 +365,15 @@ def test_create_health_data(
 
     health_data = create_health_data([agent_fixture, idle_agent])
 
-    # Test that the required fields are present
     assert "schema_version" in health_data
     assert health_data["schema_version"] == "a2a_2023_v1"
     assert health_data["status"] == "operational"
     assert "timestamp" in health_data
     assert "agents" in health_data
 
-    # Check that agent health information is included
     assert agent_fixture.id in health_data["agents"]
     agent_health = health_data["agents"][agent_fixture.id]
 
-    # Check agent health fields
     assert "agent_id" in agent_health
     assert agent_health["agent_server_id"] == "studio-agent-1"
     assert agent_health["name"] == agent_fixture.name
@@ -385,7 +381,6 @@ def test_create_health_data(
     assert agent_health["version"] == agent_fixture.version
     assert "statistics" in agent_health
 
-    # Check statistics fields
     stats = agent_health["statistics"]
     assert stats == {
         "total_jobs": 6,
@@ -405,21 +400,16 @@ def test_create_health_data(
 
 
 def test_a2a_route_endpoints(server_fixture: Server) -> None:
-    """Test the A2A route endpoints."""
-    # Create a FastAPI test client
     client = TestClient(server_fixture.app)
 
-    # Test the agents.json endpoint
     response = client.get("/.well-known/agents.json")
     assert response.status_code == 200
     agents_list = response.json()
 
-    # Verify the structure
     assert "agents" in agents_list
     assert isinstance(agents_list["agents"], list)
     assert len(agents_list["agents"]) == 1
 
-    # Test the agent card endpoint
     agent = server_fixture.agents[0]
     relative_agent_card_url = f"/.well-known/agents/{agent.slug}_agent.json"
     assert agents_list["agents"][0]["agent_card_url"] == relative_agent_card_url
@@ -427,7 +417,6 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
     assert response.status_code == 200
     agent_card = response.json()
 
-    # Verify the structure
     assert "name" in agent_card
     assert agent_card["name"] == agent.name
 
@@ -449,7 +438,6 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
         f"{public_url}/api/supervaizer{agent.path}"
     )
 
-    # Test 404 for non-existent agent
     response = client.get("/.well-known/agents/nonexistent_agent.json")
     assert response.status_code == 404
 

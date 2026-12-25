@@ -4,8 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Characterize route factories before their nested handlers move."""
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient

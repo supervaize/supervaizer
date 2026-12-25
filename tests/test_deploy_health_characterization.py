@@ -4,8 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Characterize HealthVerifier behavior before its retry-loop refactor."""
-
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -80,7 +78,6 @@ def test_sync_success_threshold_counts_successes_across_failures(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Successful attempts accumulate even when a later attempt fails."""
     sleep = mocker.patch("supervaizer.deploy.health.time.sleep")
     _, client = mock_sync_client(
         mocker,
@@ -106,7 +103,6 @@ async def test_async_success_threshold_counts_successes_across_failures(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Async successful attempts also accumulate across later failures."""
     sleep = mocker.patch("supervaizer.deploy.health.asyncio.sleep")
     _, client = mock_async_client(
         mocker,
@@ -131,7 +127,6 @@ def test_sync_no_endpoints_skips_clients_requests_and_delays(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """An empty endpoint list skips every request and retry delay."""
     client_class, _ = mock_sync_client(mocker)
     sleep = mocker.patch("supervaizer.deploy.health.time.sleep")
     config = HealthCheckConfig(max_retries=3, endpoints=[])
@@ -165,7 +160,6 @@ def test_sync_creates_one_client_for_each_endpoint_attempt(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Synchronous verification creates a client for each endpoint request."""
     client_class, client = mock_sync_client(
         mocker,
         httpx.Response(200),
@@ -187,7 +181,6 @@ async def test_async_reuses_one_client_across_endpoint_attempts(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Asynchronous verification reuses one client across all attempts."""
     client_class, client = mock_async_client(
         mocker,
         httpx.Response(200),
@@ -208,7 +201,6 @@ def test_sync_stops_an_attempt_at_the_first_failing_endpoint(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """A later endpoint does not run after an earlier endpoint fails."""
     _, client = mock_sync_client(mocker, httpx.Response(503), httpx.Response(200))
     config = HealthCheckConfig(max_retries=1, endpoints=["/health", "/ready"])
 
@@ -223,7 +215,6 @@ async def test_async_stops_an_attempt_at_the_first_failing_endpoint(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Async verification also stops an attempt after its first failure."""
     _, client = mock_async_client(mocker, httpx.Response(503), httpx.Response(200))
     config = HealthCheckConfig(max_retries=1, endpoints=["/health", "/ready"])
 
@@ -237,7 +228,6 @@ def test_sync_retry_delay_is_capped_by_configuration(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Exponential retry delays do not exceed the configured cap."""
     mock_sync_client(
         mocker, httpx.Response(503), httpx.Response(503), httpx.Response(503)
     )
@@ -259,7 +249,6 @@ async def test_async_reports_unexpected_exception_text(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Unexpected async request failures include their original text."""
     mock_async_client(mocker, RuntimeError("connection state failed"))
     config = HealthCheckConfig(max_retries=1)
 
@@ -272,7 +261,6 @@ def test_call_config_overrides_the_verifier_config(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """A call-specific configuration controls its endpoint and timeout."""
     client_class, client = mock_sync_client(mocker, httpx.Response(200))
     verifier = HealthVerifier(HealthCheckConfig(timeout=1, endpoints=["/ignored"]))
     override = HealthCheckConfig(timeout=9, endpoints=["/override"])
@@ -288,7 +276,6 @@ def test_sync_zero_retries_makes_no_request_and_keeps_no_error(
     mocker: MockerFixture,
     fake_clock: MagicMock,
 ) -> None:
-    """Zero retry attempts return an unhealthy result without an error message."""
     client_class, _ = mock_sync_client(mocker)
     config = HealthCheckConfig(max_retries=0, endpoints=["/health"])
 

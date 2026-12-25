@@ -49,7 +49,6 @@ def isolated_rule_case_state(storage_manager: StorageManager) -> Iterator[None]:
 
 
 def _gate(account: Account) -> RuleCheckpointGate:
-    """Create a typed gate with a stable checkpoint snapshot."""
     return RuleCheckpointGate(
         account,
         RuleCheckpointSnapshot(
@@ -63,7 +62,6 @@ def _gate(account: Account) -> RuleCheckpointGate:
 
 
 def _case(account: Account, case_id: str) -> Case:
-    """Create a real case ready for explicit rule checkpoints."""
     return Case(
         id=case_id,
         job_id="rule-job",
@@ -78,7 +76,6 @@ def _case(account: Account, case_id: str) -> Case:
 def _checkpoint(
     status: Literal["allow", "pause", "stop"], checkpoint_id: str
 ) -> RuleCheckpointResponse:
-    """Build a checkpoint provider response for the selected outcome."""
     return RuleCheckpointResponse(
         checkpoint_id=checkpoint_id,
         status=status,
@@ -300,7 +297,6 @@ async def test_guarded_step_waits_for_before_resume_then_records_after_and_advan
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """A paused before checkpoint resumes before the effect and later advances."""
     del isolated_rule_case_state
     case = _case(account_fixture, "pause-before-case")
     gate = _gate(account_fixture)
@@ -359,7 +355,6 @@ async def test_guarded_step_blocks_after_effect_without_advancing(
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """A stopped after checkpoint preserves completion but prevents advancement."""
     del isolated_rule_case_state
     case = _case(account_fixture, "stop-after-case")
     gate = _gate(account_fixture)
@@ -407,7 +402,6 @@ async def test_guarded_step_effect_error_requires_explicit_recovery(
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """An effect failure leaves a claimed occurrence that recovery rejects."""
     del isolated_rule_case_state
     case = _case(account_fixture, "effect-error-case")
     gate = _gate(account_fixture)
@@ -482,7 +476,6 @@ async def test_recovery_rechecks_pending_after_then_advances_once(
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """Recovery rechecks a completed effect and records one advancement."""
     del isolated_rule_case_state
     case = _case(account_fixture, "recovery-case")
     gate = _gate(account_fixture)
@@ -547,7 +540,6 @@ async def test_recovery_rejects_changed_snapshot_or_after_context(
     isolated_rule_case_state: None,
     account_fixture: Account,
 ) -> None:
-    """Pending recovery rejects a different snapshot or reconstructed context."""
     del isolated_rule_case_state
     case = _case(account_fixture, "recovery-validation-case")
     gate = _gate(account_fixture)

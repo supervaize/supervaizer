@@ -25,13 +25,10 @@ from supervaizer.protocol.a2a.model import create_agent_card
 
 
 class _DisconnectingRequest:
-    """Minimal request boundary that disconnects after a configurable check."""
-
     def __init__(self, checks_before_disconnect: int) -> None:
         self._remaining_checks = checks_before_disconnect
 
     async def is_disconnected(self) -> bool:
-        """Return false for the requested checks, then report a disconnect."""
         if self._remaining_checks == 0:
             return True
         self._remaining_checks -= 1
@@ -39,37 +36,30 @@ class _DisconnectingRequest:
 
 
 def _list_contacts() -> list[dict[str, Any]]:
-    """Provide a resource list callback for route generation."""
     return []
 
 
 def _get_contact(item_id: str) -> dict[str, str]:
-    """Provide a resource get callback for route generation."""
     return {"id": item_id}
 
 
 def _create_contact(data: dict[str, Any]) -> dict[str, Any]:
-    """Provide a resource create callback for route generation."""
     return {"id": "contact-1", **data}
 
 
 def _update_contact(item_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    """Provide a resource update callback for route generation."""
     return {"id": item_id, **data}
 
 
 def _delete_contact(_item_id: str) -> bool:
-    """Provide a resource delete callback for route generation."""
     return True
 
 
 def _import_contacts(records: list[dict[str, Any]]) -> dict[str, int]:
-    """Provide a resource import callback for route generation."""
     return {"imported": len(records)}
 
 
 def _event_subscribers(server: Server) -> set[asyncio.Queue[dict[str, Any]]]:
-    """Read the event subscriber set stored on the server app state."""
     return getattr(server.app.state, "event_subscribers", set())
 
 
@@ -109,7 +99,6 @@ async def test_stream_v2_events_replays_connected_then_published_event(
 async def test_stream_v2_events_stops_and_unsubscribes_on_disconnect(
     server_fixture: Server,
 ) -> None:
-    """A disconnected request ends the stream without waiting for an event."""
     stream = _event_stream(
         server_fixture,
         request=cast(Request, _DisconnectingRequest(checks_before_disconnect=0)),
@@ -152,7 +141,6 @@ async def test_stream_v2_events_emits_heartbeat_after_wait_timeout(
 async def test_stream_v2_events_propagates_provider_error_and_unsubscribes(
     server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A provider error reaches the caller and still removes the subscriber."""
 
     async def fail_wait(awaitable: Any, **_kwargs: Any) -> Any:
         awaitable.close()
@@ -171,7 +159,7 @@ async def test_stream_v2_events_propagates_provider_error_and_unsubscribes(
 def test_create_agent_card_omits_methods_job_tools_and_post_example(
     agent_fixture: Agent,
 ) -> None:
-    """Agent card advertises discovery without the removed /jobs API."""
+    """Agent card advertises discovery without a /jobs API."""
     agent_fixture.developer = ""
     agent_fixture.author = "Card Author"
     agent_fixture.release_notes_url = "https://example.test/releases"
@@ -193,7 +181,6 @@ def test_create_agent_card_omits_methods_job_tools_and_post_example(
 def test_resource_routes_have_stable_names_operation_ids_and_openapi_shapes(
     server_fixture: Server,
 ) -> None:
-    """A full resource exposes one named route for each declared operation."""
     resource = DataResource(
         name="contacts",
         display_name="Contacts",
@@ -254,7 +241,6 @@ def test_resource_routes_have_stable_names_operation_ids_and_openapi_shapes(
 def test_read_only_resource_routes_omit_all_write_operations(
     server_fixture: Server,
 ) -> None:
-    """A read-only resource registers only its configured read route."""
     resource = DataResource(
         name="catalog",
         fields=[],

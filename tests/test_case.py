@@ -63,7 +63,6 @@ async def test_case_start(
         },
     )
 
-    # Mock the account service's send_event method and verify it was called
     mock_send_event = mocker.patch(
         "supervaizer.account_service.send_event",
         new=mocker.AsyncMock(return_value=None),
@@ -87,7 +86,6 @@ async def test_case_close(
     case_fixture: Case,
     mocker: MockerFixture,
 ) -> None:
-    # Setup
     case = case_fixture
     case_result = {"status": "success"}
     final_cost = 10.0
@@ -107,10 +105,8 @@ async def test_case_close(
         "supervaizer.account_service.send_event",
         new=mocker.AsyncMock(return_value=None),
     )
-    # Execute
     await case.close(case_result=case_result, final_cost=final_cost)
 
-    # Assert
     assert case.status == EntityStatus.COMPLETED
     assert case.total_cost == final_cost
     assert case.final_delivery == case_result
@@ -125,10 +121,8 @@ async def test_case_close_without_final_cost(
     case_fixture: Case,
     mocker: MockerFixture,
 ) -> None:
-    # Setup
     case = case_fixture
 
-    # Add some updates with costs
     case.updates = [
         CaseNodeUpdate(cost=5.0, payload={}),
         CaseNodeUpdate(cost=3.0, payload={}),
@@ -151,10 +145,8 @@ async def test_case_close_without_final_cost(
         new=mocker.AsyncMock(return_value=None),
     )
 
-    # Execute
     await case.close(case_result=case_result, final_cost=None)
 
-    # Assert
     assert case.status == EntityStatus.COMPLETED
     assert case.total_cost == 8.0  # Sum of update costs
     assert case.final_delivery == case_result
@@ -226,7 +218,6 @@ def test_case_node_instantiation_with_info_type(
 def test_case_node_callable(
     case_node_confirm_call: CaseNode,
 ) -> None:
-    """Test that CaseNode is callable and returns CaseNodeUpdate."""
     phone_number = "+1234567890"
     update = case_node_confirm_call(phone_number=phone_number)
 
@@ -294,7 +285,6 @@ def test_case_nodes_instantiation_empty() -> None:
 def test_case_nodes_get_method(
     case_nodes_all_steps: CaseNodes,
 ) -> None:
-    """Test CaseNodes.get() method to retrieve a node by name."""
     node = case_nodes_all_steps.get("confirm_call")
     assert node is not None
     assert isinstance(node, CaseNode)
@@ -309,7 +299,6 @@ def test_case_nodes_get_method(
 
 
 def test_case_nodes_get_method_with_empty_list() -> None:
-    """Test CaseNodes.get() method with empty nodes list."""
     case_nodes = CaseNodes(nodes=[])
     node = case_nodes.get("any_name")
     assert node is None
@@ -456,7 +445,6 @@ def test_case_metadata_default_is_empty_dict(case_fixture: Case) -> None:
 
 
 def test_case_registration_info_includes_metadata(account_fixture: Account) -> None:
-    """Case.registration_info includes the metadata field."""
     from uuid import uuid4
 
     case = Case(
@@ -477,7 +465,6 @@ async def test_case_start_accepts_metadata(
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """Case.start() passes metadata through to the Case instance."""
     mocker.patch(
         "supervaizer.account_service.send_event",
         new=mocker.AsyncMock(return_value=None),

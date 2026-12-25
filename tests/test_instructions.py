@@ -4,7 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Test for instructions module to improve coverage."""
 
 import re
 from io import StringIO
@@ -31,14 +30,10 @@ if TYPE_CHECKING:
 
 
 class TestMakeLayout:
-    """Tests for make_layout function."""
-
     def test_make_layout_structure(self) -> None:
-        """Test that make_layout creates correct layout structure."""
         layout = make_layout()
 
         assert isinstance(layout, Layout)
-        # Check that layout has the expected structure by accessing named areas
         assert layout["header"] is not None
         assert layout["main"] is not None
         assert layout["footer"] is not None
@@ -50,16 +45,12 @@ class TestMakeLayout:
 
 
 class TestMakeDocumentationMessage:
-    """Tests for make_documentation_message function."""
-
     def test_make_documentation_message(self, server_fixture: "Server") -> None:
         """Test make_documentation_message returns a Panel."""
         panel = make_documentation_message(server_fixture)
         assert isinstance(panel, Panel)
 
     def test_make_documentation_message_urls(self, server_fixture: "Server") -> None:
-        """Test that documentation message is created with server URL."""
-        # Create a URL string from the server
         server_url = f"http://{server_fixture.host}:{server_fixture.port}"
 
         panel = make_documentation_message(server_url)
@@ -84,8 +75,6 @@ class TestMakeDocumentationMessage:
 
 
 class TestHeader:
-    """Tests for Header class."""
-
     def test_header_rich_method(self) -> None:
         """Test Header.__rich__ method returns a Panel."""
         header = Header()
@@ -93,7 +82,6 @@ class TestHeader:
         assert isinstance(rich_obj, Panel)
 
     def test_header_contains_version(self) -> None:
-        """Test that header contains version information."""
         header = Header()
         rich_obj = header.__rich__()
 
@@ -106,31 +94,24 @@ class TestHeader:
 
 
 class TestMakeSyntax:
-    """Tests for make_syntax function."""
-
     def test_make_syntax_returns_panel(self) -> None:
         """Test that make_syntax returns a Panel."""
         panel = make_syntax()
         assert isinstance(panel, Panel)
 
     def test_make_syntax_contains_code(self) -> None:
-        """Test that syntax panel contains expected code."""
         panel = make_syntax()
         assert isinstance(panel, Panel)
 
-        # The panel contains a Syntax object as its renderable
         syntax_obj = panel.renderable
         assert isinstance(syntax_obj, Syntax)
 
-        # Check the code content directly from the Syntax object
         code_content = syntax_obj.code
         assert "from supervaizer" in code_content
         assert "Agent" in code_content
 
 
 class TestMakeFooter:
-    """Tests for make_footer function."""
-
     def test_make_footer(self) -> None:
         """Test make_footer returns a Panel."""
         status_message = "Test status"
@@ -138,20 +119,15 @@ class TestMakeFooter:
         assert isinstance(panel, Panel)
 
     def test_make_footer_content(self) -> None:
-        """Test make_footer contains the status message."""
         status_message = "Test status message"
         panel = make_footer(status_message)
 
-        # Convert the panel content to string
         panel_str = str(panel.renderable)
         assert status_message in panel_str
 
 
 class TestDisplayInstructions:
-    """Tests for display_instructions function."""
-
     def test_display_instructions_exits(self, server_fixture: "Server") -> None:
-        """Test that display_instructions calls sys.exit."""
         server_url = f"http://{server_fixture.host}:{server_fixture.port}"
         status_message = "Test status"
 
@@ -163,7 +139,6 @@ class TestDisplayInstructions:
             mock_exit.assert_called_once_with(0)
 
     def test_display_instructions_layout(self, server_fixture: "Server") -> None:
-        """Test that display_instructions creates and displays layout."""
         server_url = f"http://{server_fixture.host}:{server_fixture.port}"
         status_message = "Test status"
 
@@ -173,7 +148,6 @@ class TestDisplayInstructions:
         ):
             display_instructions(server_url, status_message)
 
-            # Verify that print was called with a Layout
             _mock_print.assert_called_once()
             printed_arg = _mock_print.call_args[0][0]
             assert isinstance(printed_arg, Layout)
@@ -181,7 +155,6 @@ class TestDisplayInstructions:
     def test_display_instructions_calls_all_components(
         self, server_fixture: "Server"
     ) -> None:
-        """Test that display_instructions calls all layout components."""
         server_url = f"http://{server_fixture.host}:{server_fixture.port}"
         status_message = "Test status"
 
@@ -194,7 +167,6 @@ class TestDisplayInstructions:
             patch("supervaizer.instructions.print"),
             patch("sys.exit"),
         ):
-            # Create mock layout with proper structure
             mock_layout = Layout()
             mock_layout.split(
                 Layout(name="header"),

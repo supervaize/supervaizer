@@ -49,7 +49,6 @@ class _ScheduledAgent:
     allowed_methods: set[str]
 
     def _declared_action_method_paths(self) -> set[str]:
-        """Return the agent method allow-list."""
         return self.allowed_methods
 
 
@@ -62,7 +61,6 @@ class _ScheduledServer:
 
 @pytest.fixture
 def isolated_scheduled_state(storage_manager: StorageManager) -> Iterator[None]:
-    """Reset real singleton registries and storage for each characterization."""
     del storage_manager
     Jobs().reset()
     Cases().reset()
@@ -72,7 +70,6 @@ def isolated_scheduled_state(storage_manager: StorageManager) -> Iterator[None]:
 
 
 def _new_job(job_id: str, agent_name: str) -> Job:
-    """Create a real in-memory job with a stable owner agent."""
     return Job.new(
         job_context=JobContext(
             workspace_id="workspace",
@@ -87,7 +84,6 @@ def _new_job(job_id: str, agent_name: str) -> Job:
 
 
 def _new_case(account: Account, job_id: str, case_id: str = "scheduled-case") -> Case:
-    """Create a real registered case with one scheduled update slot."""
     return Case(
         id=case_id,
         job_id=job_id,
@@ -104,7 +100,6 @@ def _due_update(
     params: dict[str, Any] | None = None,
     status: str | None = "pending",
 ) -> CaseNodeUpdate:
-    """Build a pending update that is due immediately."""
     return CaseNodeUpdate(
         name="Scheduled step",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
@@ -115,12 +110,10 @@ def _due_update(
 
 
 def _server_for(agent_name: str, allowed_methods: set[str]) -> _ScheduledServer:
-    """Create a server boundary with one declared agent."""
     return _ScheduledServer([_ScheduledAgent(agent_name, allowed_methods)])
 
 
 def _as_server(server: _ScheduledServer) -> Server:
-    """Cast the minimal runtime boundary to the loop's server contract."""
     return cast(Server, server)
 
 
@@ -167,7 +160,6 @@ async def test_scheduled_loop_logs_unresolved_job_context(
 def test_cases_returns_only_pending_due_scheduled_steps(
     isolated_scheduled_state: None, account_fixture: Account
 ) -> None:
-    """Only pending updates at or before the current UTC time are due."""
     del isolated_scheduled_state
     case = _new_case(account_fixture, "due-job")
     due = _due_update()
@@ -219,7 +211,6 @@ async def test_scheduled_loop_completes_owned_allowed_step_with_default_params(
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The loop passes an empty parameter map to the owning agent allow-list."""
     del isolated_scheduled_state
     job = _new_job("allowed-job", "owner-agent")
     case = _new_case(account_fixture, job.id)
@@ -255,7 +246,6 @@ async def test_scheduled_loop_skips_a_due_step_without_a_method(
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A due update without a method remains pending and never executes."""
     del isolated_scheduled_state
     job = _new_job("missing-method-job", "owner-agent")
     case = _new_case(account_fixture, job.id)
@@ -350,7 +340,6 @@ async def test_scheduled_loop_marks_a_step_failed_when_execution_raises(
 async def test_scheduled_loop_recovers_after_a_polling_error(
     isolated_scheduled_state: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A polling error does not stop the next loop iteration."""
     del isolated_scheduled_state
     calls = 0
 

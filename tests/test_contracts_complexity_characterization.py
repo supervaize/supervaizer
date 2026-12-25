@@ -4,8 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Characterize complex public contract behavior before structural changes."""
-
 import pytest
 from pydantic import ValidationError
 
@@ -18,7 +16,6 @@ from supervaizer.contracts import (
 
 
 def test_unknown_field_types_use_string_rules() -> None:
-    """Unknown field types retain string validation and reject number rules."""
     field = SetupFieldDefinition.model_validate({
         "id": "agent_format",
         "label": "Agent format",

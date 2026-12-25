@@ -22,7 +22,6 @@ from supervaizer.server import Server
 def test_runtime_settings_use_explicit_values_over_environment(
     monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> None:
-    """Explicit constructor values take precedence over environment settings."""
     for name in ("ENVIRONMENT", "HOST", "PORT", "PUBLIC_URL", "API_KEY"):
         monkeypatch.setenv(f"SUPERVAIZER_{name}", "environment-value")
     mocker.patch.object(server_module, "is_local_mode", return_value=False)
@@ -45,7 +44,6 @@ def test_runtime_settings_use_explicit_values_over_environment(
 def test_runtime_settings_read_environment_values(
     monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> None:
-    """Environment values configure settings when no overrides exist."""
     for name, value in {
         "ENVIRONMENT": "staging",
         "HOST": "127.0.0.2",
@@ -94,7 +92,6 @@ def test_runtime_settings_generate_and_store_missing_production_key(
 def test_runtime_settings_use_local_key_without_generating_one(
     monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> None:
-    """Local mode uses its fixed key when no key is configured."""
     monkeypatch.delenv("SUPERVAIZER_API_KEY", raising=False)
     mocker.patch.object(server_module, "is_local_mode", return_value=True)
     token = mocker.patch.object(server_module.secrets, "token_urlsafe")
@@ -110,7 +107,6 @@ def test_runtime_settings_use_local_key_without_generating_one(
 def test_launch_validates_standalone_controller_then_runs_uvicorn(
     server_fixture: Server, mocker: MockerFixture
 ) -> None:
-    """A controller without Studio still validates trust before it starts."""
     server_fixture.supervisor_account = None
     validate = mocker.patch.object(
         server_fixture, "_validate_studio_a2a_workspace_authorization"
@@ -132,7 +128,6 @@ def test_launch_validates_standalone_controller_then_runs_uvicorn(
 def test_launch_registers_studio_controller_before_running_uvicorn(
     server_fixture: Server, mocker: MockerFixture
 ) -> None:
-    """A Studio-backed controller completes registration before uvicorn starts."""
     account = server_fixture.supervisor_account
     assert account is not None
     validation = mocker.patch.object(
@@ -172,7 +167,6 @@ def test_launch_registers_studio_controller_before_running_uvicorn(
 def test_launch_does_not_start_uvicorn_when_trust_validation_fails(
     server_fixture: Server, mocker: MockerFixture
 ) -> None:
-    """Trust validation errors stop launch before any server is started."""
     server_fixture.supervisor_account = None
     mocker.patch.object(
         server_fixture,
@@ -208,7 +202,7 @@ def test_launch_rejects_non_successful_studio_registration(
 def test_launch_allows_an_empty_standalone_controller(
     server_fixture: Server, mocker: MockerFixture
 ) -> None:
-    """Current behavior permits a standalone controller without agents."""
+    """A standalone controller can start without agents."""
     server_fixture.supervisor_account = None
     server_fixture.agents = []
     mocker.patch.object(server_fixture, "_validate_studio_a2a_workspace_authorization")
@@ -270,7 +264,6 @@ async def test_server_app_lifespan_starts_and_cancels_the_scheduler(
 def test_launch_forwards_logs_to_admin_queue(
     server_fixture: Server, mocker: MockerFixture
 ) -> None:
-    """The admin log handler preserves the timestamp, level, and message."""
     server_fixture.supervisor_account = None
     server_fixture.api_key = "test-key"
     mocker.patch.object(server_fixture, "_validate_studio_a2a_workspace_authorization")
