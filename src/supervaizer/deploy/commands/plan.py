@@ -37,13 +37,11 @@ def plan_deployment(
     source_dir: Path | None = None,
 ) -> None:
     """Plan deployment changes without applying them."""
-    # Validate platform
     if platform not in get_supported_platforms():
         console.print(f"[bold red]Error:[/] Unsupported platform: {platform}")
         console.print(f"Supported platforms: {', '.join(get_supported_platforms())}")
         return
 
-    # Set defaults
     if not name:
         name = (source_dir or Path.cwd()).name
     if not region:
@@ -57,10 +55,8 @@ def plan_deployment(
         console.print(f"Project ID: {project_id}")
 
     try:
-        # Create driver
         driver = create_driver(platform, region, project_id)
 
-        # Check prerequisites
         prerequisites = driver.check_prerequisites()
         if prerequisites:
             console.print("[bold red]Prerequisites not met:[/]")
@@ -68,10 +64,8 @@ def plan_deployment(
                 console.print(f"  • {prereq}")
             return
 
-        # Generate image tag
-        image_tag = _generate_image_tag(name, env)
+        image_tag = format_image_tag(name, env, get_git_sha())
 
-        # Create deployment plan
         env_vars, secrets = build_service_env(
             env,
             8000,
@@ -89,17 +83,11 @@ def plan_deployment(
             secrets=secrets,
         )
 
-        # Display plan
         _display_plan(plan)
 
     except Exception as e:
         log.error(f"Planning failed: {e}")
         console.print(f"[bold red]Planning failed:[/] {e}")
-
-
-def _generate_image_tag(service_name: str, environment: str) -> str:
-    """Generate image tag for deployment."""
-    return format_image_tag(service_name, environment, get_git_sha())
 
 
 def _display_plan(plan: DeploymentPlan) -> None:
@@ -116,7 +104,6 @@ def _display_plan(plan: DeploymentPlan) -> None:
     if plan.current_url:
         console.print(f"Current URL: {plan.current_url}")
 
-    # Display actions
     if plan.actions:
         table = Table(title="Actions")
         table.add_column("Type", style="cyan")
@@ -136,13 +123,11 @@ def _display_plan(plan: DeploymentPlan) -> None:
     else:
         console.print("[yellow]No actions required[/yellow]")
 
-    # Display environment variables
     if plan.target_env_vars:
         console.print("\n[bold]Environment Variables:[/bold]")
         for key, value in plan.target_env_vars.items():
             console.print(f"  {key}={value}")
 
-    # Display secrets
     if plan.target_secrets:
         console.print("\n[bold]Secrets:[/bold]")
         for key in plan.target_secrets:

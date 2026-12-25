@@ -15,8 +15,6 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
-from rich.console import Console
-
 from supervaizer.common import log
 from supervaizer.deploy.drivers.base import (
     SECRET_ENV_VARS,
@@ -28,8 +26,6 @@ from supervaizer.deploy.drivers.base import (
     ResourceType,
     split_image_tag,
 )
-
-console = Console()
 
 # Conditional imports for AWS libraries
 if TYPE_CHECKING:
@@ -63,7 +59,6 @@ class AWSAppRunnerDriver(BaseDriver):
     """Driver for deploying to AWS App Runner."""
 
     def __init__(self, region: str, project_id: str | None = None) -> None:
-        """Initialize AWS App Runner driver."""
         if not AWS_AVAILABLE:
             raise ImportError(
                 "AWS libraries not available. Install with: pip install boto3"
@@ -71,14 +66,10 @@ class AWSAppRunnerDriver(BaseDriver):
 
         super().__init__(region, project_id)
 
-        # Initialize AWS clients
-        try:
-            self.apprunner_client = boto3.client("apprunner", region_name=region)
-            self.ecr_client = boto3.client("ecr", region_name=region)
-            self.secrets_client = boto3.client("secretsmanager", region_name=region)
-            self.iam_client = boto3.client("iam", region_name=region)
-        except NoCredentialsError:
-            raise RuntimeError("AWS credentials not found")
+        self.apprunner_client = boto3.client("apprunner", region_name=region)
+        self.ecr_client = boto3.client("ecr", region_name=region)
+        self.secrets_client = boto3.client("secretsmanager", region_name=region)
+        self.iam_client = boto3.client("iam", region_name=region)
 
     def plan_deployment(
         self,
@@ -225,14 +216,11 @@ class AWSAppRunnerDriver(BaseDriver):
                 secret_arns,
             )
 
-            # Wait for service to be ready
             service_url = self._wait_for_service_ready(service_arn, timeout)
 
-            # Set SUPERVAIZER_PUBLIC_URL
             if service_url:
                 self._set_public_url(service_arn, service_url)
 
-            # Verify health
             health_status = (
                 "healthy"
                 if service_url and self.verify_health(service_url)
@@ -269,11 +257,9 @@ class AWSAppRunnerDriver(BaseDriver):
         service_arn = f"arn:aws:apprunner:{self.region}:{self._get_account_id()}:service/{full_service_name}"
 
         try:
-            # Delete service
             self.apprunner_client.delete_service(ServiceArn=service_arn)
             log.info(f"Deleted App Runner service: {full_service_name}")
 
-            # Delete ECR repository
             repo_name = f"{service_name}-{environment}"
             try:
                 self.ecr_client.delete_repository(
@@ -285,7 +271,6 @@ class AWSAppRunnerDriver(BaseDriver):
                 if e.response["Error"]["Code"] != "RepositoryNotFoundException":
                     log.warning(f"Failed to delete ECR repository: {e}")
 
-            # Delete secrets if requested
             if not keep_secrets:
                 self._delete_secrets(full_service_name)
 
@@ -321,7 +306,6 @@ class AWSAppRunnerDriver(BaseDriver):
             response = self.apprunner_client.describe_service(ServiceArn=service_arn)
             service = response["Service"]
 
-            # Check health
             health_status = "unknown"
             if service["ServiceUrl"]:
                 health_status = (
@@ -359,7 +343,6 @@ class AWSAppRunnerDriver(BaseDriver):
         """Check prerequisites and return list of missing requirements."""
         errors = []
 
-        # Check AWS CLI
         try:
             result = subprocess.run(
                 ["aws", "--version"], capture_output=True, text=True, check=True
@@ -368,7 +351,6 @@ class AWSAppRunnerDriver(BaseDriver):
         except (subprocess.CalledProcessError, FileNotFoundError):
             errors.append("AWS CLI not found or not working")
 
-        # Check AWS credentials
         try:
             sts_client = boto3.client("sts")
             sts_client.get_caller_identity()
@@ -398,7 +380,6 @@ class AWSAppRunnerDriver(BaseDriver):
             log.info(f"ECR repository {repo_name} exists")
         except ClientError as e:
             if e.response["Error"]["Code"] == "RepositoryNotFoundException":
-                # Create repository
                 self.ecr_client.create_repository(
                     repositoryName=repo_name,
                     imageTagMutability="MUTABLE",
@@ -446,7 +427,6 @@ class AWSAppRunnerDriver(BaseDriver):
             f"arn:aws:apprunner:{self.region}:{account_id}:service/{service_name}"
         )
 
-        # Service configuration
         service_config = {
             "ServiceName": service_name,
             "SourceConfiguration": {
@@ -476,7 +456,6 @@ class AWSAppRunnerDriver(BaseDriver):
         }
 
         try:
-            # Try to update existing service
             response = self.apprunner_client.update_service(
                 ServiceArn=service_arn,
                 SourceConfiguration=service_config["SourceConfiguration"],
@@ -488,7 +467,6 @@ class AWSAppRunnerDriver(BaseDriver):
 
         except ClientError as e:
             if e.response["Error"]["Code"] == "ResourceNotFoundException":
-                # Create new service
                 response = self.apprunner_client.create_service(**service_config)
                 log.info(f"Created App Runner service: {service_name}")
                 return response["Service"]["ServiceArn"]
@@ -541,7 +519,6 @@ class AWSAppRunnerDriver(BaseDriver):
     def _set_public_url(self, service_arn: str, public_url: str) -> None:
         """Set SUPERVAIZER_PUBLIC_URL environment variable."""
         try:
-            # Get current service configuration
             response = self.apprunner_client.describe_service(ServiceArn=service_arn)
             service = response["Service"]
 
@@ -552,7 +529,6 @@ class AWSAppRunnerDriver(BaseDriver):
                 "SUPERVAIZER_PUBLIC_URL": public_url,
             }
 
-            # Update service
             self.apprunner_client.update_service(
                 ServiceArn=service_arn,
                 SourceConfiguration={

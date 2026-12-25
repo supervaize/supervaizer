@@ -89,14 +89,11 @@ class DockerManager:
         if output_path is None:
             output_path = Path(".deployment/Dockerfile")
 
-        # Ensure output directory exists
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Read template and customize it
         template_path = TEMPLATE_DIR / "Dockerfile.template"
         dockerfile_content = template_path.read_text()
 
-        # Replace template placeholders with actual values
         dockerfile_content = dockerfile_content.replace(
             "{{PYTHON_VERSION}}", python_version
         )
@@ -108,31 +105,24 @@ class DockerManager:
         output_path.write_text(dockerfile_content)
         log.info(f"Generated Dockerfile at {output_path}")
 
-        # Copy entrypoint script to deployment directory
         entrypoint_script_path = output_path.parent / "entrypoint.sh"
         entrypoint_template_path = TEMPLATE_DIR / "entrypoint.sh"
-        if entrypoint_template_path.exists():
-            entrypoint_script_path.write_text(entrypoint_template_path.read_text())
-            # Make it executable
-            entrypoint_script_path.chmod(0o755)
-            log.info(f"Generated entrypoint script at {entrypoint_script_path}")
+        entrypoint_script_path.write_text(entrypoint_template_path.read_text())
+        entrypoint_script_path.chmod(0o755)
+        log.info(f"Generated entrypoint script at {entrypoint_script_path}")
 
-        # Copy debug script to deployment directory
         debug_script_path = output_path.parent / "debug_env.py"
         debug_template_path = TEMPLATE_DIR / "debug_env.py"
-        if debug_template_path.exists():
-            debug_script_path.write_text(debug_template_path.read_text())
-            log.info(f"Generated debug script at {debug_script_path}")
+        debug_script_path.write_text(debug_template_path.read_text())
+        log.info(f"Generated debug script at {debug_script_path}")
 
     def generate_dockerignore(self, output_path: Path | None = None) -> None:
         """Generate a .dockerignore file."""
         if output_path is None:
             output_path = Path(".deployment/.dockerignore")
 
-        # Ensure output directory exists
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Read template
         template_path = TEMPLATE_DIR / "dockerignore.template"
         dockerignore_content = template_path.read_text()
 
@@ -150,10 +140,8 @@ class DockerManager:
         if output_path is None:
             output_path = Path(".deployment/docker-compose.yml")
 
-        # Ensure output directory exists
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Read template and customize it
         template_path = TEMPLATE_DIR / "docker-compose.yml.template"
         compose_content = template_path.read_text()
 
@@ -181,7 +169,7 @@ class DockerManager:
     ) -> str:
         """Build Docker image and return the image ID."""
         # The Docker SDK is optional, so its exceptions load only for a build.
-        from docker.errors import APIError, BuildError, DockerException
+        from docker.errors import DockerException
 
         if self.client is None:
             raise RuntimeError(
@@ -217,9 +205,6 @@ class DockerManager:
             log.info(f"Successfully built image: {image_id}")
             return image_id
 
-        except (BuildError, APIError) as e:
-            log.error(f"Failed to build Docker image: {e}")
-            raise RuntimeError(f"Docker build failed: {e}") from e
         except DockerException as e:
             log.error(f"Failed to build Docker image: {e}")
             raise RuntimeError(f"Docker build failed: {e}") from e

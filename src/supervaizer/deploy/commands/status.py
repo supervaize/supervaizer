@@ -36,13 +36,11 @@ def deploy_status(
     source_dir: Path | None = None,
 ) -> None:
     """Show deployment status and health information."""
-    # Validate platform
     if platform not in get_supported_platforms():
         console.print(f"[bold red]Error:[/] Unsupported platform: {platform}")
         console.print(f"Supported platforms: {', '.join(get_supported_platforms())}")
         return
 
-    # Set defaults
     if not name:
         name = (source_dir or Path.cwd()).name
     if not region:
@@ -51,18 +49,14 @@ def deploy_status(
     _display_status_target(platform, name, env, region, project_id)
 
     try:
-        # Check local state first
         deployment_dir = (source_dir or Path.cwd()) / ".deployment"
         _display_local_state(deployment_dir)
 
-        # Get live status from platform
         driver = create_driver(platform, region, project_id)
 
-        # Check prerequisites
         if not prerequisites_met(driver, console):
             return
 
-        # Get service status
         result = driver.get_service_status(name, env)
 
         if result.success:
@@ -155,7 +149,6 @@ def _display_service_status(result: DeploymentResult) -> None:
 
     console.print(table)
 
-    # Health check details
     if result.service_url:
         console.print("\n[bold]Health Check:[/bold]")
         if result.health_status == "healthy":

@@ -84,28 +84,15 @@ controller_file_option = typer.Option(
 
 # Clean command options
 force_option = typer.Option(False, "--force", "-f", help="Skip confirmation prompts")
-verbose_option_clean = typer.Option(
-    False, "--verbose", "-v", help="Show detailed output"
-)
 
 
 def _check_pyproject_toml() -> Path:
     """Check if pyproject.toml exists in current directory or parent directories."""
-    current_dir = Path.cwd()
+    cwd = Path.cwd()
+    for directory in [cwd, *cwd.parents][:4]:
+        if (directory / "pyproject.toml").exists():
+            return directory
 
-    # Check current directory first
-    pyproject_path = current_dir / "pyproject.toml"
-    if pyproject_path.exists():
-        return current_dir
-
-    # Check parent directories up to 3 levels
-    for _ in range(3):
-        current_dir = current_dir.parent
-        pyproject_path = current_dir / "pyproject.toml"
-        if pyproject_path.exists():
-            return current_dir
-
-    # If not found, show help and exit
     _show_pyproject_toml_help()
     raise typer.Exit(1)
 
@@ -118,37 +105,6 @@ def _show_pyproject_toml_help() -> None:
     )
     console.print("or from a subdirectory of such a directory.")
     console.print("\n[bold]Current directory:[/] " + str(Path.cwd()))
-    console.print("\n[bold]Please ensure:[/]")
-    console.print("  • You are in the correct project directory")
-    console.print("  • The pyproject.toml file exists in the project root")
-    console.print("  • Python dependencies are properly defined in pyproject.toml")
-    console.print("\n[bold]Available deploy commands:[/]")
-    console.print(
-        "  • [bold]supervaizer deploy local[/] - Test deployment locally using Docker Compose"
-    )
-    console.print("  • [bold]supervaizer deploy up[/] - Deploy or update the service")
-    console.print(
-        "  • [bold]supervaizer deploy down[/] - Destroy the service and cleanup resources"
-    )
-    console.print(
-        "  • [bold]supervaizer deploy status[/] - Show deployment status and health information"
-    )
-    console.print(
-        "  • [bold]supervaizer deploy plan[/] - Plan deployment changes without applying them"
-    )
-    console.print(
-        "  • [bold]supervaizer deploy clean[/] - Clean up deployment artifacts and generated files"
-    )
-    console.print(
-        "\nUse [bold]supervaizer deploy <command> --help[/] for more information about each command."
-    )
-
-
-@deploy_app.callback()
-def deploy_callback() -> None:
-    """Deploy Supervaizer agents to cloud platforms."""
-    # This callback is called when no subcommand is provided
-    # The no_args_is_help=True will automatically show help
 
 
 def _check_platform_required(platform: str, command_name: str) -> None:
@@ -273,7 +229,7 @@ def local(
 @deploy_app.command()
 def clean(
     force: bool = force_option,
-    verbose: bool = verbose_option_clean,
+    verbose: bool = verbose_option,
     docker_only: bool = typer.Option(
         False, "--docker-only", help="Clean only Docker artifacts"
     ),

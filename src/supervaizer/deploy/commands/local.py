@@ -54,7 +54,6 @@ def local_docker(
             Panel.fit("[bold blue]Local Docker Testing[/]", border_style="blue")
         )
 
-    # Determine service name
     if name is None:
         name = Path(source_dir).absolute().name.lower().replace("_", "-")
 
@@ -65,19 +64,16 @@ def local_docker(
     console.print(f"[bold]Port:[/] {port}")
 
     try:
-        # Step 1: Check Docker availability
         console.print("\n[bold]Step 1:[/] Checking Docker availability...")
         if not _check_docker_available():
             console.print("[bold red]Error:[/] Docker is not available or not running")
             raise RuntimeError("Docker not available")
         console.print("[green]✓[/] Docker is available")
 
-        # Step 2: Generate secrets if needed
         console.print("\n[bold]Step 2:[/] Setting up secrets...")
         secrets = _generate_test_secrets(generate_api_key, generate_rsa)
         console.print("[green]✓[/] Test secrets configured")
 
-        # Step 3: Generate deployment files
         console.print("\n[bold]Step 3:[/] Generating deployment files...")
         docker_manager = DockerManager(require_docker=False)
         docker_manager.generate_dockerfile(
@@ -92,7 +88,6 @@ def local_docker(
         )
         console.print("[green]✓[/] Deployment files generated")
 
-        # If docker_files_only is True, stop here
         if docker_files_only:
             console.print("\n[bold green]✓ Docker files generated successfully![/]")
             console.print("[bold]Generated files:[/]")
@@ -113,7 +108,6 @@ def local_docker(
                 console.print(f"  • {var_name}")
             return
 
-        # Step 4: Build Docker image
         console.print("\n[bold]Step 4:[/] Building Docker image...")
         image_tag = f"{service_name}:local-test"
         # Create a new DockerManager instance that requires Docker for building
@@ -121,12 +115,10 @@ def local_docker(
         build_docker_manager.build_image(image_tag, verbose=verbose)
         console.print(f"[green]✓[/] Image built: {image_tag}")
 
-        # Step 5: Start services with Docker Compose
         console.print("\n[bold]Step 5:[/] Starting services...")
         _start_docker_compose(verbose=verbose)
         console.print("[green]✓[/] Services started")
 
-        # Step 6: Wait for service to be ready
         console.print("\n[bold]Step 6:[/] Waiting for service to be ready...")
         service_url = f"http://localhost:{port}"
         if _wait_for_service(service_url, timeout):
@@ -136,12 +128,10 @@ def local_docker(
             _show_service_logs(service_name)
             raise RuntimeError("Service startup timeout")
 
-        # Step 7: Run health checks
         console.print("\n[bold]Step 7:[/] Running health checks...")
         health_results = _run_health_checks(service_url)
         _display_health_results(health_results)
 
-        # Step 8: Display service information
         console.print("\n[bold]Step 8:[/] Service Information")
         _display_service_info(service_name, service_url, port, secrets, env=env)
 
@@ -155,7 +145,6 @@ def local_docker(
         _cleanup_test_resources(service_name)
         raise
     finally:
-        # Always show cleanup instructions
         console.print("\n[bold]To stop the test services:[/]")
         console.print("[dim]docker compose -f .deployment/docker-compose.yml down[/]")
         console.print("\n[bold]To debug environment variables:[/]")
@@ -369,7 +358,6 @@ def _show_service_logs(service_name: str) -> None:
             if docker_logs.stderr:
                 console.print(f"[yellow]Stderr:[/] {docker_logs.stderr}")
 
-        # Also try to get container status
         console.print("\n[bold]Container Status:[/]")
         status_result = subprocess.run(
             [*COMPOSE, "ps", "-a"], capture_output=True, text=True, check=False

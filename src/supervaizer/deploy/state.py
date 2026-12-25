@@ -23,10 +23,8 @@ from supervaizer.common import log
 class DeploymentState(BaseModel):
     """Deployment state model."""
 
-    # Versioning
     version: int = Field(2, description="State file format version")
 
-    # Service identification
     service_name: str = Field(..., description="Name of the deployed service")
     platform: str = Field(
         ..., description="Target platform (cloud-run|aws-app-runner|do-app-platform)"
@@ -37,13 +35,11 @@ class DeploymentState(BaseModel):
         None, description="GCP project / AWS account / DO project"
     )
 
-    # Deployment details
     image_tag: str = Field(..., description="Docker image tag")
     image_digest: str | None = Field(None, description="Docker image digest")
     service_url: str | None = Field(None, description="Public service URL")
     revision: str | None = Field(None, description="Service revision/version")
 
-    # Timestamps
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
         description="Deployment creation time",
@@ -53,16 +49,13 @@ class DeploymentState(BaseModel):
         description="Last update time",
     )
 
-    # Status
     status: str = Field("unknown", description="Deployment status")
     health_status: str = Field("unknown", description="Health check status")
 
-    # Configuration
     port: int = Field(8000, description="Application port")
     api_key_generated: bool = Field(False, description="Whether API key was generated")
     rsa_key_generated: bool = Field(False, description="Whether RSA key was generated")
 
-    # Provider-specific data
     provider_data: dict[str, Any] = Field(
         default_factory=dict, description="Platform-specific data"
     )
@@ -81,7 +74,6 @@ class StateManager:
         """Ensure deployment directory exists."""
         self.deployment_dir.mkdir(exist_ok=True)
 
-        # Create logs subdirectory
         logs_dir = self.deployment_dir / "logs"
         logs_dir.mkdir(exist_ok=True)
 
@@ -96,10 +88,8 @@ class StateManager:
             with open(self.state_file, "r") as f:
                 data = json.load(f)
 
-            # Handle migration
             data = self.migrate_state(data)
 
-            # Handle datetime deserialization
             if "created_at" in data:
                 data["created_at"] = datetime.fromisoformat(data["created_at"])
             if "updated_at" in data:
@@ -122,10 +112,8 @@ class StateManager:
     def save_state(self, state: DeploymentState) -> None:
         """Save deployment state to file."""
         try:
-            # Update timestamp
             state.updated_at = datetime.now(UTC)
 
-            # Convert to dict and handle datetime serialization
             data = state.model_dump()
             data["created_at"] = state.created_at.isoformat()
             data["updated_at"] = state.updated_at.isoformat()
@@ -144,10 +132,8 @@ class StateManager:
         current_state = self.load_state()
 
         if current_state is None:
-            # Create new state if none exists
             current_state = DeploymentState(**kwargs)
         else:
-            # Update existing state
             for key, value in kwargs.items():
                 if hasattr(current_state, key):
                     setattr(current_state, key, value)
@@ -174,13 +160,11 @@ class StateManager:
                 log.error(f"Missing required field in state: {field}")
                 return False
 
-        # Validate platform
         valid_platforms = ["cloud-run", "aws-app-runner", "do-app-platform"]
         if state.platform not in valid_platforms:
             log.error(f"Invalid platform: {state.platform}")
             return False
 
-        # Validate environment
         valid_environments = ["dev", "staging", "prod"]
         if state.environment not in valid_environments:
             log.error(f"Invalid environment: {state.environment}")
