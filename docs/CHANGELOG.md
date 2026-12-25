@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-25
+
 ### Fixed
 
 - **An HTTP controller posts the events of a guest job to the workspace of the job** (PR #261). `Account.job_workspace(request)` now returns the checked `request.workspace.slug` for a controller with a public URL too, not None. So `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` post to the workspace of the job, and so do `Case.start` and `ChatReply` when the code passes `workspace=account.job_workspace(request)`. Before, these posts went to the workspace of the account, and Studio refused them for a job of a guest workspace (404 for job, case and step events; 409 `job_final` for chat on newer Studio versions, which stopped the run).
