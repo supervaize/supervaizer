@@ -235,7 +235,6 @@ pyrightconfig.json
 .envrc
 .vscode
 
-/supervaizer/.cursorrules
 /CLAUDE.md
 /fix
 
@@ -243,7 +242,6 @@ pyrightconfig.json
 .pre-commit-cache/
 *.code-workspace
 sys.stderr
-uv.lock
 .cursorrules
 .cursor/hooks/state/
 .devaigents/documenter.md
@@ -255,7 +253,6 @@ uv.lock
 
 .deployment/
 .playwright-cli/
-/
 but/
 .gitnexus
 .claude/scheduled_tasks.lock
@@ -263,3 +260,7 @@ but/
 .agentsroom/handoff-transcript-*.txt
 .agentsroom/handoff-summary-*.md
 .agentsroom/fork-context-*.txt
+
+# Personal skill links; only the GitNexus skills are shared
+.agents/skills/*
+!.agents/skills/gitnexus/

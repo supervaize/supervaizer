@@ -4,24 +4,10 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 # gen_model_docs.py
 
 """
 Model Documentation Generator
-
-** DISCLAIMER **
-This script has been almost completely written by Cursor and has not really been reviewed.
-It does the job (more or less). It probably deserves a good review...
-Most importantly, it should not be used as a reference for code quality / style of the supervaizer library.
-***
-
-# TODO: full review / optimization / testing
 
 This script automatically generates model reference documentation for the supervaizer package.
 It scans through all modules in the package and identifies Pydantic BaseModel classes and
@@ -32,7 +18,6 @@ Features:
 - Discovers all Pydantic models and dataclasses in the package
 - Extracts field information including types, defaults, and descriptions
 - Generates markdown tables for easy reading
-- Handles both Pydantic v1 and v2 field structures
 - Supports dataclass metadata for field descriptions
 - Groups models by reference_group configuration
 
@@ -59,11 +44,13 @@ import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
-from typing import Any, Union
+from types import ModuleType, UnionType
+from typing import Any, Union, get_args, get_origin
 
 from pydantic import BaseModel
 from rich import print
+
+from supervaizer.__version__ import VERSION
 
 PACKAGE = "supervaizer"
 LOCAL_DOCS = Path("./docs")
@@ -106,7 +93,6 @@ print(f"EXTERNAL_REF_PATH: {EXTERNAL_REF_PATH}")
 
 def generate_slug(text: str) -> str:
     """Generate a URL-friendly slug from heading text."""
-    # Convert to lowercase and replace spaces/hyphens with hyphens
     slug = re.sub(r"[^\w\s-]", "", text.lower())
     slug = re.sub(r"[-\s]+", "-", slug)
     return slug.strip("-")
@@ -124,7 +110,6 @@ def format_json_in_doc(doc: str) -> str:
     for line in lines:
         stripped = line.strip()
 
-        # Detect start of potential JSON block
         if not in_json_block:
             if stripped.startswith(("{", "[")):
                 in_json_block = True
@@ -138,7 +123,6 @@ def format_json_in_doc(doc: str) -> str:
             brace_count += line.count("{") - line.count("}")
             bracket_count += line.count("[") - line.count("]")
 
-            # End of block when counts balance
             if brace_count == 0 and bracket_count == 0:
                 in_json_block = False
                 json_content_raw = "\n".join(json_lines_raw)
@@ -192,10 +176,7 @@ def iter_modules(package: str) -> Iterator[ModuleType]:
         return
     base = Path(mod_file).parent
     for m in pkgutil.walk_packages([str(base)], prefix=mod.__name__ + "."):
-        try:
-            yield importlib.import_module(m.name)
-        except Exception:
-            pass
+        yield importlib.import_module(m.name)
 
 
 def escape_mdx_braces(text: str) -> str:
@@ -210,17 +191,13 @@ def sanitize_default_for_mdx(default_repr: str) -> str:
     # Replace enum representations that contain colons with a safer format
     if "<" in default_repr and ":" in default_repr and ">" in default_repr:
         # This looks like an enum representation like <Enum.VALUE: 'string'>
-        # Extract the enum name and value
         try:
-            # Find the colon and extract the value part
             colon_pos = default_repr.find(":")
             if colon_pos != -1:
-                # Get the part after the colon, before the closing >
                 value_start = colon_pos + 1
                 value_end = default_repr.rfind(">")
                 if value_end != -1:
                     value_part = default_repr[value_start:value_end].strip()
-                    # Remove quotes if present
                     if (
                         value_part.startswith("'")
                         and value_part.endswith("'")
@@ -239,124 +216,38 @@ def sanitize_default_for_mdx(default_repr: str) -> str:
 
 def clean_type_string(type_str: str) -> str:
     """Clean up type strings to make them more readable."""
-    # Remove typing. prefix from common types
     type_str = type_str.replace("typing.", "")
 
-    # Clean up module paths for common types
     type_str = type_str.replace("supervaizer.", "")
 
     # Handle <class 'type'> format
     if type_str.startswith("<class '") and type_str.endswith("'>"):
         inner_type = type_str[8:-2]  # Remove "<class '" and "'>"
-        # Extract just the type name, not the full module path
         if "." in inner_type:
             inner_type = inner_type.split(".")[-1]
         return inner_type
 
-    # Handle specific cases for better readability
-    type_str = type_str.replace("Dict", "Dict")
-    type_str = type_str.replace("List", "List")
-    type_str = type_str.replace("Optional", "Optional")
-    type_str = type_str.replace("Union", "Union")
-
     return type_str
+
+
+def _format_type(type_: Any) -> str:
+    """Format a type as inline code. A union leaves out None: the default shows it."""
+    if get_origin(type_) in (Union, UnionType):
+        return " \\| ".join(
+            f"`{arg if '[' in str(arg) else getattr(arg, '__name__', arg)}`"
+            for arg in get_args(type_)
+            if arg is not type(None)
+        )
+    return f"`{clean_type_string(str(type_))}`"
 
 
 def get_model_fields(model: type[BaseModel]) -> list[tuple[str, str, str, str]]:
     fields = getattr(model, "model_fields", {})
     result: list[tuple[str, str, str, str]] = []
     for name, field in fields.items():
-        # Try to get type/annotation consistently across pydantic versions
-        type_obj = getattr(field, "annotation", None) or getattr(field, "type_", None)
+        type_str = _format_type(field.annotation)
 
-        # Format type string properly
-        if (
-            type_obj is not None
-            and hasattr(type_obj, "__origin__")
-            and getattr(type_obj, "__origin__", None) is Union
-        ) or (
-            type_obj is not None
-            and hasattr(type_obj, "__args__")
-            and type(type_obj).__name__ == "UnionType"
-        ):
-            # Handle Union types (e.g., str | None)
-            type_args = getattr(type_obj, "__args__", [])
-            type_parts = []
-            non_none_types = []
-            for arg in type_args:
-                if arg is type(None):
-                    # Skip None types, we'll handle them via default value
-                    continue
-                else:
-                    # Handle complex types like list[str]
-                    arg_str = str(arg)
-                    if "[" in arg_str and "]" in arg_str:
-                        # Complex type like list[str], dict[str, int], etc.
-                        non_none_types.append(f"`{arg_str}`")
-                    else:
-                        non_none_types.append(
-                            f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                        )
-
-            # If we have non-None types, use them; otherwise fall back to original logic
-            if non_none_types:
-                type_str = " \\| ".join(non_none_types)
-            else:
-                # Fallback to original logic if no non-None types found
-                for arg in type_args:
-                    if arg is type(None):
-                        type_parts.append("`None`")
-                    else:
-                        # Handle complex types like list[str]
-                        arg_str = str(arg)
-                        if "[" in arg_str and "]" in arg_str:
-                            # Complex type like list[str], dict[str, int], etc.
-                            type_parts.append(f"`{arg_str}`")
-                        else:
-                            type_parts.append(
-                                f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                            )
-                type_str = " \\| ".join(type_parts)
-        elif type_obj is not None and str(type_obj).startswith("typing.Union"):
-            # Handle older Union syntax
-            type_str = (
-                str(type_obj)
-                .replace("typing.Union[", "")
-                .replace("]", "")
-                .replace(", ", " | ")
-            )
-            # Add backticks around each type
-            type_parts = type_str.split(" | ")
-            type_parts = [f"`{part.strip()}`" for part in type_parts]
-            type_str = " \\| ".join(type_parts)
-        elif type_obj is not None and str(type_obj).startswith("typing.Optional"):
-            # Handle Optional types (which are Union[T, None])
-            inner_type = str(type_obj).replace("typing.Optional[", "").replace("]", "")
-            cleaned_inner_type = clean_type_string(inner_type)
-            type_str = f"`{cleaned_inner_type}` | `None`"
-        else:
-            # Handle generic types and other types
-            type_str_raw = str(type_obj)
-            if "[" in type_str_raw and "]" in type_str_raw:
-                # Complex type like list[str], dict[str, int], etc.
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
-            else:
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
-
-        # Required detection compatible with pydantic v1/v2
-        required: bool
-        is_required_attr = getattr(field, "is_required", None)
-        if isinstance(is_required_attr, bool):
-            required = is_required_attr
-        elif callable(is_required_attr):
-            try:
-                required = bool(is_required_attr())
-            except Exception:
-                required = False
-        else:
-            required = bool(getattr(field, "required", False))
+        required = field.is_required()
 
         # Description
         desc = escape_mdx_braces(getattr(field, "description", "") or "")
@@ -423,83 +314,7 @@ def get_dataclass_fields(model: Any) -> list[tuple[str, str, str, str]]:
     fields = getattr(model, "__dataclass_fields__", {})
     result = []
     for name, field in fields.items():
-        type_ = getattr(field, "type", str)
-
-        # Format type string properly
-        if (
-            type_ is not None
-            and hasattr(type_, "__origin__")
-            and getattr(type_, "__origin__", None) is Union
-        ) or (
-            type_ is not None
-            and hasattr(type_, "__args__")
-            and type(type_).__name__ == "UnionType"
-        ):
-            # Handle Union types (e.g., str | None)
-            type_args = getattr(type_, "__args__", [])
-            type_parts = []
-            non_none_types = []
-            for arg in type_args:
-                if arg is type(None):
-                    # Skip None types, we'll handle them via default value
-                    continue
-                else:
-                    # Handle complex types like list[str]
-                    arg_str = str(arg)
-                    if "[" in arg_str and "]" in arg_str:
-                        # Complex type like list[str], dict[str, int], etc.
-                        non_none_types.append(f"`{arg_str}`")
-                    else:
-                        non_none_types.append(
-                            f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                        )
-
-            # If we have non-None types, use them; otherwise fall back to original logic
-            if non_none_types:
-                type_str = " \\| ".join(non_none_types)
-            else:
-                # Fallback to original logic if no non-None types found
-                for arg in type_args:
-                    if arg is type(None):
-                        type_parts.append("`None`")
-                    else:
-                        # Handle complex types like list[str]
-                        arg_str = str(arg)
-                        if "[" in arg_str and "]" in arg_str:
-                            # Complex type like list[str], dict[str, int], etc.
-                            type_parts.append(f"`{arg_str}`")
-                        else:
-                            type_parts.append(
-                                f"`{arg.__name__ if hasattr(arg, '__name__') else arg!s}`"
-                            )
-                type_str = " \\| ".join(type_parts)
-        elif type_ is not None and str(type_).startswith("typing.Union"):
-            # Handle older Union syntax
-            type_str = (
-                str(type_)
-                .replace("typing.Union[", "")
-                .replace("]", "")
-                .replace(", ", " | ")
-            )
-            # Add backticks around each type
-            type_parts = type_str.split(" | ")
-            type_parts = [f"`{part.strip()}`" for part in type_parts]
-            type_str = " \\| ".join(type_parts)
-        elif type_ is not None and str(type_).startswith("typing.Optional"):
-            # Handle Optional types (which are Union[T, None])
-            inner_type = str(type_).replace("typing.Optional[", "").replace("]", "")
-            cleaned_inner_type = clean_type_string(inner_type)
-            type_str = f"`{cleaned_inner_type}` | `None`"
-        else:
-            # Handle generic types and other types
-            type_str_raw = str(type_)
-            if "[" in type_str_raw and "]" in type_str_raw:
-                # Complex type like list[str], dict[str, int], etc.
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
-            else:
-                cleaned_type = clean_type_string(type_str_raw)
-                type_str = f"`{cleaned_type}`"
+        type_str = _format_type(field.type)
 
         required = (
             field.default is dataclasses.MISSING
@@ -519,45 +334,39 @@ def get_dataclass_fields(model: Any) -> list[tuple[str, str, str, str]]:
     return result
 
 
-def add_header(page_name: str) -> list[str]:
-    """Add header content to the documentation."""
-    out = [page_name, ""]
-    return out
+class TypeEncoder(json.JSONEncoder):
+    """Write a type object as its name."""
+
+    def default(self, obj: Any) -> Any:
+        if isinstance(obj, type):
+            return obj.__name__
+        return super().default(obj)
+
+
+def _model_config(model: type[BaseModel]) -> dict[str, Any]:
+    return dict(model.model_config)
+
+
+def _schema_examples(config: dict[str, Any]) -> list[Any]:
+    return config.get("json_schema_extra", {}).get("examples", [])
+
+
+def _json_block(example: Any) -> list[str]:
+    return ["```json\n", json.dumps(example, indent=2, cls=TypeEncoder), "\n```\n"]
 
 
 def generate_model_docs() -> None:
-    # Get the supervaizer version
-    try:
-        from supervaizer.__version__ import VERSION
-
-        version = VERSION
-    except (ImportError, AttributeError):
-        version = "N/A"
-
-    # Ensure the output directory exists
     LOCAL_MODEL_DOCS.mkdir(parents=True, exist_ok=True)
 
-    # Get all models and their reference_group
     models_by_group: dict[str, list[type[BaseModel] | type]] = {}
     seen = set()
-
-    # Track all generated slugs across all files for link validation
-    all_slugs: dict[str, set[str]] = {}
 
     for mod in iter_modules(PACKAGE):
         for name, obj in inspect.getmembers(mod, inspect.isclass):
             if obj in seen or obj.__module__.startswith("pydantic"):
                 continue
             if issubclass(obj, BaseModel):
-                # Get the reference_group from model_config
-                # Try different ways to access model_config
-                model_config = getattr(obj, "model_config", {})
-                if not model_config:
-                    # Try accessing it as a class attribute
-                    model_config = getattr(obj, "__dict__", {}).get("model_config", {})
-                if not model_config:
-                    # Try accessing it from the class itself
-                    model_config = getattr(type(obj), "model_config", {})
+                model_config = _model_config(obj)
                 # Check for both reference_group and documentation fields
                 reference_group = model_config.get(
                     "reference_group", model_config.get("documentation", "extra")
@@ -573,26 +382,14 @@ def generate_model_docs() -> None:
                 models_by_group["extra"].append(obj)
                 seen.add(obj)
 
-    # First pass: build all slugs for link validation
+    # Generate documentation for each group
     for group_name, models in models_by_group.items():
-        if group_name not in all_slugs:
-            all_slugs[group_name] = set()
-        for model in models:
-            module_name = model.__module__.replace("supervaizer.", "")
-            heading_text = f"{module_name}.{model.__name__}"
-            slug = generate_slug(heading_text)
-            all_slugs[group_name].add(slug)
-
-    # Second pass: generate documentation for each group
-    for group_name, models in models_by_group.items():
-        out = add_header(f"# Model Reference {group_name}")
-        out.append(f"**Version:** {version}\n")
+        out = [f"# Model Reference {group_name}", "", f"**Version:** {VERSION}\n"]
 
         for model in models:
             # Remove "supervaizer." prefix from module name
             module_name = model.__module__.replace("supervaizer.", "")
             heading_text = f"{module_name}.{model.__name__}"
-            slug = generate_slug(heading_text)
             out.append(f"### `{heading_text}`\n")
 
             # Check if this model inherits from another documented model
@@ -601,66 +398,33 @@ def generate_model_docs() -> None:
                 parent_module = parent_model.__module__.replace("supervaizer.", "")
                 parent_group = get_model_group(parent_model, models_by_group)
 
-                # Generate the expected slug for the parent
                 parent_heading = f"{parent_module}.{parent_model.__name__}"
-                parent_slug = generate_slug(parent_heading)
-
-                # Check if the parent slug exists in the target group
-                parent_slug_exists = (
-                    parent_group in all_slugs and parent_slug in all_slugs[parent_group]
+                # A parent in another group is in another file
+                page = (
+                    ""
+                    if parent_group == group_name
+                    else f"model_{parent_group.lower()}.md"
                 )
+                link = f"{page}#{generate_slug(parent_heading)}"
+                out.append(f"**Inherits from:** [`{parent_heading}`]({link})\n")
 
-                # Generate appropriate link based on whether parent is in same file
-                if parent_group == group_name:
-                    if parent_slug_exists:
-                        link = f"#{parent_slug}"
-                        out.append(
-                            f"**Inherits from:** [`{parent_module}.{parent_model.__name__}`]({link})\n"
-                        )
-                    else:
-                        out.append(
-                            f"**Inherits from:** `{parent_module}.{parent_model.__name__}`\n"
-                        )
-                else:
-                    # Cross-file link - check if parent slug exists in the target group
-                    target_group_slugs = all_slugs.get(parent_group, set())
-                    parent_slug_exists_in_target = parent_slug in target_group_slugs
-
-                    if parent_slug_exists_in_target:
-                        if parent_group == "extra":
-                            link = f"model_extra.md#{parent_slug}"
-                        else:
-                            link = f"model_{parent_group.lower()}.md#{parent_slug}"
-                        out.append(
-                            f"**Inherits from:** [`{parent_module}.{parent_model.__name__}`]({link})\n"
-                        )
-                    else:
-                        out.append(
-                            f"**Inherits from:** `{parent_module}.{parent_model.__name__}`\n"
-                        )
-
-            # Show class description, but hide if it's the same as parent's
             doc = inspect.getdoc(model)
             if doc:
-                # Check if parent has the same description
                 parent_has_same_doc = False
                 if parent_model:
                     parent_doc = inspect.getdoc(parent_model)
                     if parent_doc == doc:
                         parent_has_same_doc = True
 
-                # Only show description if it's different from parent or if there's no parent
                 if not parent_has_same_doc:
                     # Filter out verbose Pydantic base class documentation
                     if (
                         "!!! abstract" in doc
                         or "A base class for creating Pydantic models" in doc
                     ):
-                        # Only show the essential base class description
                         if "A base class for creating Pydantic models" in doc:
                             out.append("A base class for creating Pydantic models.\n")
                     else:
-                        # Format JSON content in documentation
                         formatted_doc = format_json_in_doc(doc)
                         out.append(formatted_doc + "\n")
 
@@ -675,7 +439,6 @@ def generate_model_docs() -> None:
                 out.append("_No fields found._\n")
                 continue
 
-            # If this model inherits from another documented model, show only new fields
             if parent_model:
                 parent_fields = (
                     get_model_fields(parent_model)
@@ -697,99 +460,33 @@ def generate_model_docs() -> None:
                 else:
                     out.append("_No additional fields beyond parent class._\n")
             else:
-                # Show all fields for models without inheritance
                 out.append("| Field | Type | Default | Description |")
                 out.append("|---|---|---|---|")
                 for f, t, d, desc in rows:
                     out.append(f"| `{f}` | {t} | {d} | {desc} |")
                 out.append("")
 
-            # Add examples if available in model_config
+            # Add the examples of model_config that the parent does not show already
             if issubclass(model, BaseModel):
-                model_config = getattr(model, "model_config", {})
-                if not model_config:
-                    model_config = getattr(model, "__dict__", {}).get(
-                        "model_config", {}
-                    )
-                if not model_config:
-                    model_config = getattr(type(model), "model_config", {})
+                parent_config = _model_config(parent_model) if parent_model else {}
+                config = _model_config(model)
 
-                # Custom JSON encoder to handle type objects
-                class TypeEncoder(json.JSONEncoder):
-                    def default(self, obj: Any) -> Any:
-                        if isinstance(obj, type):
-                            return obj.__name__
-                        return super().default(obj)
+                example_dict = config.get("example_dict")
+                if example_dict and example_dict != parent_config.get("example_dict"):
+                    out.append("#### Example\n")
+                    out.extend(_json_block(example_dict))
 
-                # Check for example_dict
-                example_dict = model_config.get("example_dict")
-                if example_dict:
-                    # Check if parent also has the same example to avoid duplication
-                    parent_has_same_example = False
-                    if parent_model:
-                        parent_model_config = getattr(parent_model, "model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                parent_model, "__dict__", {}
-                            ).get("model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                type(parent_model), "model_config", {}
-                            )
-
-                        parent_example = parent_model_config.get("example_dict")
-                        if parent_example == example_dict:
-                            parent_has_same_example = True
-
-                    if not parent_has_same_example:
+                examples = _schema_examples(config)
+                if examples and examples != _schema_examples(parent_config):
+                    if len(examples) == 1:
                         out.append("#### Example\n")
-                        out.append("```json\n")
-                        out.append(json.dumps(example_dict, indent=2, cls=TypeEncoder))
-                        out.append("\n```\n")
+                        out.extend(_json_block(examples[0]))
+                    else:
+                        out.append("#### Examples\n")
+                        for i, example in enumerate(examples, 1):
+                            out.append(f"**Example {i}:**\n")
+                            out.extend(_json_block(example))
 
-                # Check for json_schema_extra["examples"]
-                json_schema_extra = model_config.get("json_schema_extra", {})
-                examples = json_schema_extra.get("examples", [])
-                if examples:
-                    # Check if parent also has the same examples to avoid duplication
-                    parent_has_same_examples = False
-                    if parent_model:
-                        parent_model_config = getattr(parent_model, "model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                parent_model, "__dict__", {}
-                            ).get("model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                type(parent_model), "model_config", {}
-                            )
-
-                        parent_json_schema_extra = parent_model_config.get(
-                            "json_schema_extra", {}
-                        )
-                        parent_examples = parent_json_schema_extra.get("examples", [])
-                        if parent_examples == examples:
-                            parent_has_same_examples = True
-
-                    if not parent_has_same_examples:
-                        if len(examples) == 1:
-                            out.append("#### Example\n")
-                            out.append("```json\n")
-                            out.append(
-                                json.dumps(examples[0], indent=2, cls=TypeEncoder)
-                            )
-                            out.append("\n```\n")
-                        else:
-                            out.append("#### Examples\n")
-                            for i, example in enumerate(examples, 1):
-                                out.append(f"**Example {i}:**\n")
-                                out.append("```json\n")
-                                out.append(
-                                    json.dumps(example, indent=2, cls=TypeEncoder)
-                                )
-                                out.append("\n```\n")
-
-        # Determine output filename based on group name
         if group_name == "extra":
             filename = "model_extra.md".lower()
         else:
