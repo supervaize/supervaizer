@@ -217,18 +217,11 @@ class ControllerContract(ContractModel):
     )
 
 
-def _default_registration_data_resources() -> list[
-    DataResourceContract | dict[str, Any]
-]:
-    return []
-
-
 class AgentRegistrationContract(ContractModel):
     """Minimal schema for agent registration payloads consumed by Studio.
 
-    The v1 ``methods`` field has been removed. Job operations are declared via
-    the v2 registration (``Agent.registration``, ``AgentRegistration``) and
-    invoked via POST /a2a with action surfaces.
+    Job operations are declared via the v2 registration (``Agent.registration``,
+    ``AgentRegistration``) and invoked via POST /a2a with action surfaces.
     """
 
     id: str | None = None
@@ -236,10 +229,9 @@ class AgentRegistrationContract(ContractModel):
     name: str
     api_path: str
     release_notes_url: str | None = None
-    # v1 methods removed; use Agent.registration (AgentRegistration)
     parameters_setup: list[dict[str, Any]] = Field(default_factory=list)
     data_resources: list[DataResourceContract | dict[str, Any]] = Field(
-        default_factory=_default_registration_data_resources
+        default_factory=list
     )
     introduction: AgentIntroduction | None = Field(
         default=None,
@@ -368,6 +360,13 @@ def _strip_display_text(value: Any) -> Any:
     if isinstance(value, str):
         return value.strip() or None
     return value
+
+
+_DisplayText = Annotated[
+    str | None,
+    Field(max_length=DISPLAY_TEXT_MAX_LENGTH, exclude_if=_is_none),
+    BeforeValidator(_strip_display_text),
+]
 
 
 _LABEL_FIELD_HELP = (
@@ -589,18 +588,8 @@ class ActionDefinition(ContractModel):
         default="job",
         description="Context the action operates within.",
     )
-    label: str | None = Field(
-        default=None,
-        max_length=DISPLAY_TEXT_MAX_LENGTH,
-        exclude_if=_is_none,
-        description=_LABEL_FIELD_HELP,
-    )
-    description: str | None = Field(
-        default=None,
-        max_length=DISPLAY_TEXT_MAX_LENGTH,
-        exclude_if=_is_none,
-        description=_DESCRIPTION_FIELD_HELP,
-    )
+    label: _DisplayText = Field(default=None, description=_LABEL_FIELD_HELP)
+    description: _DisplayText = Field(default=None, description=_DESCRIPTION_FIELD_HELP)
     kind: Literal["command", "help"] = Field(
         default="command",
         exclude_if=lambda value: value == "command",
@@ -631,11 +620,6 @@ class ActionDefinition(ContractModel):
             raise ValueError("action definitions must have a non-empty id")
         return value
 
-    @field_validator("label", "description", mode="before")
-    @classmethod
-    def strip_display_text(cls, value: Any) -> Any:
-        return _strip_display_text(value)
-
     @model_validator(mode="after")
     def validate_kind(self) -> ActionDefinition:
         if self.kind == "help" and self.mutating:
@@ -656,18 +640,8 @@ class SurfaceDefinition(ContractModel):
     """
 
     id: str = Field(description="Surface id, as listed in `capabilities.surfaces`.")
-    label: str | None = Field(
-        default=None,
-        max_length=DISPLAY_TEXT_MAX_LENGTH,
-        exclude_if=_is_none,
-        description=_LABEL_FIELD_HELP,
-    )
-    description: str | None = Field(
-        default=None,
-        max_length=DISPLAY_TEXT_MAX_LENGTH,
-        exclude_if=_is_none,
-        description=_DESCRIPTION_FIELD_HELP,
-    )
+    label: _DisplayText = Field(default=None, description=_LABEL_FIELD_HELP)
+    description: _DisplayText = Field(default=None, description=_DESCRIPTION_FIELD_HELP)
 
     @field_validator("id")
     @classmethod
@@ -675,11 +649,6 @@ class SurfaceDefinition(ContractModel):
         if not value.strip():
             raise ValueError("surface definitions must have a non-empty id")
         return value
-
-    @field_validator("label", "description", mode="before")
-    @classmethod
-    def strip_display_text(cls, value: Any) -> Any:
-        return _strip_display_text(value)
 
 
 class ChatCapability(ContractModel):
@@ -760,15 +729,9 @@ class AgentCapabilities(ContractModel):
             self.surface_definitions,
         )
         _add_rule_checkpoint_resume_action(self)
-        _validate_scheduled_start_action(self)
-        _validate_job_end_report_action(self)
+        _require_start_action(self, "scheduled_start", "job_end_report")
         _validate_chat_actions(self)
-        if self.encrypted_job_parameters and not any(
-            action.id == "job.start" for action in self.actions
-        ):
-            raise ValueError(
-                "capabilities.encrypted_job_parameters requires a declared job.start action"
-            )
+        _require_start_action(self, "encrypted_job_parameters")
         return self
 
 
@@ -905,24 +868,15 @@ def _add_rule_checkpoint_resume_action(capabilities: AgentCapabilities) -> None:
         )
 
 
-def _validate_scheduled_start_action(capabilities: AgentCapabilities) -> None:
-    """Require the start action when scheduled starts are enabled."""
-    if capabilities.scheduled_start and not any(
-        action.id == "job.start" for action in capabilities.actions
-    ):
-        raise ValueError(
-            "capabilities.scheduled_start requires a declared job.start action"
-        )
-
-
-def _validate_job_end_report_action(capabilities: AgentCapabilities) -> None:
-    """Require the start action when the agent says how its runs end."""
-    if capabilities.job_end_report and not any(
-        action.id == "job.start" for action in capabilities.actions
-    ):
-        raise ValueError(
-            "capabilities.job_end_report requires a declared job.start action"
-        )
+def _require_start_action(capabilities: AgentCapabilities, *flags: str) -> None:
+    """Require a declared start action when one of the capability flags is set."""
+    if any(action.id == "job.start" for action in capabilities.actions):
+        return
+    for flag in flags:
+        if getattr(capabilities, flag):
+            raise ValueError(
+                f"capabilities.{flag} requires a declared job.start action"
+            )
 
 
 def _validate_chat_actions(capabilities: AgentCapabilities) -> None:
@@ -1787,14 +1741,7 @@ def _agent_methods(
 
 
 def _unique_strings(values: Iterable[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        if not value or value in seen:
-            continue
-        seen.add(value)
-        result.append(value)
-    return result
+    return list(dict.fromkeys(filter(None, values)))
 
 
 def _split_surface_declarations(
@@ -2356,10 +2303,6 @@ class JobSyncResult(ActionResult):
     observed_at: str | None = None
 
 
-def _endpoint_key(endpoint: ControllerEndpoint | str) -> str:
-    return endpoint.value if isinstance(endpoint, ControllerEndpoint) else endpoint
-
-
 def resolve_controller_endpoint(
     contract: ControllerContract | dict[str, Any],
     endpoint: ControllerEndpoint | str,
@@ -2371,7 +2314,7 @@ def resolve_controller_endpoint(
         if isinstance(contract, ControllerContract)
         else ControllerContract.model_validate(contract)
     )
-    endpoint_key = _endpoint_key(endpoint)
+    endpoint_key = str(endpoint)
     template = parsed.endpoints.get(endpoint_key)
     if not template:
         raise KeyError(

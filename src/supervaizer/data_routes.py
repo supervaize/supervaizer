@@ -253,15 +253,12 @@ def _make_create_handler(
 def _make_update_handler(
     r: DataResource, prefix: str, agent_slug: str, server: Server
 ) -> Any:
-    on_update = r.on_update
-    assert on_update is not None  # route registered only when on_update is set
-
     async def _handler(
         request: Request, item_id: str, data: dict[str, Any] = Body(...)
     ) -> dict[str, Any]:
         log.info(f"📥 PUT {prefix}/{item_id} [DataResource update: {r.name}]")
         result = _call_with_context(
-            on_update,
+            r.on_update,
             _context_from_request(
                 request, agent_slug, server, _resource_scope(r, "update")
             ),
