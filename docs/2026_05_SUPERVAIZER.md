@@ -1082,7 +1082,7 @@ A job runs in the workspace of its mission. With a workspace grant, that is not 
 
 ### Upgrade an outbound host
 
-An outbound host is an application that runs the SDK with an outbound account, such as a plugin. An account is outbound when it comes from `PairingResult.account()`, when an `OutboundChannel` uses it, or after `account.require_job_revision()`. No setting turns the check off. A controller with a public URL needs no change.
+An outbound host is an application that runs the SDK with an outbound account, such as a plugin. An account is outbound when it comes from `PairingResult.account()`, when an `OutboundChannel` uses it, or after `account.require_job_revision()`. No setting turns the check off. The SDK does not refuse a post without `workspace=` from a controller with a public URL, but that post goes to the account workspace. For jobs of a guest workspace, make the same changes there: see [Workspace of a job](#workspace-of-a-job).
 
 Store the slug of each job at its `job.start` (`account.job_workspace(request)`), update it from the later requests of the job, and pass it on:
 

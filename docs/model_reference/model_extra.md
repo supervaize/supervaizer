@@ -73,8 +73,6 @@ One billable quantity an agent used for a Studio job.
 
 Send the new part of a streamed chat reply to Studio.
 
-Tests in tests/test_chat_events.py
-
 _No additional fields beyond parent class._
 
 ### `event.ChatMessageEvent`
@@ -82,8 +80,6 @@ _No additional fields beyond parent class._
 **Inherits from:** [`event.Event`](#eventevent)
 
 Send the full chat message of the agent to Studio. Studio stores it.
-
-Tests in tests/test_chat_events.py
 
 _No additional fields beyond parent class._
 
@@ -120,8 +116,6 @@ Studio's answer for one record of a consumption report.
 
 Ask Studio to call ``job.sync`` on the agent for one job.
 
-Tests in tests/test_job_events.py
-
 _No additional fields beyond parent class._
 
 ### `event.JobUpdatedEvent`
@@ -132,8 +126,6 @@ Push a Supervaizer v2 job, case and step patch to Studio.
 
 Studio applies only the keys that are present. A case is sent with the
 fields the agent set: a case without ``steps`` keeps its steps in Studio.
-
-Tests in tests/test_job_events.py
 
 _No additional fields beyond parent class._
 
@@ -414,11 +406,7 @@ _No additional fields beyond parent class._
 
 **Inherits from:** [`common.SvBaseModel`](#commonsvbasemodel)
 
-CaseNodeUpdate is a class that represents an update to a case node.
-
-
-Returns:
-    CaseNodeUpdate: CaseNodeUpdate object
+An update to a case node.
 
 #### Model Fields
 
@@ -584,8 +572,6 @@ Inherits from AbstractEvent which defines the core event attributes:
     - type: The EventType enum indicating the event category
     - account: The account that the event belongs to
     - details: A dictionary containing event-specific details
-
-Tests in tests/test_event.py
 
 _No additional fields beyond parent class._
 
@@ -970,9 +956,8 @@ Optional labels for the four protocol entities shown in Studio.
 
 Minimal schema for agent registration payloads consumed by Studio.
 
-The v1 ``methods`` field has been removed. Job operations are declared via
-the v2 registration (``Agent.registration``, ``AgentRegistration``) and
-invoked via POST /a2a with action surfaces.
+Job operations are declared via the v2 registration (``Agent.registration``,
+``AgentRegistration``) and invoked via POST /a2a with action surfaces.
 
 #### Model Fields
 
@@ -2050,8 +2035,6 @@ Result of a health check operation.
 
 Event sent when an agent registers with the control system.
 
-Test in tests/test_agent_register_event.py
-
 _No additional fields beyond parent class._
 
 ### `event.CaseStartEvent`
@@ -2059,8 +2042,6 @@ _No additional fields beyond parent class._
 **Inherits from:** [`event.JobUpdatedEvent`](#eventjobupdatedevent)
 
 Push a new case to Studio, as a ``supervaizer.job.updated`` event.
-
-Tests in tests/test_case_events.py
 
 _No additional fields beyond parent class._
 
@@ -2071,8 +2052,6 @@ _No additional fields beyond parent class._
 Push a case with one new or changed step to Studio.
 
 The event holds the complete case and all its steps.
-
-Tests in tests/test_case_events.py
 
 _No additional fields beyond parent class._
 
@@ -2270,7 +2249,7 @@ Standard error response model
 | `error` | `str` | **required** |  |
 | `error_type` | `<enum 'ErrorType'>` | **required** |  |
 | `detail` | `str` | `None` |  |
-| `timestamp` | `datetime` | datetime.datetime(2026, 12, 24, 22, 13, 27, 318747) |  |
+| `timestamp` | `datetime` | datetime.datetime(2026, 12, 26, 0, 45, 45, 343958) |  |
 | `status_code` | `int` | **required** |  |
 
 ### `routes.RegistrationRefreshRequest`
