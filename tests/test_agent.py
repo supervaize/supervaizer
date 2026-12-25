@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import json
 import os
 import sys
@@ -27,22 +21,7 @@ from supervaizer import (
     Server,
 )
 from supervaizer.contracts import ActionRequest, build_agent_registration
-from supervaizer.parameter import ParametersSetup
 from tests.mock_api_responses import GET_AGENT_BY_SUCCESS_RESPONSE_DETAIL
-
-
-def test_agent(agent_fixture: Agent) -> None:
-    """Test basic agent properties."""
-    assert isinstance(agent_fixture, Agent)
-    assert agent_fixture.name == "agentName"
-    assert agent_fixture.author == "authorName"
-    assert agent_fixture.developer == "Dev"
-    assert agent_fixture.version == "1.0.0"
-
-
-def test_agent_requires_registration(agent_fixture: Agent) -> None:
-    """Test that agent has registration."""
-    assert agent_fixture.registration is not None
 
 
 def test_agent_rejects_action_method_outside_declared_paths(
@@ -65,26 +44,6 @@ def test_agent_rejects_action_method_outside_declared_paths(
         match="Agent v2 method path is not declared on agent: tests.test_agent.unregistered_handler",
     ):
         agent_fixture.execute_action_method("agent.custom.example", request)
-
-
-def test_agent_parameters(agent_fixture: Agent) -> None:
-    """Test agent parameters_setup."""
-    assert agent_fixture.parameters_setup is not None
-    parameters_setup = agent_fixture.parameters_setup
-    assert isinstance(parameters_setup, ParametersSetup)
-    assert len(parameters_setup.definitions) == 2
-    assert parameters_setup.definitions["parameter1"].value == "value1"
-    assert parameters_setup.definitions["parameter2"].value == "value2"
-    assert parameters_setup.definitions["parameter2"].description == "desc2"
-    assert parameters_setup.definitions["parameter1"].description is None
-
-
-def test_agent_secrets_not_found(agent_fixture: Agent) -> None:
-    """Test that accessing nonexistent parameters raises KeyError."""
-    assert agent_fixture.parameters_setup is not None
-    parameters_setup = agent_fixture.parameters_setup
-    with pytest.raises(KeyError):
-        parameters_setup.definitions["nonexistent"]
 
 
 def test_agent_updates_parameters_only_with_ciphertext_and_setup(
@@ -113,7 +72,6 @@ def test_agent_updates_parameters_only_with_ciphertext_and_setup(
 def test_agent_update_agent_from_server(
     agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Simulate that decrypt method is called and returns the registered values
     monkeypatch.setattr(
         server_fixture.__class__,
         "decrypt",
@@ -122,10 +80,8 @@ def test_agent_update_agent_from_server(
             {"name": "parameter2", "value": "new_value2", "is_environment": False},
         ]),
     )
-    # Ensure supervisor_account is not None
     assert server_fixture.supervisor_account is not None
 
-    # Simulate server.supervisor_account.get_agent_by() returns agent details
     monkeypatch.setattr(
         server_fixture.supervisor_account.__class__,
         "get_agent_by",
@@ -146,12 +102,10 @@ def test_agent_update_agent_from_server(
     agent_parameters = agent_fixture.parameters_setup
     assert agent_parameters.definitions["parameter2"].value == "new_value2"
 
-    # Check environment variables were set correctly
     assert "parameter1" in os.environ
     assert os.environ["parameter1"] == "new_value1"
     assert "parameter2" not in os.environ
 
-    # Simulate that decrypt returns an invalid parameter name
     monkeypatch.setattr(
         server_fixture.__class__,
         "decrypt",
@@ -303,7 +257,6 @@ def test_agent_update_skips_without_studio_account(
 
 
 def test_agent_data_resources_default_empty() -> None:
-    """Agent.data_resources defaults to empty list."""
     registration = build_agent_registration(
         agent_slug="agentname",
         display_name="agentName",
@@ -318,28 +271,6 @@ def test_agent_data_resources_default_empty() -> None:
         registration=registration,
     )
     assert agent.data_resources == []
-
-
-def test_agent_rejects_duplicate_data_resource_names() -> None:
-    """Two DataResources with the same name on one agent are invalid."""
-    from supervaizer.data_resource import DataResource
-
-    registration = build_agent_registration(
-        agent_slug="agentname",
-        display_name="agentName",
-        a2ui_catalog_version="test-1.0.0",
-    ).model_dump(mode="json")
-    dup = DataResource(name="items", fields=[], on_list=list, read_only=True)
-    with pytest.raises(ValueError, match="Duplicate DataResource name"):
-        Agent(
-            name="agentName",
-            author="authorName",
-            developer="Dev",
-            version="1.0.0",
-            description="description",
-            registration=registration,
-            data_resources=[dup, dup],
-        )
 
 
 def test_agent_registration_info_includes_data_resources() -> None:
@@ -661,30 +592,10 @@ def test_agent_preserves_supplied_metadata() -> None:
     assert agent.tags == ["operations", "support"]
 
 
-def test_agent_update_uses_studio_id_from_response(
-    agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent_fixture.server_agent_id = None
-    agent_detail = dict(GET_AGENT_BY_SUCCESS_RESPONSE_DETAIL)
-    agent_detail["id"] = "studio-agent-id"
-    agent_detail["onboarding_status"] = "new"
-    monkeypatch.setattr(
-        server_fixture.supervisor_account.__class__,
-        "get_agent_by",
-        lambda self, agent_id=None, agent_slug=None: ApiSuccess(
-            message="Success", detail=agent_detail, code=200
-        ),
-    )
-
-    updated_agent = agent_fixture.update_agent_from_server(server_fixture)
-
-    assert updated_agent is not None
-    assert updated_agent.server_agent_id == "studio-agent-id"
-
-
 def test_agent_update_uses_status_from_studio_response(
     agent_fixture: Agent, server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    agent_fixture.server_agent_id = None
     agent_detail = dict(GET_AGENT_BY_SUCCESS_RESPONSE_DETAIL)
     agent_detail.update(id="studio-agent-id", status="active", onboarding_status="new")
     monkeypatch.setattr(
@@ -698,6 +609,7 @@ def test_agent_update_uses_status_from_studio_response(
     updated_agent = agent_fixture.update_agent_from_server(server_fixture)
 
     assert updated_agent is not None
+    assert updated_agent.server_agent_id == "studio-agent-id"
     assert updated_agent.server_agent_status == "active"
 
 

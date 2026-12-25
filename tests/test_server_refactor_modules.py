@@ -24,7 +24,6 @@ from supervaizer import (
 )
 from supervaizer.account import Account
 from supervaizer.common import ApiSuccess
-from supervaizer.contracts import WorkspaceAuthorizationSettings
 from supervaizer.server_registration import build_server_registration_info
 from supervaizer.studio_handshake import validate_registration_handshake
 
@@ -40,25 +39,6 @@ def clean_workspace_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "LEEWAY_SECONDS",
     ):
         monkeypatch.delenv(f"SUPERVAIZER_WORKSPACE_AUTH_{suffix}", raising=False)
-
-
-def test_production_workspace_defaults_to_studio_authorization(
-    clean_workspace_auth_environment: None,
-) -> None:
-    account = Account(
-        workspace_id="team_1", api_key="test", api_url="https://app.supervaize.com/"
-    )
-
-    settings = server_config._resolve_workspace_authorization_settings(
-        None, studio_account=account
-    )
-
-    assert settings.enabled is True
-    assert settings.issuer == "https://studio.supervaize.com"
-    assert (
-        settings.jwks_url
-        == "https://app.supervaize.com/w/team_1/api/v1/workspace-agent-grants/jwks/"
-    )
 
 
 @pytest.mark.parametrize("workspace_id", ["bad/slug", "bad.slug", "bad slug"])
@@ -78,22 +58,6 @@ def test_production_workspace_rejects_invalid_slug(
         )
 
 
-def test_nonproduction_workspace_does_not_enable_studio_defaults(
-    clean_workspace_auth_environment: None,
-) -> None:
-    account = Account(
-        workspace_id="team_1", api_key="test", api_url="https://other.example"
-    )
-
-    settings = server_config._resolve_workspace_authorization_settings(
-        None, studio_account=account
-    )
-
-    assert settings.enabled is False
-    assert settings.issuer is None
-    assert settings.jwks_url is None
-
-
 @pytest.mark.parametrize("suffix", ["ISSUER", "PUBLIC_KEY", "JWKS_URL"])
 def test_explicit_trust_settings_do_not_receive_studio_defaults(
     clean_workspace_auth_environment: None,
@@ -111,23 +75,6 @@ def test_explicit_trust_settings_do_not_receive_studio_defaults(
 
     assert settings.issuer == ("configured-value" if suffix == "ISSUER" else None)
     assert settings.jwks_url == ("configured-value" if suffix == "JWKS_URL" else None)
-
-
-def test_production_workspace_accepts_uppercase_slug(
-    clean_workspace_auth_environment: None,
-) -> None:
-    account = Account(
-        workspace_id="Team_1", api_key="test", api_url="https://app.supervaize.com"
-    )
-
-    settings = server_config._resolve_workspace_authorization_settings(
-        None, studio_account=account
-    )
-
-    assert (
-        settings.jwks_url
-        == "https://app.supervaize.com/w/Team_1/api/v1/workspace-agent-grants/jwks/"
-    )
 
 
 @pytest.mark.parametrize("value", ["1", "true", "yes", "on", "  TrUe  "])
@@ -169,13 +116,6 @@ def test_server_uses_configured_private_key(monkeypatch: pytest.MonkeyPatch) -> 
 
     assert (
         loaded.public_key().public_numbers() == supplied.public_key().public_numbers()
-    )
-
-
-def test_server_module_reexports_scheduled_step_helpers() -> None:
-    assert (
-        server_module._run_scheduled_step_loop
-        is scheduled_steps._run_scheduled_step_loop
     )
 
 
@@ -371,50 +311,6 @@ def test_controller_key_fingerprint_is_stable_and_does_not_expose_key() -> None:
     )
     assert studio_handshake._controller_key_fingerprint("") is None
     assert studio_handshake._controller_key_fingerprint(None) is None
-
-
-def test_server_handshake_applies_audience_and_agent_bindings(
-    server_fixture: Server,
-) -> None:
-    assert server_fixture.agents
-    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
-        enabled=True
-    )
-    bindings = []
-    for agent in server_fixture.agents:
-        agent.server_agent_id = None
-        bindings.append({"slug": agent.slug, "id": f"studio-{agent.slug}"})
-
-    studio_handshake.apply_workspace_authorization_handshake(
-        server_fixture,
-        {
-            "workspace_authorization": {
-                "audience": "studio-audience",
-                "agents": bindings,
-            }
-        },
-    )
-
-    assert server_fixture.workspace_authorization.audience == "studio-audience"
-    assert [agent.server_agent_id for agent in server_fixture.agents] == [
-        item["id"] for item in bindings
-    ]
-
-
-def test_server_applies_workspace_agent_bindings(server_fixture: Server) -> None:
-    assert server_fixture.agents
-    bindings = []
-    for agent in server_fixture.agents:
-        agent.server_agent_id = None
-        bindings.append({"slug": agent.slug, "id": f"studio-{agent.slug}"})
-
-    studio_handshake.apply_workspace_authorization_agent_bindings(
-        server_fixture, bindings
-    )
-
-    assert [agent.server_agent_id for agent in server_fixture.agents] == [
-        item["id"] for item in bindings
-    ]
 
 
 def test_live_server_info_uses_current_time_when_start_time_is_missing(

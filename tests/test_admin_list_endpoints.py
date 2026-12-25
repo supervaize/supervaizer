@@ -8,7 +8,7 @@
 
 The tests call the endpoints over HTTP, with a real in-memory StorageManager.
 They read what the page template receives: the filtered, sorted and paginated
-rows. They pin current behavior so the handlers can be restructured safely.
+rows.
 """
 
 import asyncio

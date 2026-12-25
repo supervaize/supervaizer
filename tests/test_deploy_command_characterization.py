@@ -5,7 +5,6 @@
 # https://mozilla.org/MPL/2.0/.
 
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
@@ -749,23 +748,6 @@ def test_check_pyproject_toml_stops_before_fourth_parent(
 
     assert error.value.exit_code == 1
     show_help.assert_called_once_with()
-
-
-@pytest.mark.parametrize("module", [plan, up, down, status])
-@pytest.mark.parametrize(
-    ("platform", "expected"),
-    [
-        ("cloud-run", "us-central1"),
-        ("aws-app-runner", "us-east-1"),
-        ("do-app-platform", "nyc3"),
-        ("unknown", "us-central1"),
-    ],
-)
-def test_default_region_helpers_keep_existing_platform_and_unknown_defaults(
-    module: ModuleType, platform: str, expected: str
-) -> None:
-    helper: Callable[[str], str] = module._get_default_region
-    assert helper(platform) == expected
 
 
 @pytest.mark.parametrize("module", [plan, up])

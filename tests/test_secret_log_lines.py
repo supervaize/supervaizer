@@ -10,21 +10,18 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
 from fastapi.exceptions import RequestValidationError
 
 from supervaizer import Parameter, ParametersSetup, Server
-from supervaizer.common import configure_controller_logging, log
+from supervaizer.common import log
 from supervaizer.contracts import ActionResult
 from supervaizer.deploy.templates.debug_env import debug_environment_variables
 from supervaizer.protocol.a2a.controller import dispatch_json_rpc
 
 from .fake_controller import (
-    STUDIO_AGENT_ID,
-    STUDIO_SERVER_PK,
     HandlerLog,
     action_body,
     build_controller,
@@ -32,22 +29,6 @@ from .fake_controller import (
 )
 
 SECRET = "made-up-secret-9f3k2q"
-
-
-@pytest.fixture(params=["text", "json"])
-def sdk_log(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[io.StringIO]:
-    """The log sink that ``Server.launch()`` installs, in both formats."""
-    monkeypatch.delenv("SUPERVAIZER_LOCAL_MODE", raising=False)
-    if request.param == "json":
-        monkeypatch.setenv("SUPERVAIZER_LOG_FORMAT", "json")
-    stream = io.StringIO()
-    sink = configure_controller_logging("DEBUG", sink=stream)
-    try:
-        yield stream
-    finally:
-        log.remove(sink)
 
 
 def test_an_undeclared_parameter_logs_its_name_only(sdk_log: io.StringIO) -> None:
@@ -69,11 +50,7 @@ def test_an_undeclared_parameter_logs_its_name_only(sdk_log: io.StringIO) -> Non
 
 @pytest.mark.asyncio
 async def test_a_traceback_of_a_handler_holds_no_token(sdk_log: io.StringIO) -> None:
-    controller = build_controller(HandlerLog())
-    controller.workspace_authorization.audience = (
-        f"supervaizer-server:{STUDIO_SERVER_PK}"
-    )
-    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
+    controller = build_controller(HandlerLog(), registered=True)
 
     async def fails(request: Any) -> ActionResult:
         raise RuntimeError("handler failed")

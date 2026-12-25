@@ -25,8 +25,6 @@ from supervaizer.protocol.a2a.controller import dispatch_json_rpc
 from .fake_controller import (
     CREDENTIAL,
     EVENTS_URL,
-    STUDIO_AGENT_ID,
-    STUDIO_SERVER_PK,
     HandlerLog,
     action_body,
     build_controller,
@@ -120,11 +118,7 @@ async def test_a_refusal_that_leaves_a_handler_logs_no_key(
     monkeypatch: pytest.MonkeyPatch, sdk_log: io.StringIO
 ) -> None:
     monkeypatch.delenv("SUPERVAIZER_LOCAL_MODE", raising=False)
-    controller = build_controller(HandlerLog())
-    controller.workspace_authorization.audience = (
-        f"supervaizer-server:{STUDIO_SERVER_PK}"
-    )
-    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
+    controller = build_controller(HandlerLog(), registered=True)
 
     async def handler(request: Any) -> ActionResult:
         await controller.account.push_job_update("job-7", revision=1, job={})

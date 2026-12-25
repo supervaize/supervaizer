@@ -4,8 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Pin CLI file and startup behavior before extracting its steps."""
-
 import os
 import sys
 from pathlib import Path

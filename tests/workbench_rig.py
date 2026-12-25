@@ -20,8 +20,6 @@ from supervaizer import (
     EntityStatus,
     Job,
     JobContext,
-    Parameter,
-    ParametersSetup,
 )
 from supervaizer.admin import workbench_routes
 from supervaizer.admin.routes import create_admin_routes
@@ -37,26 +35,11 @@ AGENT_NAME = "Workbench Agent"
 
 
 class WorkbenchRig:
-    """The admin and workbench routers on an app that serves one live agent.
+    """The admin and workbench routers on an app that serves one live agent."""
 
-    Uses Supervaizer v2 registration. The v1 methods API has been removed.
-    stoppable and reports_status parameters are retained for compatibility
-    but no longer affect route behaviour.
-    """
-
-    def __init__(
-        self,
-        account: Account,
-        mocker: MockerFixture,
-        *,
-        stoppable: bool = True,
-        reports_status: bool = True,
-        parameters: list[Parameter] | None = None,
-        start_fields: list[Any] | None = None,
-    ) -> None:
+    def __init__(self, account: Account, mocker: MockerFixture) -> None:
         Cases().reset()
         Jobs().reset()
-        # v1 methods removed; use v2 registration
         registration = build_agent_registration(
             agent_slug="workbench-agent",
             display_name=AGENT_NAME,
@@ -67,9 +50,6 @@ class WorkbenchRig:
             name=AGENT_NAME,
             version="1.0.0",
             description="Agent for workbench tests",
-            parameters_setup=ParametersSetup.from_list(parameters)
-            if parameters
-            else None,
             registration=registration,
         )
         context = JobContext(

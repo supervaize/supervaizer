@@ -4,12 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
+import io
 import os
 import tempfile
 from collections.abc import Generator, Iterator
@@ -21,7 +16,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pytest_mock import MockerFixture
 
-import supervaizer.storage as storage_module
 from supervaizer import (
     Account,
     Agent,
@@ -44,7 +38,10 @@ from supervaizer import (
     TelemetryType,
     workspace_authorization,
 )
+from supervaizer.case import Cases
+from supervaizer.common import configure_controller_logging, log
 from supervaizer.contracts import build_agent_registration
+from supervaizer.job import Jobs
 from supervaizer.storage import EntityRepository, StorageManager
 from tests.admin_rig import AdminRig
 from tests.workbench_rig import WorkbenchRig
@@ -52,34 +49,37 @@ from tests.workbench_rig import WorkbenchRig
 
 @pytest.fixture(scope="session")
 def temp_db_path() -> Generator[str, None, None]:
-    """Create a temporary database path for testing."""
     with tempfile.TemporaryDirectory() as temp_dir:
         yield os.path.join(temp_dir, "test_entities.json")
 
 
+def clear_storage_singleton() -> None:
+    """Clear the instances dict that the singleton decorator keeps in its closure."""
+    for cell in StorageManager.__closure__:
+        if hasattr(cell.cell_contents, "clear"):
+            cell.cell_contents.clear()
+
+
 @pytest.fixture
 def storage_manager(temp_db_path: str) -> StorageManager:
-    """Create a clean StorageManager instance for testing."""
-    # Clear the singleton instance to ensure fresh instance
-    # The singleton decorator creates a closure with instances dict
-    storage_get_instance = storage_module.StorageManager
-    if (
-        hasattr(storage_get_instance, "__closure__")
-        and storage_get_instance.__closure__
-    ):
-        # Clear the instances dict in the closure
-        for cell in storage_get_instance.__closure__:
-            if hasattr(cell.cell_contents, "clear"):
-                cell.cell_contents.clear()
-
+    clear_storage_singleton()
     storage = StorageManager(db_path=temp_db_path)
     storage.reset_storage()  # Ensure clean state
     return storage
 
 
 @pytest.fixture
+def isolated_registries(storage_manager: StorageManager) -> Iterator[None]:
+    """Keep the job and case registries and the backing store isolated per test."""
+    Jobs().reset()
+    Cases().reset()
+    yield
+    Jobs().reset()
+    Cases().reset()
+
+
+@pytest.fixture
 def mock_entity_class() -> Any:
-    """Create a mock entity class for testing repositories."""
 
     class MockEntity:
         def __init__(self, id: str, name: str, status: str = "active"):
@@ -102,7 +102,6 @@ def mock_entity_class() -> Any:
 def mock_entity_repository(
     storage_manager: "StorageManager", mock_entity_class: Any
 ) -> "EntityRepository[Any]":  # type: ignore
-    """Create a repository with mock entity class for testing."""
     return EntityRepository(mock_entity_class, storage_manager)
 
 
@@ -160,7 +159,6 @@ def job_fixture(context_fixture: JobContext) -> Annotated[Job, "fixture"]:
 
 @pytest.fixture
 def test_job_context() -> JobContext:
-    """Create a test job context for storage tests."""
     return JobContext(
         workspace_id="test-workspace",
         job_id="test-job-123",
@@ -219,7 +217,6 @@ def case_node_update_fixture() -> Annotated[CaseNodeUpdate, "fixture"]:
 
 @pytest.fixture
 def case_node_confirm_call() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step0 from call_agent.py example."""
     return CaseNode(
         name="confirm_call",
         type=CaseNodeType.VALIDATION,
@@ -257,7 +254,6 @@ def case_node_confirm_call() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_start_call() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_start_call from call_agent.py example."""
     return CaseNode(
         name="start_call",
         type=CaseNodeType.TRIGGER,
@@ -277,7 +273,6 @@ def case_node_start_call() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_update_call_status() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_update_call_status from call_agent.py example."""
     return CaseNode(
         name="update_call_status",
         type=CaseNodeType.INFO,
@@ -295,7 +290,6 @@ def case_node_update_call_status() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_update_call_completed() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_update_call_completed from call_agent.py example."""
     return CaseNode(
         name="update_call_completed",
         type=CaseNodeType.DELIVERY,
@@ -319,7 +313,6 @@ def case_node_update_call_completed() -> Annotated[CaseNode, "fixture"]:
 
 @pytest.fixture
 def case_node_update_call_failed() -> Annotated[CaseNode, "fixture"]:
-    """Fixture based on step_update_call_failed from call_agent.py example."""
     return CaseNode(
         name="update_call_failed",
         type=CaseNodeType.ERROR,
@@ -346,7 +339,6 @@ def case_nodes_all_steps(
     case_node_update_call_completed: CaseNode,
     case_node_update_call_failed: CaseNode,
 ) -> Annotated[CaseNodes, "fixture"]:
-    """Fixture based on all_steps_start_method from call_agent.py example."""
     return CaseNodes(
         nodes=[
             case_node_confirm_call,
@@ -401,7 +393,6 @@ def agent_fixture(
 def server_fixture(
     account_fixture: Account, agent_fixture: Agent
 ) -> Annotated[Server, "fixture"]:
-    """Create a server fixture."""
     private_key = rsa.generate_private_key(
         public_exponent=65537,
         key_size=2048,
@@ -422,29 +413,9 @@ def server_fixture(
     )
 
 
-@pytest.fixture
-def parameters_fixture(
-    parameters_setup_fixture: ParametersSetup,
-) -> Annotated[ParametersSetup, "fixture"]:
-    result = ParametersSetup.from_list(
-        parameter_list=[
-            Parameter(name="parameter1", value="value1", is_environment=True),
-            Parameter(name="parameter2", value="value2", description="desc2"),
-        ]
-    )
-    assert result is not None
-    return result
-
-
-@pytest.fixture(autouse=True, scope="function")
-def reset_storage_manager_singleton_global():
-    storage_module.StorageManager._singleton_instance = None
-
-
 @pytest.fixture(autouse=True, scope="function")
 def reset_supervaizer_environment():
     """Reset Supervaizer environment variables to defaults between tests."""
-    # Store original values
     original_env = {}
     for key in os.environ:
         if key.startswith("SUPERVAIZER_"):
@@ -452,10 +423,8 @@ def reset_supervaizer_environment():
 
     yield
 
-    # Restore original values
     for key, value in original_env.items():
         os.environ[key] = value
-    # Remove any new SUPERVAIZER_ variables that were added
     for key in list(os.environ.keys()):
         if key.startswith("SUPERVAIZER_") and key not in original_env:
             del os.environ[key]
@@ -475,3 +444,19 @@ def workbench(
     wb = WorkbenchRig(account_fixture, mocker)
     yield wb
     wb.close()
+
+
+@pytest.fixture(params=["text", "json"])
+def sdk_log(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[io.StringIO]:
+    """The log sink that ``Server.launch()`` installs, in both formats."""
+    monkeypatch.delenv("SUPERVAIZER_LOCAL_MODE", raising=False)
+    if request.param == "json":
+        monkeypatch.setenv("SUPERVAIZER_LOG_FORMAT", "json")
+    stream = io.StringIO()
+    sink = configure_controller_logging("DEBUG", sink=stream)
+    try:
+        yield stream
+    finally:
+        log.remove(sink)

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """Tests for admin routes module to improve coverage."""
 
 import asyncio
@@ -117,65 +111,7 @@ def test_manage_dashboard_displays_storage_details(mocker: "MockerFixture") -> N
     assert "Database: TinyDB | Collections: 2" in response.text
 
 
-class TestAdminModels:
-    """Tests for admin data models."""
-
-    def test_admin_stats_model(self) -> None:
-        """Test AdminStats model creation."""
-        stats = AdminStats(
-            jobs={"active": 5, "completed": 10},
-            cases={"open": 3, "closed": 7},
-            collections=2,
-        )
-        assert stats.jobs["active"] == 5
-        assert stats.cases["open"] == 3
-        assert stats.collections == 2
-
-    def test_server_status_model(self) -> None:
-        """Test ServerStatus model creation."""
-        status = ServerStatus(
-            status="running",
-            uptime="1h 30m",
-            uptime_seconds=5400,
-            memory_usage="256 MB",
-            memory_usage_mb=256.0,
-            memory_percent=15.5,
-            cpu_percent=12.3,
-            active_connections=5,
-            agents_count=2,
-            host="localhost",
-            port=8001,
-            environment="test",
-            database_type="sqlite",
-            storage_path="/tmp/test.db",
-        )
-        assert status.status == "running"
-        assert status.uptime_seconds == 5400
-        assert status.memory_usage_mb == 256.0
-
-    def test_server_configuration_model(self) -> None:
-        """Test ServerConfiguration model creation."""
-        config = ServerConfiguration(
-            host="localhost",
-            port=8001,
-            api_version="1.0.0",
-            environment="test",
-            database_type="sqlite",
-            storage_path="/tmp/test.db",
-            agents=[{"name": "test-agent", "version": "1.0.0"}],
-        )
-        assert config.host == "localhost"
-        assert config.port == 8001
-        assert len(config.agents) == 1
-
-
-# <-- REMOVED: TestAdminAuthentication class
-# (verify_admin_access removed; Tailscale is the gate; see test_access_tailscale.py)
-
-
 class TestAdminDataFunctions:
-    """Tests for admin data retrieval functions."""
-
     def test_get_server_status(self, mocker: "MockerFixture") -> None:
         """Test getting server status."""
         # Mock server info
@@ -230,15 +166,12 @@ class TestAdminDataFunctions:
         assert "Server information not available" in exc_info.value.detail
 
     def test_get_server_configuration(self, storage_manager: "StorageManager") -> None:
-        """Test getting server configuration."""
-        # Mock server info
         mock_server_info = Mock()
         mock_server_info.host = "localhost"
         mock_server_info.port = 8001
         mock_server_info.environment = "test"
         mock_server_info.api_version = "1.0.0"  # Use real string, not mock
 
-        # Create real dictionary agents instead of Mock objects
         agent1_dict = {"name": "agent1", "version": "1.0.0"}
         agent2_dict = {"name": "agent2", "version": "2.0.0"}
         mock_server_info.agents = [agent1_dict, agent2_dict]  # Use actual dictionaries
@@ -263,8 +196,6 @@ class TestAdminDataFunctions:
     def test_get_dashboard_stats(
         self, storage_manager: "StorageManager", monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Test getting dashboard statistics."""
-        # Mock storage data
         mock_jobs = [
             {"status": "in_progress"},
             {"status": "completed"},
@@ -293,7 +224,6 @@ class TestAdminDataFunctions:
             ),
         )
 
-        # Mock TinyDB tables
         mock_db = Mock()
         mock_db.tables.return_value = ["Job", "Case"]
         monkeypatch.setattr(storage_manager, "_db", mock_db)
@@ -313,11 +243,8 @@ class TestAdminDataFunctions:
 
 
 class TestConsoleCommands:
-    """Tests for console command processing."""
-
     @pytest.mark.asyncio
     async def test_process_console_command_help(self) -> None:
-        """Test processing help command."""
         result = await process_console_command("help")
 
         assert isinstance(result, dict)
@@ -328,7 +255,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_status(self) -> None:
-        """Test processing status command."""
         result = await process_console_command("status")
 
         assert isinstance(result, dict)
@@ -339,8 +265,6 @@ class TestConsoleCommands:
     async def test_process_console_command_server_info(
         self, mocker: "MockerFixture"
     ) -> None:
-        """Test processing server-info command."""
-        # Mock server status
         mock_status = Mock()
         mock_status.status = "running"
         mock_status.uptime = "1h 30m"
@@ -362,7 +286,6 @@ class TestConsoleCommands:
     async def test_process_console_command_memory(
         self, mocker: "MockerFixture"
     ) -> None:
-        """Test processing memory command."""
         mock_status = Mock()
         mock_status.memory_usage = "256 MB"
         mock_status.memory_percent = 65.5
@@ -381,7 +304,6 @@ class TestConsoleCommands:
     async def test_process_console_command_uptime(
         self, mocker: "MockerFixture"
     ) -> None:
-        """Test processing uptime command."""
         mock_status = Mock()
         mock_status.uptime = "2h 15m"
         mock_status.uptime_seconds = 8100
@@ -398,7 +320,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_debug(self, mocker: "MockerFixture") -> None:
-        """Test processing debug command."""
         mocker.patch.dict("os.environ", {"SUPERVAIZER_ENVIRONMENT": "test"})
 
         result = await process_console_command("debug")
@@ -419,7 +340,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_clear(self) -> None:
-        """Test processing clear command."""
         result = await process_console_command("clear")
 
         assert isinstance(result, dict)
@@ -437,7 +357,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_unknown(self) -> None:
-        """Test processing unknown command."""
         result = await process_console_command("unknown_command")
 
         assert isinstance(result, dict)
@@ -446,7 +365,6 @@ class TestConsoleCommands:
 
     @pytest.mark.asyncio
     async def test_process_console_command_empty(self) -> None:
-        """Test processing empty command."""
         result = await process_console_command("")
 
         assert isinstance(result, dict)

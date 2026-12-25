@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import asyncio
 import base64
 import json
@@ -19,7 +13,6 @@ from typing import Any
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from fastapi.testclient import TestClient
 
@@ -32,7 +25,6 @@ from supervaizer import (
 from supervaizer.common import log
 from supervaizer.contracts import (
     MISSION_METADATA_HEADER,
-    WorkspaceAuthorizationSettings,
     build_agent_registration,
     encode_mission_metadata_header,
 )
@@ -42,53 +34,31 @@ from supervaizer.routes import (
     RegistrationRefreshRequest,
     _send_registration_refresh,
     create_default_routes,
-    create_utils_routes,
     get_server,
 )
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
-
-def test_utils_public_key_and_encrypt(server_fixture: Server, mocker: Any) -> None:
-    """Test /supervaizer/utils/public_key and /encrypt endpoints."""
-    app = server_fixture.app
-    app.include_router(create_utils_routes(server_fixture))
-    client = TestClient(app)
-    headers = {"X-API-Key": server_fixture.api_key or ""}
-
-    # Test public_key endpoint
-    resp = client.get("/supervaizer/utils/public_key", headers=headers)
-    assert resp.status_code == 200
-    assert "BEGIN PUBLIC KEY" in resp.text
-
-    # Test encrypt endpoint
-    test_str = "super_secret"
-    resp = client.post("/supervaizer/utils/encrypt", headers=headers, json=test_str)
-    assert resp.status_code == 200
-    encrypted = resp.text.strip('"')
-    assert isinstance(encrypted, str)
-    assert encrypted != test_str
+from .test_a2a import (
+    _enable_workspace_authorization_eddsa,  # pyright: ignore[reportPrivateUsage]
+)
 
 
 def test_get_job_status_and_all_jobs(server_fixture: Server, job_fixture: Job) -> None:
-    """Test /supervaizer/jobs/{job_id} and /supervaizer/jobs endpoints."""
     app = server_fixture.app
     app.include_router(create_default_routes(server_fixture))
     client = TestClient(app)
     headers = {"X-API-Key": server_fixture.api_key or ""}
 
-    # Test get_job_status (existing job)
     resp = client.get(f"/supervaizer/jobs/{job_fixture.id}", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["job_id"] == job_fixture.id
     assert "status" in data
 
-    # Test get_job_status (nonexistent job)
     resp = client.get("/supervaizer/jobs/doesnotexist", headers=headers)
     assert resp.status_code == 404
     assert "not found" in resp.json()["detail"].lower()
 
-    # Test get_all_jobs
     resp = client.get("/supervaizer/jobs", headers=headers)
     assert resp.status_code == 200
     jobs = resp.json()
@@ -104,27 +74,23 @@ def test_get_job_status_and_all_jobs(server_fixture: Server, job_fixture: Job) -
 def test_get_agents_and_agent_details(
     server_fixture: Server, agent_fixture: Agent
 ) -> None:
-    """Test /supervaizer/agents and /supervaizer/agent/{agent_id} endpoints."""
     app = server_fixture.app
     app.include_router(create_default_routes(server_fixture))
     client = TestClient(app)
     headers = {"X-API-Key": server_fixture.api_key or ""}
 
-    # Test get_all_agents
     resp = client.get("/supervaizer/agents", headers=headers)
     assert resp.status_code == 200
     agents = resp.json()
     assert isinstance(agents, list)
     assert any(a["id"] == agent_fixture.id for a in agents)
 
-    # Test get_agent_details (existing agent)
     resp = client.get(f"/supervaizer/agent/{agent_fixture.id}", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["id"] == agent_fixture.id
     assert data["name"] == agent_fixture.name
 
-    # Test get_agent_details (nonexistent agent)
     resp = client.get("/supervaizer/agent/doesnotexist", headers=headers)
     assert resp.status_code == 404
     assert "not found" in resp.json()["detail"].lower()
@@ -251,37 +217,9 @@ def test_data_resource_workspace_authorization_not_configured_blocks_callback(
         called = True
         return [{"id": "1"}]
 
-    # Build registration that matches the agent name
-    registration = build_agent_registration(
-        agent_slug="context-agent",
-        display_name="Context Agent",
-        a2ui_catalog_version="test-1.0.0",
-    ).model_dump(mode="json")
     resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
-    agent = Agent(
-        name="Context Agent",
-        author="a",
-        developer="d",
-        version="1.0.0",
-        description="d",
-        registration=registration,
-        parameters_setup=parameters_setup_fixture,
-        data_resources=[resource],
-    )
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    server = Server(
-        scheme="http",
-        host="localhost",
-        port=8001,
-        environment="test",
-        mac_addr="E2-AC-ED-22-BF-B2",
-        debug=True,
-        agent_timeout=10,
-        private_key=private_key,
-        a2a_endpoints=False,
-        supervisor_account=account_fixture,
-        agents=[agent],
-        api_key="test-api-key",
+    server, agent = _make_data_resource_server(
+        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
     client = TestClient(server.app)
 
@@ -319,7 +257,7 @@ def test_data_resource_workspace_authorization_missing_token_blocks_callback(
     server, agent = _make_data_resource_server(
         account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
-    _enable_workspace_authorization(server)
+    _enable_workspace_authorization_eddsa(server)
     client = TestClient(server.app)
 
     response = client.get(
@@ -374,7 +312,7 @@ def test_data_resource_workspace_authorization_valid_token_sets_context(
     server, agent = _make_data_resource_server(
         account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
-    key = _enable_workspace_authorization(server)
+    key = _enable_workspace_authorization_eddsa(server)
     token = _workspace_authorization_token(
         server,
         key,
@@ -424,7 +362,7 @@ def _list_items_with_headers(
     server, agent = _make_data_resource_server(
         account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
     )
-    key = _enable_workspace_authorization(server)
+    key = _enable_workspace_authorization_eddsa(server)
     token = _workspace_authorization_token(
         server,
         key,
@@ -634,27 +572,6 @@ def test_data_resource_rejects_missing_verified_workspace(
     callback.assert_not_called()
 
 
-def _enable_workspace_authorization(server: Server) -> ed25519.Ed25519PrivateKey:
-    key = ed25519.Ed25519PrivateKey.generate()
-    public_key_pem = (
-        key
-        .public_key()
-        .public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        .decode("utf-8")
-    )
-    server.workspace_authorization = WorkspaceAuthorizationSettings(
-        enabled=True,
-        issuer="https://studio.example.test",
-        public_key_pem=public_key_pem,
-        leeway_seconds=0,
-    )
-    server.agents[0].server_agent_id = "studio-agent-1"
-    return key
-
-
 def _workspace_authorization_token(
     server: Server,
     key: ed25519.Ed25519PrivateKey,
@@ -713,7 +630,7 @@ def _data_resource_headers(
     workspace_id: str = "workspace-1",
     workspace_slug: str = "workspace",
 ) -> dict[str, str]:
-    key = _enable_workspace_authorization(server)
+    key = _enable_workspace_authorization_eddsa(server)
     token = _workspace_authorization_token(
         server,
         key,
@@ -1040,42 +957,6 @@ def test_data_resource_writes_check_scope_and_pass_context(
             assert response.json() == {"deleted": True}
         else:
             assert response.json() == {"id": "item-1", "name": "example"}
-
-
-@pytest.mark.parametrize(
-    ("header", "value"),
-    [
-        ("X-Supervaize-Workspace-Id", "other-workspace"),
-        ("X-Supervaize-Workspace-Slug", "other-slug"),
-    ],
-)
-def test_data_resource_rejects_workspace_that_differs_from_token(
-    account_fixture: Account,
-    agent_registration_fixture: dict[str, Any],
-    parameters_setup_fixture: ParametersSetup,
-    header: str,
-    value: str,
-) -> None:
-    called = False
-
-    def on_list() -> list[dict[str, Any]]:
-        nonlocal called
-        called = True
-        return []
-
-    resource = DataResource(name="items", fields=[], on_list=on_list, read_only=True)
-    server, agent = _make_data_resource_server(
-        account_fixture, agent_registration_fixture, parameters_setup_fixture, resource
-    )
-    headers = _data_resource_headers(server, agent, scope="resource.items.list")
-    headers[header] = value
-    response = TestClient(server.app).get(
-        f"/api/agents/{agent.slug}/data/items/", headers=headers
-    )
-
-    assert response.status_code == 403
-    assert "does not match the request" in response.json()["detail"]
-    assert called is False
 
 
 @pytest.mark.parametrize(

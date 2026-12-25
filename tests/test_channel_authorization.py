@@ -18,8 +18,6 @@ from supervaizer.protocol.a2a.controller import PreparedCall, prepare_json_rpc
 
 from .fake_controller import (
     AGENT_SLUG,
-    STUDIO_AGENT_ID,
-    STUDIO_SERVER_PK,
     HandlerLog,
     action_body,
     build_controller,
@@ -173,11 +171,7 @@ async def test_an_unknown_method_cannot_read_a_stored_answer() -> None:
 
 
 async def test_the_scope_of_a_surface_binds_its_stored_answer() -> None:
-    controller = build_controller(HandlerLog())
-    controller.workspace_authorization.audience = (
-        f"supervaizer-server:{STUDIO_SERVER_PK}"
-    )
-    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
+    controller = build_controller(HandlerLog(), registered=True)
     body = action_body("case.view") | {"method": "supervaizer/surface.load"}
 
     call = await prepare_json_rpc(

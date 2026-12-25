@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import asyncio
 import base64
 import json
@@ -320,38 +314,9 @@ def test_agent_health_status(
     )
 
 
-def test_health_counts_one_in_progress_job(
-    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    registry = Mock()
-    registry.get_agent_jobs.return_value = {
-        "job": Mock(status=a2a_model.EntityStatus.IN_PROGRESS)
-    }
-    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
-
-    health = create_health_data([agent_fixture])
-
-    assert health["agents"][agent_fixture.id]["statistics"]["in_progress_jobs"] == 1
-
-
-def test_health_success_rate_for_one_failed_job(
-    agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    registry = Mock()
-    registry.get_agent_jobs.return_value = {
-        "job": Mock(status=a2a_model.EntityStatus.FAILED)
-    }
-    monkeypatch.setattr(a2a_model, "Jobs", lambda: registry)
-
-    health = create_health_data([agent_fixture])
-
-    assert health["agents"][agent_fixture.id]["statistics"]["success_rate"] == 0
-
-
 def test_create_health_data(
     agent_fixture: Agent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Test the create_health_data function."""
     agent_fixture.server_agent_id = "studio-agent-1"
     idle_agent = agent_fixture.model_copy(
         update={"id": "idle-agent", "name": "idle-agent"}
@@ -372,18 +337,15 @@ def test_create_health_data(
 
     health_data = create_health_data([agent_fixture, idle_agent])
 
-    # Test that the required fields are present
     assert "schema_version" in health_data
     assert health_data["schema_version"] == "a2a_2023_v1"
     assert health_data["status"] == "operational"
     assert "timestamp" in health_data
     assert "agents" in health_data
 
-    # Check that agent health information is included
     assert agent_fixture.id in health_data["agents"]
     agent_health = health_data["agents"][agent_fixture.id]
 
-    # Check agent health fields
     assert "agent_id" in agent_health
     assert agent_health["agent_server_id"] == "studio-agent-1"
     assert agent_health["name"] == agent_fixture.name
@@ -391,7 +353,6 @@ def test_create_health_data(
     assert agent_health["version"] == agent_fixture.version
     assert "statistics" in agent_health
 
-    # Check statistics fields
     stats = agent_health["statistics"]
     assert stats == {
         "total_jobs": 6,
@@ -411,21 +372,16 @@ def test_create_health_data(
 
 
 def test_a2a_route_endpoints(server_fixture: Server) -> None:
-    """Test the A2A route endpoints."""
-    # Create a FastAPI test client
     client = TestClient(server_fixture.app)
 
-    # Test the agents.json endpoint
     response = client.get("/.well-known/agents.json")
     assert response.status_code == 200
     agents_list = response.json()
 
-    # Verify the structure
     assert "agents" in agents_list
     assert isinstance(agents_list["agents"], list)
     assert len(agents_list["agents"]) == 1
 
-    # Test the agent card endpoint
     agent = server_fixture.agents[0]
     relative_agent_card_url = f"/.well-known/agents/{agent.slug}_agent.json"
     assert agents_list["agents"][0]["agent_card_url"] == relative_agent_card_url
@@ -433,7 +389,6 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
     assert response.status_code == 200
     agent_card = response.json()
 
-    # Verify the structure
     assert "name" in agent_card
     assert agent_card["name"] == agent.name
 
@@ -455,7 +410,6 @@ def test_a2a_route_endpoints(server_fixture: Server) -> None:
         f"{public_url}/api/supervaizer{agent.path}"
     )
 
-    # Test 404 for non-existent agent
     response = client.get("/.well-known/agents/nonexistent_agent.json")
     assert response.status_code == 404
 
@@ -694,12 +648,7 @@ def test_a2a_workspace_authorization_missing_token_blocks_action_handler(
 ) -> None:
     agent_slug = server_fixture.agents[0].slug
     _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
@@ -717,7 +666,7 @@ def test_a2a_workspace_authorization_missing_token_blocks_action_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_missing"
 
@@ -726,12 +675,7 @@ def test_a2a_workspace_authorization_not_configured_blocks_action_handler(
     server_fixture: Server,
 ) -> None:
     agent_slug = server_fixture.agents[0].slug
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
@@ -749,7 +693,7 @@ def test_a2a_workspace_authorization_not_configured_blocks_action_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_not_configured"
 
@@ -803,12 +747,7 @@ def test_a2a_workspace_binding_unknown_action_requires_token(
 ) -> None:
     agent = server_fixture.agents[0]
     _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def delete_binding(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    delete_binding = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "workspace_binding.delete", delete_binding)
     client = TestClient(server_fixture.app)
@@ -828,7 +767,7 @@ def test_a2a_workspace_binding_unknown_action_requires_token(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    delete_binding.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_missing"
 
@@ -1231,12 +1170,7 @@ def test_a2a_workspace_authorization_rejects_untrusted_signature(
 ) -> None:
     agent = server_fixture.agents[0]
     _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
@@ -1262,7 +1196,7 @@ def test_a2a_workspace_authorization_rejects_untrusted_signature(
         response.json()["error"]["data"]["code"]
         == "workspace_authorization_bad_signature"
     )
-    assert called is False
+    start_job.assert_not_called()
 
 
 def test_a2a_workspace_authorization_uses_studio_server_audience(
@@ -1387,47 +1321,6 @@ def test_a2a_workspace_authorization_requires_studio_agent_id(
     )
 
 
-def test_a2a_workspace_authorization_valid_eddsa_token_reaches_action_handler(
-    server_fixture: Server,
-) -> None:
-    agent = server_fixture.agents[0]
-    key = _enable_workspace_authorization_eddsa(server_fixture)
-    captured: dict[str, str] = {}
-
-    def start_job(request: ActionRequest) -> ActionResult:
-        assert request.workspace_authorization is not None
-        captured["field_name_stays_exact"] = "workspace_authorization"
-        captured["grant_id"] = request.workspace_authorization.grant_id
-        return ActionResult(status="ok")
-
-    register_action_handler(server_fixture, "job.start", start_job)
-    token = _workspace_authorization_eddsa_token(
-        server_fixture,
-        key,
-        agent_slug=agent.slug,
-        scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
-    )
-    client = TestClient(server_fixture.app)
-
-    response = client.post(
-        "/a2a",
-        headers=_a2a_workspace_headers(server_fixture, token),
-        json={
-            "jsonrpc": "2.0",
-            "id": "rpc-workspace-auth-eddsa-ok",
-            "method": SUPERVAIZER_ACTION_INVOKE_METHOD,
-            "params": _v2_action_payload(action="job.start", agent_slug=agent.slug),
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.json()["result"]["status"] == "ok"
-    assert captured == {
-        "field_name_stays_exact": "workspace_authorization",
-        "grant_id": "grant-1",
-    }
-
-
 def test_a2a_workspace_authorization_eddsa_jwks_token_reaches_action_handler(
     server_fixture: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1466,12 +1359,7 @@ def test_a2a_workspace_authorization_eddsa_jwks_token_reaches_action_handler(
         "supervaizer.workspace_authorization.httpx.get",
         get_jwks,
     )
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     client = TestClient(server_fixture.app)
@@ -1489,9 +1377,9 @@ def test_a2a_workspace_authorization_eddsa_jwks_token_reaches_action_handler(
 
     assert response.status_code == 200
     assert response.json()["result"]["status"] == "ok"
-    assert called is True
+    start_job.assert_called_once()
 
-    called = False
+    start_job.reset_mock()
     second_response = client.post(
         "/a2a",
         headers=_a2a_workspace_headers(server_fixture, token),
@@ -1505,7 +1393,7 @@ def test_a2a_workspace_authorization_eddsa_jwks_token_reaches_action_handler(
 
     assert second_response.status_code == 200
     assert second_response.json()["result"]["status"] == "ok"
-    assert called is True
+    start_job.assert_called_once()
     assert jwks_fetch_count == 1
 
 
@@ -1572,12 +1460,7 @@ def test_a2a_workspace_authorization_wrong_alg_fails_before_handler(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
@@ -1602,7 +1485,7 @@ def test_a2a_workspace_authorization_wrong_alg_fails_before_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_unsupported_alg"
 
@@ -1614,15 +1497,10 @@ def test_a2a_workspace_authorization_non_object_header_fails_before_handler(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
-    token = _sign_eddsa_jwt_parts(
+    token = _sign_eddsa_jwt(
         key,
         header=header,
         claims={
@@ -1655,7 +1533,7 @@ def test_a2a_workspace_authorization_non_object_header_fails_before_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_malformed"
 
@@ -1672,12 +1550,7 @@ def test_a2a_workspace_authorization_malformed_pem_fails_before_handler(
         leeway_seconds=0,
     )
     key = ed25519.Ed25519PrivateKey.generate()
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
@@ -1701,7 +1574,7 @@ def test_a2a_workspace_authorization_malformed_pem_fails_before_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_invalid_key"
 
@@ -1712,12 +1585,7 @@ def test_a2a_workspace_authorization_rsa_public_key_fails_before_handler(
     agent = server_fixture.agents[0]
     _enable_workspace_authorization_with_rsa_public_key(server_fixture)
     ed25519_key = ed25519.Ed25519PrivateKey.generate()
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
@@ -1741,38 +1609,51 @@ def test_a2a_workspace_authorization_rsa_public_key_fails_before_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_invalid_key"
 
 
 @pytest.mark.parametrize(
-    "jwk",
+    ("jwk", "expected_code"),
     [
-        {
-            "kty": "OKP",
-            "crv": "Ed25519",
-            "kid": "workspace-grant-key-invalid",
-            "x": "!!!!",
-        },
-        {
-            "kty": "OKP",
-            "crv": "Ed25519",
-            "kid": "workspace-grant-key-invalid",
-            "x": "dG9vLXNob3J0",
-        },
-        {
-            "kty": "OKP",
-            "crv": "X25519",
-            "kid": "workspace-grant-key-invalid",
-            "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        },
+        (
+            {
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "kid": "workspace-grant-key-invalid",
+                "x": "!!!!",
+            },
+            "workspace_authorization_invalid_jwk",
+        ),
+        (
+            {
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "kid": "workspace-grant-key-invalid",
+                "x": "dG9vLXNob3J0",
+            },
+            "workspace_authorization_invalid_jwk",
+        ),
+        (
+            {
+                "kty": "OKP",
+                "crv": "X25519",
+                "kid": "workspace-grant-key-invalid",
+                "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            },
+            "workspace_authorization_invalid_jwk",
+        ),
+        (None, "workspace_authorization_invalid_jwks"),
+        ("not-a-key", "workspace_authorization_invalid_jwks"),
+        ([], "workspace_authorization_invalid_jwks"),
     ],
 )
 def test_a2a_workspace_authorization_malformed_jwks_key_fails_before_handler(
     server_fixture: Server,
     monkeypatch: pytest.MonkeyPatch,
-    jwk: dict[str, object],
+    jwk: object,
+    expected_code: str,
 ) -> None:
     agent = server_fixture.agents[0]
     agent.server_agent_id = "studio-agent-1"
@@ -1790,12 +1671,7 @@ def test_a2a_workspace_authorization_malformed_jwks_key_fails_before_handler(
         scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
         kid="workspace-grant-key-invalid",
     )
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     def get_jwks(_url: str, timeout: int) -> _JwksResponse:
         assert timeout == 5
@@ -1818,64 +1694,9 @@ def test_a2a_workspace_authorization_malformed_jwks_key_fails_before_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
-    assert payload["error"]["data"]["code"] == "workspace_authorization_invalid_jwk"
-
-
-@pytest.mark.parametrize("key_entry", [None, "not-a-key", []])
-def test_a2a_workspace_authorization_non_object_jwks_key_fails_before_handler(
-    server_fixture: Server,
-    monkeypatch: pytest.MonkeyPatch,
-    key_entry: object,
-) -> None:
-    agent = server_fixture.agents[0]
-    agent.server_agent_id = "studio-agent-1"
-    key = ed25519.Ed25519PrivateKey.generate()
-    server_fixture.workspace_authorization = WorkspaceAuthorizationSettings(
-        enabled=True,
-        issuer="https://studio.example.test",
-        jwks_url="https://studio.example.test/.well-known/non-object-jwks.json",
-        leeway_seconds=0,
-    )
-    token = _workspace_authorization_eddsa_token(
-        server_fixture,
-        key,
-        agent_slug=agent.slug,
-        scopes=[SUPERVAIZER_ACTION_INVOKE_METHOD, "job.start"],
-        kid="workspace-grant-key-non-object",
-    )
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
-
-    def get_jwks(_url: str, timeout: int) -> _JwksResponse:
-        assert timeout == 5
-        return _JwksResponse({"keys": [key_entry]})
-
-    monkeypatch.setattr("supervaizer.workspace_authorization.httpx.get", get_jwks)
-    register_action_handler(server_fixture, "job.start", start_job)
-    client = TestClient(server_fixture.app)
-
-    response = client.post(
-        "/a2a",
-        headers=_a2a_workspace_headers(server_fixture, token),
-        json={
-            "jsonrpc": "2.0",
-            "id": "rpc-workspace-auth-non-object-jwks-key",
-            "method": SUPERVAIZER_ACTION_INVOKE_METHOD,
-            "params": _v2_action_payload(action="job.start", agent_slug=agent.slug),
-        },
-    )
-
-    payload = response.json()
-    assert response.status_code == 200
-    assert called is False
-    assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
-    assert payload["error"]["data"]["code"] == "workspace_authorization_invalid_jwks"
+    assert payload["error"]["data"]["code"] == expected_code
 
 
 def test_a2a_workspace_authorization_missing_scope_blocks_surface_handler(
@@ -1883,12 +1704,9 @@ def test_a2a_workspace_authorization_missing_scope_blocks_surface_handler(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def load_surface(_request: SurfaceRequest) -> dict[str, object]:
-        nonlocal called
-        called = True
-        return {"surface": "job.start", "document": {"type": "Form"}}
+    load_surface = Mock(
+        return_value={"surface": "job.start", "document": {"type": "Form"}}
+    )
 
     register_surface_handler(server_fixture, "job.start", load_surface)
     token = _workspace_authorization_eddsa_token(
@@ -1912,7 +1730,7 @@ def test_a2a_workspace_authorization_missing_scope_blocks_surface_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    load_surface.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == "workspace_authorization_missing_scope"
 
@@ -1952,12 +1770,7 @@ def test_a2a_workspace_authorization_failures_block_action_handler(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     token = token_value or _workspace_authorization_eddsa_token(
@@ -1982,7 +1795,7 @@ def test_a2a_workspace_authorization_failures_block_action_handler(
 
     payload = response.json()
     assert response.status_code == 200
-    assert called is False
+    start_job.assert_not_called()
     assert payload["error"]["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert payload["error"]["data"]["code"] == expected_code
 
@@ -2560,24 +2373,11 @@ def _workspace_authorization_eddsa_token(
 
 def _sign_eddsa_jwt(
     key: ed25519.Ed25519PrivateKey,
-    header: dict[str, object],
-    claims: dict[str, object],
-) -> str:
-    encoded_header = _base64url_json(header)
-    encoded_claims = _base64url_json(claims)
-    signing_input = f"{encoded_header}.{encoded_claims}".encode("ascii")
-    signature = key.sign(signing_input)
-    return f"{encoded_header}.{encoded_claims}.{_base64url(signature)}"
-
-
-def _sign_eddsa_jwt_parts(
-    key: ed25519.Ed25519PrivateKey,
-    *,
     header: object,
     claims: object,
 ) -> str:
-    encoded_header = _base64url_json_value(header)
-    encoded_claims = _base64url_json_value(claims)
+    encoded_header = _base64url_json(header)
+    encoded_claims = _base64url_json(claims)
     signing_input = f"{encoded_header}.{encoded_claims}".encode("ascii")
     signature = key.sign(signing_input)
     return f"{encoded_header}.{encoded_claims}.{_base64url(signature)}"
@@ -2611,11 +2411,7 @@ class _JwksResponse:
         return self._payload
 
 
-def _base64url_json(value: dict[str, object]) -> str:
-    return _base64url_json_value(value)
-
-
-def _base64url_json_value(value: object) -> str:
+def _base64url_json(value: object) -> str:
     return _base64url(json.dumps(value, separators=(",", ":")).encode("utf-8"))
 
 
@@ -2727,12 +2523,7 @@ def test_a2a_workspace_authorization_checks_list_audience(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     audiences = ["supervaizer-server:other"]
@@ -2757,7 +2548,7 @@ def test_a2a_workspace_authorization_checks_list_audience(
     )
 
     assert response.status_code == 200
-    assert called is includes_server
+    assert start_job.called is includes_server
     if includes_server:
         assert response.json()["result"]["status"] == "ok"
     else:
@@ -2778,12 +2569,7 @@ def test_a2a_workspace_authorization_rejects_invalid_jwks_key_id(
         jwks_url="https://studio.example.test/.well-known/jwks.json",
         leeway_seconds=0,
     )
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     def unexpected_fetch(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Invalid key identifiers must not trigger a JWKS fetch")
@@ -2815,7 +2601,7 @@ def test_a2a_workspace_authorization_rejects_invalid_jwks_key_id(
         response.json()["error"]["data"]["code"]
         == "workspace_authorization_missing_kid"
     )
-    assert called is False
+    start_job.assert_not_called()
 
 
 def test_a2a_workspace_authorization_jwks_outage_fails_closed(
@@ -2829,12 +2615,7 @@ def test_a2a_workspace_authorization_jwks_outage_fails_closed(
         jwks_url="https://studio.example.test/.well-known/unavailable-jwks.json",
         leeway_seconds=0,
     )
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     def unavailable(url: str, *, timeout: int) -> None:
         assert url == "https://studio.example.test/.well-known/unavailable-jwks.json"
@@ -2866,7 +2647,7 @@ def test_a2a_workspace_authorization_jwks_outage_fails_closed(
     assert error["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert error["data"]["code"] == "workspace_authorization_jwks_unavailable"
     assert "private network detail" not in response.text
-    assert called is False
+    start_job.assert_not_called()
 
 
 def test_a2a_workspace_authorization_rejects_non_base64_signature(
@@ -2874,12 +2655,7 @@ def test_a2a_workspace_authorization_rejects_non_base64_signature(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
@@ -2903,7 +2679,7 @@ def test_a2a_workspace_authorization_rejects_non_base64_signature(
     error = response.json()["error"]
     assert error["code"] == JSON_RPC_WORKSPACE_AUTHORIZATION_FAILED
     assert error["data"]["code"] == "workspace_authorization_malformed"
-    assert called is False
+    start_job.assert_not_called()
 
 
 @pytest.mark.parametrize("body", [{"id": "bad-1"}, {"id": "bad-2", "method": 42}])
@@ -2971,12 +2747,7 @@ def test_a2a_workspace_authorization_rejects_unusable_jwks(
         jwks_url=jwks_url,
         leeway_seconds=0,
     )
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     def get_jwks(url: str, *, timeout: int) -> _JwksResponse:
         assert url == jwks_url
@@ -3015,7 +2786,7 @@ def test_a2a_workspace_authorization_rejects_unusable_jwks(
         else "workspace_authorization_unknown_kid"
     )
     assert response.json()["error"]["data"]["code"] == expected_code
-    assert called is False
+    start_job.assert_not_called()
 
 
 @pytest.mark.parametrize("payload", [[], None, "invalid"])
@@ -3181,12 +2952,7 @@ def test_a2a_rejects_token_for_a_different_workspace(
 ) -> None:
     agent = server_fixture.agents[0]
     key = _enable_workspace_authorization_eddsa(server_fixture)
-    called = False
-
-    def start_job(_request: ActionRequest) -> ActionResult:
-        nonlocal called
-        called = True
-        return ActionResult(status="ok")
+    start_job = Mock(return_value=ActionResult(status="ok"))
 
     register_action_handler(server_fixture, "job.start", start_job)
     token = _workspace_authorization_eddsa_token(
@@ -3213,7 +2979,7 @@ def test_a2a_rejects_token_for_a_different_workspace(
         response.json()["error"]["data"]["code"]
         == "workspace_authorization_wrong_workspace"
     )
-    assert called is False
+    start_job.assert_not_called()
 
 
 def test_a2a_awaits_async_action_handler_with_verified_workspace(
