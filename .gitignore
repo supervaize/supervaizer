@@ -260,3 +260,7 @@ but/
 .agentsroom/handoff-transcript-*.txt
 .agentsroom/handoff-summary-*.md
 .agentsroom/fork-context-*.txt
+
+# Personal skill links; only the GitNexus skills are shared
+.agents/skills/*
+!.agents/skills/gitnexus/
