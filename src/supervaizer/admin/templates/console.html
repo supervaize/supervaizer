@@ -104,7 +104,7 @@
 
         updateConnectionStatus('connecting');
 
-        // Connect to the log stream endpoint (Tailscale enforces access at router level) <!-- <-- MODIFIED -->
+        // Connect to the log stream endpoint (Tailscale enforces access at router level)
         const cacheBuster = Date.now();
         const streamUrl = `/manage/log-stream?_t=${cacheBuster}`;
 
@@ -204,18 +204,7 @@
         const lines = document.getElementById('console-lines');
         if (!lines) return;
 
-        // Parse timestamp or use current time
-        let timeStr;
-        if (timestamp) {
-            try {
-                const date = new Date(timestamp);
-                timeStr = date.toLocaleTimeString();
-            } catch (e) {
-                timeStr = new Date().toLocaleTimeString();
-            }
-        } else {
-            timeStr = new Date().toLocaleTimeString();
-        }
+        const timeStr = new Date(timestamp || Date.now()).toLocaleTimeString();
 
         const colorMap = {
             'red': 'text-red-400',
@@ -305,10 +294,8 @@
     }
 
     async function sendCommandToServer(command) {
-        const consoleToken = '{{ console_token }}';
-
         try {
-            const response = await fetch(`/manage/api/console/execute`, {  // <!-- <-- MODIFIED: removed token param -->
+            const response = await fetch(`/manage/api/console/execute`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

@@ -45,7 +45,7 @@ Field shapes and action ids live in the Supervaizer guide and model reference, n
 
 - SDK docs: `docs/2026_05_SUPERVAIZER.md`
 - Public docs: https://docs.runwaize.com/docs/category/supervaizer-controller
-- Hello World: https://github.com/runwaize/supervaize_hello_world
+- Hello World: https://github.com/supervaize/supervaize_hello_world
 
 When a reference and this skill disagree, the reference is right.
 

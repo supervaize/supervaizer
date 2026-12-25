@@ -1,3 +1,4 @@
+{% from "components/field_renderer.html" import status_pill %}
 <div class="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4 max-h-[80vh] overflow-y-auto">
     <div class="sm:flex sm:items-start">
         <div class="w-full">
@@ -31,28 +32,13 @@
                         <div>
                             <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Status</dt>
                             <dd>
-                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full
-                                    {% if case.status == 'completed' %}bg-green-100 text-green-800
-                                    {% elif case.status == 'in_progress' %}bg-blue-100 text-blue-800
-                                    {% elif case.status == 'failed' %}bg-red-100 text-red-800
-                                    {% elif case.status == 'cancelled' %}bg-gray-100 text-gray-800
-                                    {% else %}bg-yellow-100 text-yellow-800{% endif %}">
-                                    {{ case.status.replace('_', ' ').title() }}
-                                </span>
+                                {{ status_pill(case.status) }}
                             </dd>
                         </div>
                         <div>
                             <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Total Cost</dt>
                             <dd class="text-sm text-gray-900">${{ "%.2f"|format(case.total_cost or 0) }}</dd>
                         </div>
-                        {% if case.agent_name %}
-                        <div>
-                            <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Agent</dt>
-                            <dd>
-                                <a href="/manage/agents" class="text-sm text-blue-600 hover:text-blue-900">{{ case.agent_name }}</a>
-                            </dd>
-                        </div>
-                        {% endif %}
                     </dl>
                 </div>
 
@@ -104,14 +90,7 @@
                             {% endif %}
                         </div>
                         <div class="flex items-center space-x-3">
-                            <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full
-                                {% if job.status == 'completed' %}bg-green-100 text-green-800
-                                {% elif job.status == 'in_progress' %}bg-blue-100 text-blue-800
-                                {% elif job.status == 'failed' %}bg-red-100 text-red-800
-                                {% elif job.status == 'cancelled' %}bg-gray-100 text-gray-800
-                                {% else %}bg-yellow-100 text-yellow-800{% endif %}">
-                                {{ job.status.replace('_', ' ').title() }}
-                            </span>
+                            {{ status_pill(job.status) }}
                             <a href="/manage/jobs" class="text-blue-600 hover:text-blue-900 text-sm font-medium underline">View Job</a>
                         </div>
                     </div>

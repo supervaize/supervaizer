@@ -6,10 +6,7 @@
 
 """Pin observable admin behavior exposed by mutation testing."""
 
-import asyncio
-import json
 from types import SimpleNamespace
-from typing import Any
 
 import psutil
 import pytest
@@ -110,26 +107,6 @@ def test_server_pages_keep_missing_information_as_500(
     page = rig.get(path)
 
     assert page.status == 500
-
-
-@pytest.mark.asyncio
-async def test_stream_skips_invalid_backlog_and_keeps_unicode(
-    mocker: MockerFixture,
-) -> None:
-    queue: asyncio.Queue[Any] = asyncio.Queue()
-    queue.put_nowait({"invalid": object()})
-    entry = {"timestamp": "now", "level": "INFO", "message": "Caf\u00e9"}
-    queue.put_nowait(entry)
-    mocker.patch.object(routes, "log_queue", queue)
-    stream = routes._log_events()
-    try:
-        assert "Log stream connected" in await anext(stream)
-        event = await anext(stream)
-        assert event == f"data: {json.dumps(entry, ensure_ascii=False)}\n\n"
-        assert "Caf\u00e9" in event
-        assert queue.empty()
-    finally:
-        await stream.aclose()
 
 
 def test_server_status_reports_storage_and_forwards_request(

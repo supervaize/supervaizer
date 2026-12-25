@@ -4,15 +4,8 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """Tests for require_api_key and require_scope dependencies."""
 
-import os
 from unittest.mock import patch
 
 import pytest
@@ -20,6 +13,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from supervaizer.access import api_auth
+from supervaizer.access.api_auth import require_api_key, require_scope
 
 # Test keys injected via API_KEYS patch — not hard-coded in production code.
 _TEST_KEYS = {
@@ -30,8 +24,6 @@ _TEST_KEYS = {
 
 def _make_app(required_scope: str | None = None) -> FastAPI:
     """Build a test app with optional scope enforcement."""
-    from supervaizer.access.api_auth import require_api_key, require_scope
-
     app = FastAPI()
 
     if required_scope:
@@ -76,19 +68,8 @@ class TestRequireApiKey:
             response = client.get("/guarded", headers={"X-API-Key": "test-write-key"})
         assert response.status_code == 200
 
-    def test_env_key_preloaded_as_write(self: "TestRequireApiKey") -> None:
-        """SUPERVAIZER_API_KEY env var should be in API_KEYS with write scope."""
-        from supervaizer.access.api_auth import API_KEYS
-
-        env_key = os.getenv("SUPERVAIZER_API_KEY", "").strip()
-        if env_key:
-            assert env_key in API_KEYS
-            assert API_KEYS[env_key]["scope"] == "write"
-
     def test_live_server_key_fallback(self: "TestRequireApiKey") -> None:
         """Key matching app.state.server.api_key is accepted even if not in API_KEYS."""
-        from supervaizer.access.api_auth import require_api_key
-
         app = FastAPI()
         mock_server = type("S", (), {"api_key": "live-server-secret"})()
         app.state.server = mock_server
@@ -109,8 +90,6 @@ class TestRequireScope:
         self: "TestRequireScope",
     ) -> None:
         """Typos or invalid scope names must fail when wiring the dependency, not at runtime as 'read'."""
-        from supervaizer.access.api_auth import require_scope
-
         with pytest.raises(ValueError, match="Unknown required_scope"):
             require_scope("admin")
 

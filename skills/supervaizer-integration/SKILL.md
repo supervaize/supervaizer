@@ -32,7 +32,7 @@ In **upgrade** and **recs-accepted**, when the controller file already exists, s
 
 ## Sources Of Truth
 
-Guides are at `https://docs.runwaize.com/docs/supervaizer-controller/<page>`. Hello World is at `https://github.com/runwaize/supervaize_hello_world`.
+Guides are at `https://docs.runwaize.com/docs/supervaizer-controller/<page>`. Hello World is at `https://github.com/supervaize/supervaize_hello_world`.
 
 | Topic | Guide page | Pattern to copy in Hello World |
 | --- | --- | --- |

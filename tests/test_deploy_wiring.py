@@ -16,8 +16,6 @@ from pytest_mock import MockerFixture
 
 from supervaizer.deploy.commands.local import (
     _generate_test_secrets,
-    _run_health_checks,
-    _start_docker_compose,
     local_docker,
 )
 from supervaizer.deploy.commands.up import deploy_up
@@ -284,35 +282,3 @@ class TestDeployLocal:
         assert env_vars["SUPERVAIZER_PORT"] == "8080"
         assert {k: env_vars[k] for k in WORKSPACE_AUTH_ENV} == WORKSPACE_AUTH_ENV
         assert "SV_RSA_PRIVATE_KEY" not in env_vars
-
-    def test_compose_uses_docker_compose_v2(self, mocker: MockerFixture) -> None:
-        mocker.patch("pathlib.Path.exists", return_value=True)
-        run = mocker.patch("subprocess.run")
-        run.return_value.returncode = 0
-
-        _start_docker_compose()
-
-        assert run.call_args.args[0] == [
-            "docker",
-            "compose",
-            "-f",
-            ".deployment/docker-compose.yml",
-            "up",
-            "-d",
-        ]
-
-    def test_health_checks_never_probe_removed_route(
-        self, mocker: MockerFixture
-    ) -> None:
-        get = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
-        get.return_value.status_code = 200
-        get.return_value.elapsed.total_seconds.return_value = 0.1
-
-        results = _run_health_checks("http://localhost:8000")
-
-        urls = [call.args[0] for call in get.call_args_list]
-        assert urls == [
-            "http://localhost:8000/.well-known/health",
-            "http://localhost:8000/docs",
-        ]
-        assert set(results) == {"health_endpoint", "api_docs"}

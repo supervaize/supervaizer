@@ -102,7 +102,9 @@ def test_list_field_requires_one_level_of_item_fields() -> None:
         _field(SetupFieldDefinition, type="list")
     with pytest.raises(ValidationError, match="is not of type 'list'"):
         _field(SetupFieldDefinition, type="string", item_fields=ITEM_FIELDS)
-    with pytest.raises(ValidationError, match="cannot be of type 'list'"):
+    with pytest.raises(
+        ValidationError, match=r"item fields \['name'\] cannot be of type 'list'"
+    ):
         _field(
             SetupFieldDefinition,
             type="list",

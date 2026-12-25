@@ -9,8 +9,6 @@
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi.testclient import TestClient
 
 from supervaizer import Server, build_agent_registration
@@ -30,6 +28,8 @@ from supervaizer.protocol.a2a.controller import (
     register_action_handler,
 )
 from supervaizer.workspace_authorization import LOCAL_MODE_WORKSPACE_GRANT_ID
+
+from .fake_controller import PUBLIC_KEY_PEM
 
 _WORKSPACE_AUTH_ENV = (
     "SUPERVAIZER_WORKSPACE_AUTH_REQUIRED",
@@ -239,20 +239,10 @@ def test_local_mode_with_partial_auth_settings_fails_closed(
 def test_local_mode_with_configured_auth_still_requires_token(
     local_server: Server,
 ) -> None:
-    public_key_pem = (
-        ed25519.Ed25519PrivateKey
-        .generate()
-        .public_key()
-        .public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        .decode("utf-8")
-    )
     local_server.workspace_authorization = WorkspaceAuthorizationSettings(
         enabled=True,
         issuer="https://studio.example.test",
-        public_key_pem=public_key_pem,
+        public_key_pem=PUBLIC_KEY_PEM,
     )
     slug = local_server.agents[0].slug
 

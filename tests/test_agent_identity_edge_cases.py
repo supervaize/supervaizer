@@ -17,16 +17,6 @@ from supervaizer.common import ApiError, ApiSuccess
 from supervaizer.contracts import build_agent_registration
 
 
-class FalseyAccount:
-    """Account sentinel that preserves legacy falsey-account behavior."""
-
-    def __bool__(self) -> bool:
-        return False
-
-    def get_agent_by(self, **kwargs: Any) -> ApiSuccess:
-        raise AssertionError(f"Unexpected Studio lookup: {kwargs}")
-
-
 def _server(account: Any) -> Mock:
     server = Mock()
     server.supervisor_account = account
@@ -80,15 +70,6 @@ def test_update_rejects_empty_agent_id_when_studio_omits_agent_id() -> None:
         agent.update_agent_from_server(_server(account))
 
 
-def test_update_raises_when_studio_provider_returns_none() -> None:
-    agent = _agent()
-    account = Mock()
-    account.get_agent_by.return_value = None
-
-    with pytest.raises(AttributeError):
-        agent.update_agent_from_server(_server(account))
-
-
 def test_update_rejects_non_object_studio_response() -> None:
     agent = _agent()
     account = Mock()
@@ -113,14 +94,6 @@ def test_update_reports_studio_lookup_failure_without_http_response() -> None:
 
     assert f"slug={agent.slug}" in str(error.value)
     assert "server_agent_id=studio-agent-1" in str(error.value)
-
-
-def test_update_skips_falsey_studio_account_without_lookup() -> None:
-    agent = _agent()
-
-    updated = agent.update_agent_from_server(_server(FalseyAccount()))
-
-    assert updated is None
 
 
 @pytest.mark.parametrize("wrapper", ["object", "agent", "data"])

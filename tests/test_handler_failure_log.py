@@ -19,16 +19,11 @@ from supervaizer.protocol.a2a.controller import (
 )
 
 from .fake_controller import (
-    STUDIO_AGENT_ID,
-    STUDIO_SERVER_PK,
     HandlerLog,
     action_body,
     build_controller,
     signed_token,
 )
-from .test_secret_log_lines import sdk_log
-
-__all__ = ["sdk_log"]
 
 MARKER = "made-up-step-title-5q8w"
 NAME = "work.board"
@@ -39,11 +34,7 @@ NAME = "work.board"
 async def test_an_invalid_handler_result_logs_places_not_values(
     kind: str, sdk_log: io.StringIO
 ) -> None:
-    controller = build_controller(HandlerLog())
-    controller.workspace_authorization.audience = (
-        f"supervaizer-server:{STUDIO_SERVER_PK}"
-    )
-    controller.agents[0].server_agent_id = STUDIO_AGENT_ID
+    controller = build_controller(HandlerLog(), registered=True)
 
     async def invalid(request: Any) -> Any:
         return {"surface": {"title": MARKER}, "status": MARKER}

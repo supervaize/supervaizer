@@ -137,8 +137,13 @@ class HandlerLog:
 
 
 def build_controller(
-    handler: HandlerLog, audience: str | None = None, **kwargs: Any
+    handler: HandlerLog,
+    audience: str | None = None,
+    *,
+    registered: bool = False,
+    **kwargs: Any,
 ) -> Controller:
+    """A controller; ``registered`` sets what the Studio registration sets."""
     controller = Controller(
         agents=[StubAgent()],
         account=Account(workspace_id="ws1", api_key=CREDENTIAL, api_url=API_URL),
@@ -153,4 +158,9 @@ def build_controller(
     )
     for action in ("job.start", "job.sync"):
         controller.register_action(action, handler)
+    if registered:
+        controller.workspace_authorization.audience = (
+            f"supervaizer-server:{STUDIO_SERVER_PK}"
+        )
+        controller.agents[0].server_agent_id = STUDIO_AGENT_ID
     return controller

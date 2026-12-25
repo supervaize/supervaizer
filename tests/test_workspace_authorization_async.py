@@ -104,7 +104,14 @@ def test_sync_workspace_verification_requires_configuration_by_default() -> None
     assert raised.value.code == "workspace_authorization_not_configured"
 
 
-def test_async_verification_checks_signed_token_and_request() -> None:
+def _signed(
+    claim_overrides: dict[str, str | int] | None = None,
+    *,
+    alg: str = "EdDSA",
+    tamper_signature: bool = False,
+    **settings: int,
+) -> tuple[SimpleNamespace, str]:
+    """A server that trusts one key, and a token for its agent."""
     key = ed25519.Ed25519PrivateKey.generate()
     pem = (
         key
@@ -118,7 +125,7 @@ def test_async_verification_checks_signed_token_and_request() -> None:
         server_id="server-1",
         agents=[SimpleNamespace(slug="agent", server_agent_id="agent-1")],
         workspace_authorization=WorkspaceAuthorizationSettings(
-            enabled=True, issuer="studio", public_key_pem=pem
+            enabled=True, issuer="studio", public_key_pem=pem, **settings
         ),
     )
     claims = {
@@ -131,15 +138,21 @@ def test_async_verification_checks_signed_token_and_request() -> None:
         "server_id": "server-1",
         "scopes": ["read"],
         "exp": 4102444800,
+        **(claim_overrides or {}),
     }
 
     def encode(value: bytes) -> str:
         return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
-    header = encode(json.dumps({"alg": "EdDSA"}).encode())
+    header = encode(json.dumps({"alg": alg}).encode())
     payload = encode(json.dumps(claims).encode())
-    signed_data = f"{header}.{payload}".encode("ascii")
-    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
+    signing_key = ed25519.Ed25519PrivateKey.generate() if tamper_signature else key
+    signature = signing_key.sign(f"{header}.{payload}".encode("ascii"))
+    return server, f"{header}.{payload}.{encode(signature)}"
+
+
+def test_async_verification_checks_signed_token_and_request() -> None:
+    server, token = _signed()
     verified = asyncio.run(
         verify_workspace_authorization_for_request_async(
             server=server,
@@ -156,41 +169,7 @@ def test_async_verification_checks_signed_token_and_request() -> None:
 
 
 def test_signed_token_rejects_missing_required_scope() -> None:
-    key = ed25519.Ed25519PrivateKey.generate()
-    pem = (
-        key
-        .public_key()
-        .public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-        .decode("ascii")
-    )
-    server = SimpleNamespace(
-        server_id="server-1",
-        agents=[SimpleNamespace(slug="agent", server_agent_id="agent-1")],
-        workspace_authorization=WorkspaceAuthorizationSettings(
-            enabled=True, issuer="studio", public_key_pem=pem
-        ),
-    )
-    claims = {
-        "iss": "studio",
-        "aud": "supervaizer-server:server-1",
-        "grant_id": "grant-1",
-        "workspace_id": "workspace-1",
-        "agent_id": "agent-1",
-        "agent_slug": "agent",
-        "server_id": "server-1",
-        "scopes": ["read"],
-        "exp": 4102444800,
-    }
-
-    def encode(value: bytes) -> str:
-        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-    header = encode(json.dumps({"alg": "EdDSA"}).encode())
-    payload = encode(json.dumps(claims).encode())
-    signed_data = f"{header}.{payload}".encode("ascii")
-    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
+    server, token = _signed()
 
     with pytest.raises(WorkspaceAuthorizationError) as raised:
         verify_workspace_authorization_for_request(
@@ -247,42 +226,11 @@ def test_signed_token_rejects_untrusted_identity(
     tamper_signature: bool,
     expected_code: str,
 ) -> None:
-    key = ed25519.Ed25519PrivateKey.generate()
-    pem = (
-        key
-        .public_key()
-        .public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-        .decode("ascii")
+    server, token = _signed(
+        {"iss": issuer, "aud": audience},
+        alg=algorithm,
+        tamper_signature=tamper_signature,
     )
-    server = SimpleNamespace(
-        server_id="server-1",
-        agents=[SimpleNamespace(slug="agent", server_agent_id="agent-1")],
-        workspace_authorization=WorkspaceAuthorizationSettings(
-            enabled=True, issuer="studio", public_key_pem=pem
-        ),
-    )
-    claims = {
-        "iss": issuer,
-        "aud": audience,
-        "grant_id": "grant-1",
-        "workspace_id": "workspace-1",
-        "agent_id": "agent-1",
-        "agent_slug": "agent",
-        "server_id": "server-1",
-        "scopes": ["read"],
-        "exp": 4102444800,
-    }
-
-    def encode(value: bytes) -> str:
-        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-    header = encode(json.dumps({"alg": algorithm}).encode())
-    payload = encode(json.dumps(claims).encode())
-    signed_data = f"{header}.{payload}".encode("ascii")
-    signing_key = ed25519.Ed25519PrivateKey.generate() if tamper_signature else key
-    token = f"{header}.{payload}.{encode(signing_key.sign(signed_data))}"
 
     with pytest.raises(WorkspaceAuthorizationError) as raised:
         verify_workspace_authorization_for_request(
@@ -313,42 +261,7 @@ def test_signed_token_rejects_invalid_request_claims(
     expected_code: str,
 ) -> None:
     monkeypatch.setattr("supervaizer.workspace_authorization.time.time", lambda: 1000)
-    key = ed25519.Ed25519PrivateKey.generate()
-    pem = (
-        key
-        .public_key()
-        .public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-        .decode("ascii")
-    )
-    server = SimpleNamespace(
-        server_id="server-1",
-        agents=[SimpleNamespace(slug="agent", server_agent_id="agent-1")],
-        workspace_authorization=WorkspaceAuthorizationSettings(
-            enabled=True, issuer="studio", public_key_pem=pem, leeway_seconds=20
-        ),
-    )
-    claims = {
-        "iss": "studio",
-        "aud": "supervaizer-server:server-1",
-        "grant_id": "grant-1",
-        "workspace_id": "workspace-1",
-        "agent_id": "agent-1",
-        "agent_slug": "agent",
-        "server_id": "server-1",
-        "scopes": ["read"],
-        "exp": 2000,
-        changed_claim: value,
-    }
-
-    def encode(data: bytes) -> str:
-        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
-    header = encode(json.dumps({"alg": "EdDSA"}).encode())
-    payload = encode(json.dumps(claims).encode())
-    signed_data = f"{header}.{payload}".encode("ascii")
-    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
+    server, token = _signed({"exp": 2000, changed_claim: value}, leeway_seconds=20)
 
     with pytest.raises(WorkspaceAuthorizationError) as raised:
         verify_workspace_authorization_for_request(

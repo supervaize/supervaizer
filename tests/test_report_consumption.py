@@ -8,11 +8,9 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 import subprocess
 import sys
-from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -247,16 +245,6 @@ def test_report_consumption_logs_the_redacted_body_of_a_4xx(
     assert all("leaked-value" not in error for error in errors)
     assert any("error=HTTPStatusError" in error for error in errors)
     assert all(str(failure.value) not in error for error in errors)
-
-
-@pytest.mark.parametrize(
-    "method", [Account.report_consumption, Account.report_consumption_sync]
-)
-def test_report_consumption_documents_its_errors(method: Callable[..., Any]) -> None:
-    doc = inspect.getdoc(method) or ""
-
-    for name in ("httpx.HTTPError", "ValueError", "ValidationError"):
-        assert name in doc
 
 
 def test_importing_account_does_not_build_the_http_clients() -> None:

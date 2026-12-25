@@ -231,10 +231,10 @@ def request_of(slug: str | None) -> ActionRequest:
     })
 
 
-def test_job_workspace_is_the_slug_of_the_request_for_an_outbound_account() -> None:
-    assert outbound_account().job_workspace(request_of("guest-ws")) == "guest-ws"
-    assert outbound_account().job_workspace(request_of(" guest-ws ")) == "guest-ws"
-    assert http_account().job_workspace(request_of("guest-ws")) is None
+@pytest.mark.parametrize("make", [outbound_account, http_account])
+def test_job_workspace_is_the_slug_of_the_request(make: Any) -> None:
+    assert make().job_workspace(request_of("guest-ws")) == "guest-ws"
+    assert make().job_workspace(request_of(" guest-ws ")) == "guest-ws"
 
 
 @pytest.mark.parametrize("slug", [None, "", "  "])

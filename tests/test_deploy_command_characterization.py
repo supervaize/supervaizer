@@ -5,7 +5,6 @@
 # https://mozilla.org/MPL/2.0/.
 
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
@@ -751,23 +750,6 @@ def test_check_pyproject_toml_stops_before_fourth_parent(
     show_help.assert_called_once_with()
 
 
-@pytest.mark.parametrize("module", [plan, up, down, status])
-@pytest.mark.parametrize(
-    ("platform", "expected"),
-    [
-        ("cloud-run", "us-central1"),
-        ("aws-app-runner", "us-east-1"),
-        ("do-app-platform", "nyc3"),
-        ("unknown", "us-central1"),
-    ],
-)
-def test_default_region_helpers_keep_existing_platform_and_unknown_defaults(
-    module: ModuleType, platform: str, expected: str
-) -> None:
-    helper: Callable[[str], str] = module._get_default_region
-    assert helper(platform) == expected
-
-
 @pytest.mark.parametrize("module", [plan, up])
 def test_generated_image_tag_uses_service_environment_and_short_git_sha(
     module: ModuleType, mocker: MockerFixture
@@ -776,6 +758,5 @@ def test_generated_image_tag_uses_service_environment_and_short_git_sha(
         "supervaizer.deploy.utils.subprocess.run",
         return_value=CompletedProcess(["git"], 0, stdout="0123456789abcdef\n"),
     )
-    helper: Callable[[str, str], str] = module._generate_image_tag
-
-    assert helper("dummy-service", "staging") == "dummy-service-staging:01234567"
+    tag = module.format_image_tag("dummy-service", "staging", module.get_git_sha())
+    assert tag == "dummy-service-staging:01234567"

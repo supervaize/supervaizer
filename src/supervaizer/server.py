@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import asyncio
 import os
 import secrets
@@ -21,22 +15,16 @@ from functools import partial
 from typing import Any, ClassVar, TypeVar, cast
 from urllib.parse import urlunparse
 
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse  # <-- MODIFIED: removed unused HTMLResponse
-
-# <-- REMOVED: Jinja2Templates (home page moved to routers/public.py)
+from fastapi.responses import JSONResponse
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
-from rich import inspect
 from starlette.datastructures import MutableHeaders
 
 from supervaizer.__version__ import VERSION
 from supervaizer.account import Account
-from supervaizer.agent import (
-    Agent,
-)  # <-- MODIFIED: removed AdminIPAllowlistMiddleware, create_admin_routes imports
+from supervaizer.agent import Agent
 from supervaizer.common import (
     ApiResult,
     ApiSuccess,
@@ -66,16 +54,11 @@ from supervaizer.routers import (
     create_api_router,
     create_private_router,
     create_public_router,
-)  # <-- ADDED
-from supervaizer.routes import get_server  # <-- MODIFIED: removed per-router imports
-from supervaizer.rule_controls import resume_rule_checkpoint
-from supervaizer.scheduled_steps import (
-    _execute_scheduled_method as _execute_scheduled_method,
-    _run_scheduled_step_loop,
 )
+from supervaizer.routes import get_server
+from supervaizer.rule_controls import resume_rule_checkpoint
+from supervaizer.scheduled_steps import _run_scheduled_step_loop
 from supervaizer.server_config import (
-    _controller_key_fingerprint,
-    _env_bool as _env_bool,
     _get_or_create_private_key,
     _get_or_create_server_id,
     _resolve_workspace_authorization_settings,
@@ -90,8 +73,7 @@ from supervaizer.server_info import (
 from supervaizer.server_registration import build_server_registration_info
 from supervaizer.storage import load_running_entities_on_startup
 from supervaizer.studio_handshake import (
-    apply_workspace_authorization_agent_bindings,
-    apply_workspace_authorization_handshake,
+    _controller_key_fingerprint,
     validate_registration_handshake,
     validate_studio_a2a_workspace_authorization,
 )
@@ -99,8 +81,6 @@ from supervaizer.workspace_authorization import (
     local_mode_workspace_authorization_bypassed,
     validate_workspace_authorization_settings,
 )
-
-insp = inspect
 
 # Server attributes that the controller mirrors, mapped to the controller name.
 _CONTROLLER_MIRRORED_ATTRIBUTES = {
@@ -484,25 +464,7 @@ class Server(ServerAbstract):
         | None = None,
         **kwargs: Any,
     ) -> None:
-        """Initialize the server with the given configuration.
-
-        Args:
-            agents: List of agents to register with the server
-            supervisor_account: Account of the supervisor
-            a2a_endpoints: Whether to enable A2A endpoints
-            admin_interface: Whether to enable admin interface
-            scheme: URL scheme (http or https)
-            environment: Environment name (e.g., dev, staging, prod)
-            host: Host to bind the server to (e.g., 0.0.0.0 for all interfaces)
-            port: Port to bind the server to
-            debug: Whether to enable debug mode
-            reload: Whether to enable auto-reload
-            mac_addr: MAC address to use for server identification
-            private_key: RSA private key for encryption
-
-            api_key: API key for securing endpoints
-
-        """
+        """Initialize the server with the given configuration."""
         (
             environment,
             host,
@@ -543,15 +505,6 @@ class Server(ServerAbstract):
         validate_workspace_authorization_settings(workspace_authorization_settings)
 
         public_key = private_key.public_key()
-        log.info(f"[Server launch] Public key: {public_key}")
-        log.info(
-            f"[Server launch] Public key - decode:  {
-                public_key.public_bytes(
-                    encoding=serialization.Encoding.PEM,
-                    format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                ).decode('utf-8')!s
-            },"
-        )
         app = _create_server_app(self, debug)
 
         super().__init__(
@@ -705,19 +658,16 @@ class Server(ServerAbstract):
 
     @property
     def uri(self) -> str:
-        """Get the server's URI."""
         return f"server:{self.mac_addr}"
 
     @property
     def registration_info(self) -> dict[str, Any]:
-        """Get registration info for the server."""
         return build_server_registration_info(self)
 
     def launch(self, log_level: str | None = "INFO") -> None:
         if log_level:
             configure_controller_logging(log_level)
 
-            # Add log handler for admin streaming if API key is enabled
             if self.api_key:
 
                 def log_queue_handler(message: Any) -> None:
@@ -738,7 +688,6 @@ class Server(ServerAbstract):
                         # Silently ignore other errors to avoid breaking logging
                         pass
 
-                # Add the handler with a specific format to avoid recursion
                 log.add(log_queue_handler, level=log_level, format="{message}")
 
             log_level = (
@@ -751,20 +700,15 @@ class Server(ServerAbstract):
 
         self._validate_studio_a2a_workspace_authorization()
 
-        # self.instructions()
         if self.supervisor_account:
             _warn_if_server_id_is_generated(self.server_id)
-            # Register the server with the supervisor account
             server_registration_result: ApiResult = (
                 self.supervisor_account.register_server_sync(server=self)
             )
-            # log.debug(f"[Server launch] Server registration result: {server_registration_result}")
-            # inspect(server_registration_result)
             assert isinstance(
                 server_registration_result, ApiSuccess
             )  # If ApiError, exception should have been raised before
             self._validate_registration_handshake(server_registration_result)
-            # Get the agent details from the server
             for agent in self.agents:
                 updated_agent = agent.update_agent_from_server(self)
                 if updated_agent:
@@ -791,16 +735,6 @@ class Server(ServerAbstract):
 
     def _validate_studio_a2a_workspace_authorization(self) -> None:
         validate_studio_a2a_workspace_authorization(self)
-
-    def _apply_workspace_authorization_handshake(
-        self, handshake: dict[str, Any]
-    ) -> None:
-        apply_workspace_authorization_handshake(self, handshake)
-
-    def _apply_workspace_authorization_agent_bindings(
-        self, agent_bindings: list[Any]
-    ) -> None:
-        apply_workspace_authorization_agent_bindings(self, agent_bindings)
 
     def decrypt(self, encrypted_parameters: str) -> str:
         """Decrypt parameters using the server's private key."""

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import json
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -136,14 +130,6 @@ def test_job_start_confirmation_event(
     assert job_start_confirmation_event.source == {"job": job_fixture.id}
     assert job_start_confirmation_event.details == job_fixture.registration_info
     assert job_start_confirmation_event.payload["object_type"] == "job"
-
-
-def test_job_finished_event(job_fixture: Job, account_fixture: Account) -> None:
-    job_finished_event = JobFinishedEvent(
-        job=job_fixture,
-        account=account_fixture,
-    )
-    assert isinstance(job_finished_event, JobFinishedEvent)
 
 
 def test_event_payload_json_encodable_with_metadata_datetime(

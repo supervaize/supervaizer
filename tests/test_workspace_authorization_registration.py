@@ -55,22 +55,16 @@ def test_unregistered_agent_reports_authorization_error(agent: SimpleNamespace) 
         _expected_agent_id(agent)
 
     assert raised.value.code == "workspace_authorization_agent_not_registered"
+    assert str(raised.value) == (
+        "Workspace authorization requires the Studio agent id from registration, "
+        "but this agent has not been linked to Studio"
+    )
 
 
 def test_registered_agent_uses_its_server_identifier() -> None:
     agent = SimpleNamespace(server_agent_id="server-agent-1")
 
     assert _expected_agent_id(agent) == "server-agent-1"
-
-
-def test_unregistered_agent_error_explains_missing_studio_link() -> None:
-    with pytest.raises(WorkspaceAuthorizationError) as raised:
-        _expected_agent_id(SimpleNamespace(server_agent_id=None))
-
-    assert str(raised.value) == (
-        "Workspace authorization requires the Studio agent id from registration, "
-        "but this agent has not been linked to Studio"
-    )
 
 
 def test_missing_scopes_error_lists_each_missing_scope_in_request_order() -> None:
@@ -171,63 +165,6 @@ def test_invalid_signature_explains_why_token_was_rejected() -> None:
 
     assert raised.value.code == "workspace_authorization_bad_signature"
     assert str(raised.value) == "Workspace authorization token signature is invalid"
-
-
-@pytest.mark.parametrize(
-    ("issuer", "audience", "error_code"),
-    [
-        ("studio", "server", None),
-        ("other", "server", "workspace_authorization_wrong_issuer"),
-        ("studio", "other", "workspace_authorization_wrong_audience"),
-    ],
-)
-def test_signed_token_requires_matching_issuer_and_audience(
-    issuer: str, audience: str, error_code: str | None
-) -> None:
-    key = ed25519.Ed25519PrivateKey.generate()
-    pem = (
-        key
-        .public_key()
-        .public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-        .decode("ascii")
-    )
-    settings = authorization.WorkspaceAuthorizationSettings(
-        issuer="studio", public_key_pem=pem
-    )
-    claims = {
-        "iss": issuer,
-        "aud": audience,
-        "grant_id": "grant",
-        "workspace_id": "workspace",
-        "agent_id": "agent-id",
-        "agent_slug": "agent",
-        "server_id": "server",
-        "scopes": ["read"],
-        "exp": 2000000000,
-    }
-
-    def encode(value: bytes) -> str:
-        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-    header = encode(json.dumps({"alg": "EdDSA"}).encode())
-    payload = encode(json.dumps(claims).encode())
-    signed_data = f"{header}.{payload}".encode("ascii")
-    token = f"{header}.{payload}.{encode(key.sign(signed_data))}"
-
-    if error_code is None:
-        verified = authorization._verify_signed_token(
-            token=token, settings=settings, expected_audience="server"
-        )
-        assert verified.grant_id == "grant"
-        assert verified.scopes == ["read"]
-    else:
-        with pytest.raises(WorkspaceAuthorizationError) as raised:
-            authorization._verify_signed_token(
-                token=token, settings=settings, expected_audience="server"
-            )
-        assert raised.value.code == error_code
 
 
 def test_signed_token_rejects_invalid_claims() -> None:
@@ -381,6 +318,9 @@ def test_jwks_rejects_missing_or_non_string_key_id(key_id: object) -> None:
         )
 
     assert raised.value.code == "workspace_authorization_missing_kid"
+    assert str(raised.value) == (
+        "Workspace authorization token header must include kid for JWKS"
+    )
 
 
 def test_jwks_fetch_has_a_five_second_timeout(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,21 +10,6 @@ from supervaizer.contracts import WorkspaceContext
 from supervaizer.workspace_authorization import build_local_mode_workspace_context
 
 
-def test_local_workspace_context_preserves_the_workspace_slug() -> None:
-    agent = SimpleNamespace(id="agent-1", slug="agent")
-    server = SimpleNamespace(server_id="server-1", agents=[agent])
-    workspace = WorkspaceContext(id="workspace-1", slug="workspace-slug")
-
-    context = build_local_mode_workspace_context(
-        server=server,
-        required_scopes=["read"],
-        request_workspace=workspace,
-        agent_slug="agent",
-    )
-
-    assert context.workspace_slug == "workspace-slug"
-
-
 def test_local_workspace_context_preserves_identity_and_requested_scopes() -> None:
     agent = SimpleNamespace(id="agent-1", slug="agent")
     server = SimpleNamespace(server_id="server-1", agents=[agent])
@@ -42,3 +27,4 @@ def test_local_workspace_context_preserves_identity_and_requested_scopes() -> No
         "server-1",
         ["read", "write"],
     )
+    assert context.workspace_slug == "workspace-slug"

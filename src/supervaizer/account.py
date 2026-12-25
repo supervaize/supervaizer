@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 import re
 from collections.abc import Iterator, Sequence
@@ -90,7 +84,7 @@ def _checked_workspace(where: str, value: object) -> str:
 
 
 def _scope(workspace: str | None) -> dict[str, str]:
-    """``workspace=`` only when set: a call without it is the call of before."""
+    """``workspace=`` only when set: a call without it is unchanged."""
     return {} if workspace is None else {"workspace": workspace}
 
 
@@ -230,21 +224,28 @@ class Account(AccountAbstract):
     def job_workspace(self, request: ActionRequest) -> str | None:
         """The workspace that the events of the job of ``request`` go to.
 
-        An outbound controller posts each job and chat event to the workspace of
-        its job: this is ``request.workspace.slug``. An HTTP controller posts to
-        the workspace of its account, so this returns None for it.
+        Each job and chat event goes to the workspace of its job: this is
+        ``request.workspace.slug``, for an outbound controller and for an HTTP
+        controller.
+
+        An HTTP controller gets None for a request that names no workspace
+        (no ``workspace.slug``, or a blank one). Its posts then go to the
+        workspace of its account, as for every request that names no
+        workspace. This is not a fallback after a failure: a post that Studio
+        refuses is never sent again to another workspace.
 
         Raises:
-            JobWorkspaceError: for an outbound controller, when the request has
-                no ``workspace.slug`` or one that is not a slug. Nothing is sent
+            JobWorkspaceError: when the request has a ``workspace.slug`` that is
+                not a slug, for every controller. For an outbound controller,
+                also when the request has no ``workspace.slug``. Nothing is sent
                 to the account workspace.
 
         Tested in tests/test_job_workspace.py
         """
-        if not self._job_revision_required:
-            return None
         slug = request.workspace.slug
         if not slug or not slug.strip():
+            if not self._job_revision_required:
+                return None
             raise JobWorkspaceError(
                 f"The request of job {request.job_id!r} has no workspace.slug: an "
                 "outbound controller posts the events of a job to the workspace "
@@ -341,7 +342,6 @@ class Account(AccountAbstract):
                 event, or a job or chat event of an outbound account without it.
             Request exception if the request fails.
         """
-        # Import here to avoid circular imports
         from .account_service import send_event as service_send_event
 
         return await service_send_event(self, sender, event, **_scope(workspace))
@@ -386,9 +386,10 @@ class Account(AccountAbstract):
             revision: Integer that increases with each push of this job. Studio
                 drops a push whose revision is not newer. Take it from
                 ``next_job_revision``. Required for an outbound controller.
-            workspace: Slug of the workspace of the job. Required for an
-                outbound controller: take it from ``job_workspace(request)``.
-                An HTTP controller omits it and posts to its own workspace.
+            workspace: Slug of the workspace of the job: take it from
+                ``job_workspace(request)``. Required for an outbound
+                controller. Without it, an HTTP controller posts to the
+                workspace of its account.
 
         Returns:
             ``ApiSuccess``, or ``StaleRevisionResult`` when Studio holds a newer
@@ -710,7 +711,7 @@ class Account(AccountAbstract):
 
         Tested in tests/test_report_consumption.py
         """
-        # Import here so importing Account does not build the shared HTTP clients.
+        # Import here so importing Account does not load account_service.
         from . import account_service
 
         return await account_service.report_consumption(
@@ -734,7 +735,7 @@ class Account(AccountAbstract):
                 the records in count or order.
             pydantic.ValidationError: invalid record, or 0 or more than 200.
         """
-        # Import here so importing Account does not build the shared HTTP clients.
+        # Import here so importing Account does not load account_service.
         from . import account_service
 
         return account_service.report_consumption_sync(
@@ -754,7 +755,6 @@ class Account(AccountAbstract):
         Side effects:
             - Sends a ServerRegisterEvent to the Supervaize Control API
         """
-        # Import here to avoid circular imports
         from .event import ServerRegisterEvent
 
         event = ServerRegisterEvent(server=server, account=self)
@@ -776,18 +776,6 @@ class Account(AccountAbstract):
         else:
             log.error(result.message)
         return result
-
-    def _create_api_result(
-        self,
-        success: bool,
-        message: str,
-        detail: Any = None,
-        url: str = "",
-        exception: Exception | None = None,
-    ) -> ApiResult:
-        if success:
-            return ApiSuccess(message=message, detail=detail)
-        return ApiError(message=message, url=url, payload=None, exception=exception)
 
     def get_agent_by(
         self, agent_id: str | None = None, agent_slug: str | None = None
@@ -838,7 +826,6 @@ class Account(AccountAbstract):
             ApiResult: ApiSuccess with response details if successful,
                       ApiError with error details if request fails
         """
-        # Import here to avoid circular imports
         from .event import AgentRegisterEvent
 
         event = AgentRegisterEvent(agent=agent, account=self, polling=polling)
@@ -860,7 +847,6 @@ class Account(AccountAbstract):
         ``push_job_update``; None takes ``case.workspace``. Required for an
         outbound controller.
         """
-        # Import here to avoid circular imports
         from .event import CaseStartEvent
 
         workspace = self._job_workspace(
@@ -901,13 +887,10 @@ class Account(AccountAbstract):
         workspace = self._job_workspace(
             "send_update_case", case.job_id, _case_workspace(case, workspace)
         )
-        # Import here to avoid circular imports
         log.debug(
             f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
             f"payload_bytes={payload_bytes(update.payload)}"
         )
-        log.debug(f"[send_update_case] {type(case)}")
-        log.debug(f"[send_update_case] {type(update)}")
         from .event import CaseUpdateEvent
 
         for revision in self._case_revisions(case.job_id):
@@ -930,8 +913,6 @@ class Account(AccountAbstract):
             f"[send_update_case] CaseRef {case.case_ref} index={update.index} "
             f"payload_bytes={payload_bytes(update.payload)}"
         )
-        log.debug(f"[send_update_case] {type(case)}")
-        log.debug(f"[send_update_case] {type(update)}")
         from .event import CaseUpdateEvent
 
         for revision in self._case_revisions(case.job_id):

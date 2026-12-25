@@ -261,8 +261,9 @@ class ChatReply:
     delta whose ``seq`` is not the next one.
 
     ``workspace`` is the slug of the workspace of the job: pass
-    ``account.job_workspace(request)``. An outbound controller needs it; an HTTP
-    controller gets None there and posts to its own workspace.
+    ``account.job_workspace(request)``. An outbound controller needs it. An HTTP
+    controller gets None only for a request that names no workspace, and then
+    posts to the workspace of its account.
     """
 
     def __init__(
@@ -334,7 +335,6 @@ class ChatReply:
         turn, for every status; it is refused with ``awaiting_reply`` true.
         """
         self._pending = ""
-        # `usage` goes only when set: a call without it is the call of before.
         extra: dict[str, Any] = {} if usage is None else {"usage": usage}
         return await self.account.push_chat_message(
             self.job_id,
@@ -347,7 +347,6 @@ class ChatReply:
         )
 
     def _scope(self) -> dict[str, str]:
-        # The workspace goes only when set: a reply without it is the one of before.
         return {} if self.workspace is None else {"workspace": self.workspace}
 
     def _due(self) -> bool:

@@ -11,16 +11,12 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from supervaizer.common import log
 from supervaizer.contracts import WorkspaceAuthorizationSettings
-from supervaizer.studio_handshake import (
-    _controller_key_fingerprint,  # noqa: F401 - server.py imports it from here
-)
 from supervaizer.studio_login import DEFAULT_API_URL
 
 if TYPE_CHECKING:
@@ -119,7 +115,6 @@ def _get_or_create_private_key() -> RSAPrivateKey:
             key = serialization.load_pem_private_key(
                 pem.encode("utf-8"),
                 password=None,
-                backend=default_backend(),
             )
             return cast(RSAPrivateKey, key)
         except Exception as e:
@@ -129,7 +124,6 @@ def _get_or_create_private_key() -> RSAPrivateKey:
     private_key = rsa.generate_private_key(
         public_exponent=65537,
         key_size=2048,
-        backend=default_backend(),
     )
     pem_bytes = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,

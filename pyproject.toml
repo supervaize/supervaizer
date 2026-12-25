@@ -80,11 +80,6 @@ channel = [
 ]
 
 [tool.pytest.ini_options]
-markers = [
-    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
-    "db: calls to the database",
-    "current: test under development",
-]
 # Coverage stays opt-in (`just test-cov`). `-n auto` is one worker per CPU.
 # `just test` can override it with TEST_WORKERS (0 runs in-process).
 addopts = "-n auto"
@@ -96,13 +91,8 @@ pythonpath = ["src"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool]
-[tool.hatch]
 [tool.hatch.build.targets.sdist]
 include = ["src/", "README.md"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"src/supervaizer/py.typed" = "supervaizer/py.typed"
 
 [tool.hatch.version]
 path = "src/supervaizer/__version__.py"
@@ -128,14 +118,9 @@ ignore = [
 extend-immutable-calls = ["fastapi.Body", "fastapi.Depends", "fastapi.Query"]
 
 [tool.ruff.lint.per-file-ignores]
-"__init__.py" = ["F401"]             # unused imports
-"tests/*" = ["N802", "N803", "N806", "DTZ001"] # test naming; naive fixtures
+"tests/*" = ["DTZ001"]               # naive fixtures
 "tools/*" = ["EXE001"]               # scripts run with `uv run python`
 "src/supervaizer/__init__.py" = ["PLE0605"] # __all__ is built from _EXPORTS
-"src/supervaizer/agent.py" = [
-    "B006",   # public method signatures keep their `{}` defaults
-    "SIM102", # keep the per-type elif chain in method field validation
-]
 "src/supervaizer/routes.py" = ["ASYNC230"] # small local instructions file, read inline
 "src/supervaizer/server.py" = ["PLC0414"] # `X as X` marks explicit re-exports
 "src/supervaizer/admin/workbench_routes.py" = [
@@ -159,10 +144,7 @@ name = "cz_gitmoji"
 ignore_missing_imports = true
 disallow_untyped_defs = true
 warn_unused_ignores = true
-allow_untyped_globals = false
-no_implicit_optional = true
 mypy_path = "src"
-disallow_any_expr = false
 
 [tool.bumpversion]
 current_version = "2.2.0"

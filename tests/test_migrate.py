@@ -27,32 +27,39 @@ def test_rewrite_renames_v2_identifiers() -> None:
     assert "build_v2_agent_registration" not in result.rewritten
 
 
-def test_rewrite_records_identifier_rename_location() -> None:
-    path = Path("sample.py")
-    source = (
-        "# Keep this import available to callers.\n"
-        "\n"
-        "request = V2ActionRequest\n"
-        "next_request = request\n"
-    )
-
-    result = rewrite_source(path, source)
-
-    assert result.rewritten == (
-        "# Keep this import available to callers.\n"
-        "\n"
-        "request = ActionRequest\n"
-        "next_request = request\n"
-    )
-    assert result.hits == (
-        RewriteHit(
-            path=path,
-            line=3,
-            kind="rename",
-            old="V2ActionRequest",
-            new="ActionRequest",
-            text="request = V2ActionRequest",
+@pytest.mark.parametrize(
+    ("comment", "kind", "old_line", "new_line", "old", "new"),
+    [
+        pytest.param(
+            "# Keep this import available to callers.",
+            "rename",
+            "request = V2ActionRequest",
+            "request = ActionRequest",
+            "V2ActionRequest",
+            "ActionRequest",
+            id="identifier",
         ),
+        pytest.param(
+            "# Keep this event type stable for Studio.",
+            "string",
+            'EVENT_TYPE = "supervaizer.v2.job.updated"',
+            'EVENT_TYPE = "supervaizer.job.updated"',
+            "supervaizer.v2.job.updated",
+            "supervaizer.job.updated",
+            id="event-string",
+        ),
+    ],
+)
+def test_rewrite_records_rename_location(
+    comment: str, kind: str, old_line: str, new_line: str, old: str, new: str
+) -> None:
+    path = Path("sample.py")
+
+    result = rewrite_source(path, f"{comment}\n\n{old_line}\nvalue = 1\n")
+
+    assert result.rewritten == f"{comment}\n\n{new_line}\nvalue = 1\n"
+    assert result.hits == (
+        RewriteHit(path=path, line=3, kind=kind, old=old, new=new, text=old_line),
     )
 
 
@@ -78,33 +85,6 @@ def test_rewrite_updates_event_string_literals() -> None:
     assert result.rewritten == 'EVENT = "supervaizer.job.updated"\n'
 
 
-def test_rewrite_records_event_string_literal_location() -> None:
-    path = Path("sample.py")
-    source = (
-        "# Keep this event type stable for Studio.\n"
-        "\n"
-        'EVENT_TYPE = "supervaizer.v2.job.updated"\n'
-    )
-
-    result = rewrite_source(path, source)
-
-    assert result.rewritten == (
-        "# Keep this event type stable for Studio.\n"
-        "\n"
-        'EVENT_TYPE = "supervaizer.job.updated"\n'
-    )
-    assert result.hits == (
-        RewriteHit(
-            path=path,
-            line=3,
-            kind="string",
-            old="supervaizer.v2.job.updated",
-            new="supervaizer.job.updated",
-            text='EVENT_TYPE = "supervaizer.v2.job.updated"',
-        ),
-    )
-
-
 def test_rewrite_records_string_location_after_leading_blank_line() -> None:
     source = '\nEVENT = "supervaizer.v2.job.updated"\n'
 
@@ -113,39 +93,55 @@ def test_rewrite_records_string_location_after_leading_blank_line() -> None:
     assert result.hits[0].line == 2
 
 
-def test_rewrite_reports_removed_agent_method() -> None:
+@pytest.mark.parametrize(
+    ("source", "line", "old", "text"),
+    [
+        pytest.param(
+            "import supervaizer\nmethod = supervaizer.AgentMethod\n",
+            2,
+            "AgentMethod",
+            "method = supervaizer.AgentMethod",
+            id="attribute",
+        ),
+        pytest.param(
+            "value = 1\nmethod = AgentMethod\nbroken = (\n",
+            2,
+            "AgentMethod",
+            "method = AgentMethod",
+            id="malformed-source",
+        ),
+        pytest.param(
+            "\nmethod = AgentMethod\nbroken = (\n",
+            2,
+            "AgentMethod",
+            "method = AgentMethod",
+            id="malformed-source-leading-blank-line",
+        ),
+        pytest.param(
+            "agent = Agent(methods={})\n",
+            1,
+            "methods=",
+            "agent = Agent(methods={})",
+            id="methods-keyword-only",
+        ),
+        pytest.param(
+            "# Agent setup\nfrom supervaizer.agent import AgentMethod as Legacy\n",
+            2,
+            "AgentMethod",
+            "from supervaizer.agent import AgentMethod as Legacy",
+            id="import",
+        ),
+    ],
+)
+def test_rewrite_reports_removed_symbol(
+    source: str, line: int, old: str, text: str
+) -> None:
     path = Path("sample.py")
-    source = "import supervaizer\nmethod = supervaizer.AgentMethod\n"
 
     result = rewrite_source(path, source)
 
     assert result.removed == (
-        RewriteHit(
-            path=path,
-            line=2,
-            kind="removed",
-            old="AgentMethod",
-            new=None,
-            text="method = supervaizer.AgentMethod",
-        ),
-    )
-
-
-def test_rewrite_reports_removed_symbols_in_malformed_source() -> None:
-    path = Path("broken.py")
-    source = "value = 1\nmethod = AgentMethod\nbroken = (\n"
-
-    result = rewrite_source(path, source)
-
-    assert result.removed == (
-        RewriteHit(
-            path=path,
-            line=2,
-            kind="removed",
-            old="AgentMethod",
-            new=None,
-            text="method = AgentMethod",
-        ),
+        RewriteHit(path=path, line=line, kind="removed", old=old, new=None, text=text),
     )
 
 
@@ -178,24 +174,6 @@ def test_rewrite_flags_agent_methods_kwarg_only() -> None:
             old="methods=",
             new=None,
             text='direct = Agent(name="B", methods={})',
-        ),
-    )
-
-
-def test_rewrite_reports_methods_without_other_agent_keywords() -> None:
-    path = Path("sample.py")
-    source = "agent = Agent(methods={})\n"
-
-    result = rewrite_source(path, source)
-
-    assert result.removed == (
-        RewriteHit(
-            path=path,
-            line=1,
-            kind="removed",
-            old="methods=",
-            new=None,
-            text="agent = Agent(methods={})",
         ),
     )
 
@@ -321,44 +299,6 @@ def test_migrate_paths_reports_removed_api_after_writing_renames(
     assert removed_only.read_text(encoding="utf-8") == "method = AgentMethod\n"
     assert target.read_text(encoding="utf-8") == (
         "from supervaizer import AgentMethod, ActionRequest\nmethod = AgentMethod\n"
-    )
-
-
-def test_rewrite_reports_removed_import_with_source_location() -> None:
-    path = Path("agent.py")
-    source = "# Agent setup\nfrom supervaizer.agent import AgentMethod as Legacy\n"
-
-    result = rewrite_source(path, source)
-
-    assert result.removed == (
-        RewriteHit(
-            path=path,
-            line=2,
-            kind="removed",
-            old="AgentMethod",
-            new=None,
-            text="from supervaizer.agent import AgentMethod as Legacy",
-        ),
-    )
-
-
-def test_rewrite_reports_removed_symbol_after_leading_blank_line_in_broken_source() -> (
-    None
-):
-    path = Path("broken.py")
-    source = "\nmethod = AgentMethod\nbroken = (\n"
-
-    result = rewrite_source(path, source)
-
-    assert result.removed == (
-        RewriteHit(
-            path=path,
-            line=2,
-            kind="removed",
-            old="AgentMethod",
-            new=None,
-            text="method = AgentMethod",
-        ),
     )
 
 

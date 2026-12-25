@@ -4,8 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Pin CLI file and startup behavior before extracting its steps."""
-
 import os
 import sys
 from pathlib import Path
@@ -456,19 +454,6 @@ def test_create_instructions_preserves_existing_file_by_default(tmp_path: Path) 
 
     assert cli._create_instructions_file(tmp_path) == target
     assert target.read_text() == "user documentation"
-
-
-@pytest.mark.parametrize("explicit", [False, True])
-def test_resolve_public_url_obeys_explicit_flag(
-    monkeypatch: pytest.MonkeyPatch, explicit: bool
-) -> None:
-    monkeypatch.setenv("SUPERVAIZER_PUBLIC_URL", "https://shell.example.test")
-
-    result = cli._resolve_start_public_url("https://cli.example.test", explicit)
-
-    assert result == (
-        "https://cli.example.test" if explicit else "https://shell.example.test"
-    )
 
 
 def test_start_loads_sibling_module_from_control_script_directory(

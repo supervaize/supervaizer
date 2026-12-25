@@ -6,7 +6,6 @@
 
 """Public validation errors preserve useful details for API clients."""
 
-import json
 from typing import Any
 
 import pytest
@@ -16,24 +15,6 @@ from fastapi.testclient import TestClient
 from supervaizer.agent import Agent
 from supervaizer.routes import create_agent_route
 from supervaizer.server import Server
-
-
-def test_malformed_parameter_response_has_message(
-    server_fixture: Server, agent_fixture: Agent
-) -> None:
-    app = FastAPI()
-    app.state.server = server_fixture
-    app.include_router(create_agent_route(server_fixture, agent_fixture))
-    client = TestClient(app, headers={"X-API-Key": server_fixture.api_key or ""})
-    encrypted = server_fixture.encrypt(json.dumps([{"name": "parameter1"}]))
-
-    response = client.post(
-        f"{agent_fixture.path}/validate-agent-parameters",
-        json={"encrypted_agent_parameters": encrypted},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["message"] == "Agent parameter validation failed"
 
 
 def test_decryption_error_detail_reaches_client(

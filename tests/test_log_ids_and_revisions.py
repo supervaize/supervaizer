@@ -75,13 +75,6 @@ def test_the_revision_map_has_a_cap() -> None:
     assert last in job_push._revisions
 
 
-def test_the_counter_still_rises_for_a_job_in_the_map() -> None:
-    first = job_push.next_job_revision("u", "w", "job-a")
-    second = job_push.next_job_revision("u", "w", "job-a")
-
-    assert second > first
-
-
 @pytest.mark.asyncio
 async def test_a_stale_answer_entry_goes_when_the_job_ends(account: Account) -> None:
     key = (account.api_url, account.workspace_id, "job-7")

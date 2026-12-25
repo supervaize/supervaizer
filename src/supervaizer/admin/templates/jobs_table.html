@@ -1,3 +1,4 @@
+{% from "components/field_renderer.html" import status_pill %}
 <div class="bg-white shadow overflow-hidden rounded-md">
     <table class="min-w-full divide-y divide-gray-200">
         <thead class="bg-gray-50">
@@ -35,14 +36,7 @@
                     <div class="text-sm text-gray-900">{{ job.agent_name }}</div>
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap">
-                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full
-                        {% if job.status == 'completed' %}bg-green-100 text-green-800
-                        {% elif job.status == 'in_progress' %}bg-blue-100 text-blue-800
-                        {% elif job.status == 'failed' %}bg-red-100 text-red-800
-                        {% elif job.status == 'cancelled' %}bg-gray-100 text-gray-800
-                        {% else %}bg-yellow-100 text-yellow-800{% endif %}">
-                        {{ job.status.replace('_', ' ').title() }}
-                    </span>
+                    {{ status_pill(job.status) }}
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                     {{ job.case_count }}
@@ -86,37 +80,5 @@
         </tbody>
     </table>
 
-    <!-- Pagination -->
-    {% if total > 0 %}
-    <div class="bg-white px-4 py-3 border-t border-gray-200 sm:px-6">
-        <div class="flex items-center justify-between">
-            <div class="flex items-center">
-                <p class="text-sm text-gray-700">
-                    Showing {{ skip + 1 }} to {{ skip + jobs|length }} of {{ total }} results
-                </p>
-            </div>
-            <div class="flex space-x-2">
-                {% if has_prev %}
-                <button
-                    hx-get="/manage/api/jobs?skip={{ skip - limit }}&limit={{ limit }}"
-                    hx-target="#jobs-table-container"
-                    class="px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
-                >
-                    Previous
-                </button>
-                {% endif %}
-
-                {% if has_next %}
-                <button
-                    hx-get="/manage/api/jobs?skip={{ skip + limit }}&limit={{ limit }}"
-                    hx-target="#jobs-table-container"
-                    class="px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
-                >
-                    Next
-                </button>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-    {% endif %}
+    {% with entity="jobs", shown=jobs|length %}{% include "components/pagination.html" %}{% endwith %}
 </div>

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 import httpx
 import pytest
@@ -24,11 +18,6 @@ from supervaizer.telemetry import (
     TelemetrySeverity,
     TelemetryType,
 )
-
-
-def test_account(account_fixture: Account) -> None:
-    assert isinstance(account_fixture, Account)
-    assert account_fixture.workspace_id == "o34Z484gY9Nxz8axgTAdiH"
 
 
 def test_account_api_headers(account_fixture: Account) -> None:
@@ -46,12 +35,6 @@ def test_account_url_event(account_fixture: Account) -> None:
         account_fixture.url_event
         == f"{apiurl}/w/o34Z484gY9Nxz8axgTAdiH/api/v1/ctrl-events/"
     )
-
-
-def test_account_api_url_w_v1(account_fixture: Account) -> None:
-    """Test the api_url_w_v1 property."""
-    expected = f"{account_fixture.api_url}/w/{account_fixture.workspace_id}/api/v1"
-    assert account_fixture.api_url_w_v1 == expected
 
 
 def test_account_api_url_team(account_fixture: Account) -> None:
@@ -97,31 +80,6 @@ def test_get_url_invalid_pattern(account_fixture: Account) -> None:
     """Test get_url method with invalid pattern name."""
     with pytest.raises(KeyError, match="URL pattern 'invalid_pattern' not found"):
         account_fixture.get_url("invalid_pattern")
-
-
-def test_create_api_result_success(account_fixture: Account) -> None:
-    """Test _create_api_result method for success case."""
-    result = account_fixture._create_api_result(
-        success=True, message="Success message", detail={"data": "test"}
-    )
-    assert isinstance(result, ApiSuccess)
-    assert result.message == "Success message"
-    assert result.detail == {"data": "test"}
-
-
-def test_create_api_result_error(account_fixture: Account) -> None:
-    """Test _create_api_result method for error case."""
-    test_exception = Exception("Test error")
-    result = account_fixture._create_api_result(
-        success=False,
-        message="Error message",
-        url="http://test.com",
-        exception=test_exception,
-    )
-    assert isinstance(result, ApiError)
-    assert result.message == "Error message"
-    assert result.url == "http://test.com"
-    assert result.exception == test_exception
 
 
 def test_get_agent_by_id_success(

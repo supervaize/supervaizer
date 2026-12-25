@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """
 Down Command
 
@@ -45,13 +39,11 @@ def deploy_down(
     source_dir: Path | None = None,
 ) -> None:
     """Destroy the service and cleanup resources."""
-    # Validate platform
     if platform not in get_supported_platforms():
         console.print(f"[bold red]Error:[/] Unsupported platform: {platform}")
         console.print(f"Supported platforms: {', '.join(get_supported_platforms())}")
         return
 
-    # Set defaults
     if not name:
         name = (source_dir or Path.cwd()).name
     if not region:
@@ -60,19 +52,16 @@ def deploy_down(
     _display_destruction_target(platform, name, env, region, project_id)
 
     try:
-        # Check local state
         deployment_dir = (source_dir or Path.cwd()) / ".deployment"
         state_manager = StateManager(deployment_dir)
         _display_current_deployment(state_manager)
 
-        # Confirmation prompt
         if not yes and not Confirm.ask(
             f"\nAre you sure you want to destroy {name}-{env}?"
         ):
             console.print("[yellow]Destruction cancelled[/yellow]")
             return
 
-        # Create driver
         driver = create_driver(platform, region, project_id)
         _destroy_deployment(driver, name, env, state_manager, deployment_dir)
 
