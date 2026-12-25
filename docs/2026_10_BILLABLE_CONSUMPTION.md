@@ -1,7 +1,6 @@
 # Billable consumption
 
 > **Created:** 2026-10-30
-> **Status:** Implemented in Supervaizer (ships in 1.10).
 > **Studio counterpart:** `studio/Documentation/specifications/workspace_credits_billing.md`, section "Agent billable consumption (Phase 3)"
 
 An agent can bill the work it does for a workspace. It declares its SKUs at registration and pushes consumption records to Studio. Studio prices each SKU, books accepted records against the workspace's credits, and credits the agent owner's earnings. Both parts are optional. An agent that declares no catalog and reports nothing registers byte-for-byte as before.
@@ -122,9 +121,3 @@ In local mode (`SUPERVAIZER_LOCAL_MODE=true`) no request is sent and every recor
 - Reuse the same key for every resend of that record. A resend after a lost response answers `duplicate` and books nothing twice.
 - Never reuse a key for different work. Studio answers `duplicate` for the second record and does not book it.
 - Keep a record whose transport failed (an outbox, for example) and resend it with the same key.
-
-## Compatibility
-
-- Every field is optional for agents. An agent without `billing_catalog` sends exactly the registration keys it sent before. The golden payloads live in `tests/fixtures/supervaizer_v2/registration_baseline.json`; `tests/test_registration_compat.py` compares against them.
-- `ActionRequest` and the A2A routes are unchanged.
-- Verification: `tests/test_billing_contracts.py`, `tests/test_report_consumption.py`, `tests/test_registration_compat.py`.
