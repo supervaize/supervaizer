@@ -204,18 +204,7 @@
         const lines = document.getElementById('console-lines');
         if (!lines) return;
 
-        // Parse timestamp or use current time
-        let timeStr;
-        if (timestamp) {
-            try {
-                const date = new Date(timestamp);
-                timeStr = date.toLocaleTimeString();
-            } catch (e) {
-                timeStr = new Date().toLocaleTimeString();
-            }
-        } else {
-            timeStr = new Date().toLocaleTimeString();
-        }
+        const timeStr = new Date(timestamp || Date.now()).toLocaleTimeString();
 
         const colorMap = {
             'red': 'text-red-400',

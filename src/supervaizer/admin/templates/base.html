@@ -5,16 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Supervaizer Admin{% endblock %}</title>
 
-    <script>
-        // Suppress Tailwind CDN warning before Tailwind loads
-        (function() {
-            var w = typeof console !== 'undefined' && console.warn ? console.warn : function() {};
-            console.warn = function(msg) {
-                if (typeof msg === 'string' && msg.indexOf('cdn.tailwindcss.com should not be used') !== -1) return;
-                return w.apply(console, arguments);
-            };
-        })();
-    </script>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
 
