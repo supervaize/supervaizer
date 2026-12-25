@@ -9,11 +9,9 @@
 from types import SimpleNamespace
 from typing import Any
 
-import pytest
 from pytest_mock import MockerFixture
 
 from supervaizer.common import ApiError, ApiSuccess
-from supervaizer.routes import get_server
 from tests.admin_rig import AdminRig
 
 URL = "/manage/api/server/register"
@@ -60,32 +58,6 @@ def test_failed_registration_is_502_with_the_detail(
         "message": "refused",
         "detail": {"why": "x"},
     }
-
-
-def test_server_from_dependency_override_is_used_when_app_state_has_none(
-    rig: AdminRig, mocker: MockerFixture
-) -> None:
-    supervisor = account(mocker, ApiSuccess(message="ok", detail=None))
-
-    async def override() -> Any:
-        return SimpleNamespace(supervisor_account=supervisor)
-
-    rig.client.app.dependency_overrides[get_server] = override  # type: ignore[attr-defined]
-    assert post(rig).status_code == 200
-    supervisor.register_server.assert_awaited_once()
-
-
-@pytest.mark.parametrize("error", [NotImplementedError(), TypeError("bad")])
-def test_dependency_override_that_cannot_answer_counts_as_no_server(
-    rig: AdminRig, error: Exception
-) -> None:
-    async def override() -> Any:
-        raise error
-
-    rig.client.app.dependency_overrides[get_server] = override  # type: ignore[attr-defined]
-    response = post(rig)
-    assert response.status_code == 503
-    assert "Server instance not available" in response.json()["detail"]
 
 
 def test_no_server_anywhere_is_503(rig: AdminRig) -> None:

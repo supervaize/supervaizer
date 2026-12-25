@@ -15,7 +15,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 import supervaizer.server as server_module
-from supervaizer import Server, scheduled_steps, server_config, server_info
+from supervaizer import (
+    Server,
+    scheduled_steps,
+    server_config,
+    server_info,
+    studio_handshake,
+)
 from supervaizer.account import Account
 from supervaizer.common import ApiSuccess
 from supervaizer.contracts import WorkspaceAuthorizationSettings
@@ -301,11 +307,11 @@ def test_explicit_workspace_authorization_overrides_environment(
 
 def test_controller_key_fingerprint_is_stable_and_does_not_expose_key() -> None:
     assert (
-        server_config._controller_key_fingerprint("example-controller-key")
+        studio_handshake._controller_key_fingerprint("example-controller-key")
         == "215345834bf2"
     )
-    assert server_config._controller_key_fingerprint("") is None
-    assert server_config._controller_key_fingerprint(None) is None
+    assert studio_handshake._controller_key_fingerprint("") is None
+    assert studio_handshake._controller_key_fingerprint(None) is None
 
 
 def test_server_handshake_applies_audience_and_agent_bindings(
@@ -320,9 +326,15 @@ def test_server_handshake_applies_audience_and_agent_bindings(
         agent.server_agent_id = None
         bindings.append({"slug": agent.slug, "id": f"studio-{agent.slug}"})
 
-    server_fixture._apply_workspace_authorization_handshake({
-        "workspace_authorization": {"audience": "studio-audience", "agents": bindings}
-    })
+    studio_handshake.apply_workspace_authorization_handshake(
+        server_fixture,
+        {
+            "workspace_authorization": {
+                "audience": "studio-audience",
+                "agents": bindings,
+            }
+        },
+    )
 
     assert server_fixture.workspace_authorization.audience == "studio-audience"
     assert [agent.server_agent_id for agent in server_fixture.agents] == [
@@ -337,7 +349,9 @@ def test_server_applies_workspace_agent_bindings(server_fixture: Server) -> None
         agent.server_agent_id = None
         bindings.append({"slug": agent.slug, "id": f"studio-{agent.slug}"})
 
-    server_fixture._apply_workspace_authorization_agent_bindings(bindings)
+    studio_handshake.apply_workspace_authorization_agent_bindings(
+        server_fixture, bindings
+    )
 
     assert [agent.server_agent_id for agent in server_fixture.agents] == [
         item["id"] for item in bindings

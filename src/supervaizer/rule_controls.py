@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from supervaizer.case import Case
 
 T = TypeVar("T")
-# Server code, not the embeddable core: build the shared client at import, as before.
+# Server code, not the embeddable core: build the shared client at import.
 _httpx_client = _async_client()
 _PENDING_GATES: dict[str, RuleCheckpointGate] = {}
 _DELIVERED_DECISIONS: dict[str, RuleCheckpointResume] = {}

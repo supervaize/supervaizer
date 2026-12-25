@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 from enum import Enum
 from typing import Any, ClassVar
@@ -72,9 +66,6 @@ class Telemetry(TelemetryModel):
         - severity: The TelemetrySeverity enum indicating importance (debug, info, warning, etc)
         - details: A dictionary containing telemetry-specific details
     """
-
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
 
     @property
     def payload(self) -> dict[str, Any]:

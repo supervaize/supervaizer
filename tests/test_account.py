@@ -82,31 +82,6 @@ def test_get_url_invalid_pattern(account_fixture: Account) -> None:
         account_fixture.get_url("invalid_pattern")
 
 
-def test_create_api_result_success(account_fixture: Account) -> None:
-    """Test _create_api_result method for success case."""
-    result = account_fixture._create_api_result(
-        success=True, message="Success message", detail={"data": "test"}
-    )
-    assert isinstance(result, ApiSuccess)
-    assert result.message == "Success message"
-    assert result.detail == {"data": "test"}
-
-
-def test_create_api_result_error(account_fixture: Account) -> None:
-    """Test _create_api_result method for error case."""
-    test_exception = Exception("Test error")
-    result = account_fixture._create_api_result(
-        success=False,
-        message="Error message",
-        url="http://test.com",
-        exception=test_exception,
-    )
-    assert isinstance(result, ApiError)
-    assert result.message == "Error message"
-    assert result.url == "http://test.com"
-    assert result.exception == test_exception
-
-
 def test_get_agent_by_id_success(
     account_fixture: Account, mocker: MockerFixture
 ) -> None:

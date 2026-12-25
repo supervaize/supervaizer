@@ -1,9 +1,6 @@
 set dotenv-load := true
 set export
 set shell := ["bash", "-uc"]
-nowts:=`date +%Y%m%d_%H%M%S`
-YYYYMMDD:= `date +%Y%m%d`
-
 
 # Development
 # Show all available commands (default)
@@ -31,10 +28,6 @@ test-cov *args:
 # Run tests without coverage.
 # TEST_WORKERS overrides the pytest-xdist count (0 = in-process).
 test *args:
-    uv run pytest --no-cov -n "${TEST_WORKERS:-auto}" {{args}}
-
-# Run tests without coverage
-test-no-cov *args:
     uv run pytest --no-cov -n "${TEST_WORKERS:-auto}" {{args}}
 
 # Run only previously failed tests
@@ -87,28 +80,6 @@ build:
 version-dev cmd:
     uv run python tools/dev_version.py {{cmd}}
 
-# Reusable recipe to bump version
-_bump-version bump_type:
-    @echo "VERSION BUMP IN CICD - not running: hatch version {{bump_type}} "
-    hatch build
-
-# Increase 0.0.1
-release-patch:
-    just _bump-version fix
-
-# Increase 0.1.0
-release-minor:
-    just _bump-version minor
-
-# Increase 1.0.0
-release-major:
-    just _bump-version major
-
-# Push tags to remote
-push_tags:
-    git push origin --tags
-    @echo "Tags pushed to remote"
-
 # Install Git hooks: point git at the tracked hooks in .githooks
 install-hooks:
     git config core.hooksPath .githooks
@@ -116,9 +87,6 @@ install-hooks:
 # Local test mode: no Studio credentials, built-in Hello World agent (for agent workbench)
 local:
     uv run supervaizer start --local
-
-# Kept for the RUNWAIZE root guide, which lists `just dev` for this repo
-alias dev := local
 
 # Create git tag vX.Y.Z for the current version (also run by the post-commit hook) - skips .dev versions and existing tags
 tag-version:
@@ -151,35 +119,11 @@ generate-docs:
 
 # Deployment sequence
 ready-to-go:
-    just test-no-cov
+    just test
     just precommit
     just version-dev off
     just generate-docs
     bash -euc 'branch_id="$(but status --json | uv run python tools/get_applied_but_branch_id.py)"; but commit "$branch_id" -m "chore: update documentation" --json --status-after'
-
-# Merge develop to main
-merge-to-main:
-    @echo "Switching to main branch..."
-    git checkout main
-    @echo "Pulling latest main..."
-    git pull origin main
-    @echo "Merging develop into main..."
-    git merge develop --no-ff -m "chore: merge develop to main"
-    @echo "✅ Merged develop to main"
-
-# Push main branch to remote
-push-main:
-    @echo "Pushing main branch to remote..."
-    git push origin main
-    @echo "✅ Main branch pushed to remote"
-
-# Complete release: merge develop to main, push main and tags
-release:
-    just merge-to-main
-    just push-main
-    just push_tags
-    just gh-release
-    @echo "✅ Release complete! Main branch and tags pushed to remote"
 
 # Ship to production: precommit, create a release PR merging develop→main (CI does the version bump).
 # Embed bump type token ([MINOR]/[PATCH]/[MAJOR]) so CI picks up the right part after the PR merges.

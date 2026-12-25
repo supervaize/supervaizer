@@ -5,7 +5,6 @@
 # https://mozilla.org/MPL/2.0/.
 
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
@@ -759,6 +758,5 @@ def test_generated_image_tag_uses_service_environment_and_short_git_sha(
         "supervaizer.deploy.utils.subprocess.run",
         return_value=CompletedProcess(["git"], 0, stdout="0123456789abcdef\n"),
     )
-    helper: Callable[[str, str], str] = module._generate_image_tag
-
-    assert helper("dummy-service", "staging") == "dummy-service-staging:01234567"
+    tag = module.format_image_tag("dummy-service", "staging", module.get_git_sha())
+    assert tag == "dummy-service-staging:01234567"

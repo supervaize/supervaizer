@@ -4,13 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
-"""API key authentication and scope enforcement."""  # <-- ADDED
+"""API key authentication and scope enforcement."""
 
 from __future__ import annotations
 
@@ -24,14 +18,14 @@ from fastapi import Depends, Header, HTTPException, Request
 from supervaizer.common import log_access_denied_api
 
 # In-memory API key registry.  Populated at import time from SUPERVAIZER_API_KEY env.
-# Empty by default — no hard-coded credentials ship in production.  # <-- ADDED
+# Empty by default — no hard-coded credentials ship in production.
 API_KEYS: dict[str, dict[str, str]] = {}
 
 # Scope hierarchy: higher rank implies all lower scopes.
-_SCOPE_RANK: dict[str, int] = {"read": 0, "write": 1}  # <-- ADDED
+_SCOPE_RANK: dict[str, int] = {"read": 0, "write": 1}
 
 
-def _load_env_key() -> None:  # <-- ADDED
+def _load_env_key() -> None:
     """Register SUPERVAIZER_API_KEY as a full-access (write) entry for migration."""
     env_key = os.getenv("SUPERVAIZER_API_KEY", "").strip()
     if env_key:
@@ -41,7 +35,7 @@ def _load_env_key() -> None:  # <-- ADDED
 _load_env_key()
 
 
-def require_api_key(  # <-- ADDED
+def require_api_key(
     request: Request,
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
 ) -> dict[str, str]:
@@ -73,7 +67,7 @@ def require_api_key(  # <-- ADDED
     raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
-def require_scope(required_scope: str) -> Callable[..., dict[str, str]]:  # <-- ADDED
+def require_scope(required_scope: str) -> Callable[..., dict[str, str]]:
     """Return a FastAPI dependency that enforces a minimum scope level.
 
     Scope is hierarchical: 'write' satisfies 'read' (but not the reverse).

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -45,11 +39,9 @@ def create_routes(server: "Server") -> APIRouter:
     )
     @handle_route_errors()
     async def get_a2a_agents() -> dict[str, Any]:
-        """Get a list of all available agents in A2A format."""
         log.info("[A2A] GET /.well-known/agents.json [Agent discovery]")
         return create_agents_list(server.agents, base_url)
 
-    # Health endpoint
     @router.get(
         "/health",
         summary="A2A Health Status",
@@ -58,8 +50,6 @@ def create_routes(server: "Server") -> APIRouter:
     )
     @handle_route_errors()
     async def get_health() -> dict[str, Any]:
-        """Get health information for the server and all agents."""
-        # log.debug("[A2A] GET /.well-known/health [Health status]")
         return create_health_data(server.agents)
 
     # Create agent card routes
@@ -76,7 +66,6 @@ def create_routes(server: "Server") -> APIRouter:
             )
             @handle_route_errors()
             async def get_agent_card() -> dict[str, Any]:
-                """Get an agent card in A2A format."""
                 log.info(
                     f"[A2A] GET /.well-known/agents/{current_agent.slug}_agent.json [Agent card]"
                 )

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """
 Base Driver Interface
 
@@ -77,17 +71,14 @@ class DeploymentPlan(BaseModel):
     region: str
     project_id: str | None = None
 
-    # Plan details
     actions: list[ResourceAction] = []
     total_cost_estimate: str | None = None
     estimated_duration: str | None = None
 
-    # Current state
     current_image: str | None = None
     current_url: str | None = None
     current_status: str | None = None
 
-    # Target state
     target_image: str
     target_port: int = 8000
     target_env_vars: dict[str, str] = {}
@@ -103,14 +94,11 @@ class DeploymentResult(BaseModel):
     revision: str | None = None
     image_digest: str | None = None
 
-    # Status information
     status: str = "unknown"
     health_status: str = "unknown"
 
-    # Timing
     deployment_time: float | None = None
 
-    # Error information
     error_message: str | None = None
     error_details: dict[str, Any] | None = None
 

@@ -4,17 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
-"""
-Deployment State Management
-
-This module handles deployment state persistence and management.
-"""
+"""Helpers shared by the deploy commands."""
 
 import subprocess
 from pathlib import Path
@@ -75,11 +65,9 @@ def create_deployment_directory(project_root: Path) -> Path:
     deployment_dir = project_root / ".deployment"
     deployment_dir.mkdir(exist_ok=True)
 
-    # Create logs subdirectory
     logs_dir = deployment_dir / "logs"
     logs_dir.mkdir(exist_ok=True)
 
-    # Add to .gitignore if not already present
     gitignore_path = project_root / ".gitignore"
     gitignore_entry = ".deployment/"
 

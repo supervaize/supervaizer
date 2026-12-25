@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Workbench job pages: HITL form parsing, monitor, stop, status, console, history.
+"""Workbench job pages: monitor, stop, status, console, history.
 
 Calls go over HTTP on the real Cases and Jobs registries; template input is
 read from the recorded TemplateResponse call.
@@ -19,99 +19,10 @@ import pytest
 from jinja2 import Environment
 from pytest_mock import MockerFixture
 
-from supervaizer import ActionMethod, ActionMethods, CaseNodeUpdate, EntityStatus
+from supervaizer import ActionMethod, ActionMethods, CaseNodeUpdate
 from supervaizer.admin import workbench_routes
-from supervaizer.admin.workbench_routes import _normalize_hitl_form
 from supervaizer.contracts import ActionRequest, ActionResult
 from tests.workbench_rig import AGENT_NAME, JOB_ID, WorkbenchRig
-
-
-class TestNormalizeHitlForm:
-    def test_non_dict_gives_empty_form(self) -> None:
-        assert _normalize_hitl_form("not a form") == {}  # type: ignore[arg-type]
-
-    @pytest.mark.parametrize(
-        "form",
-        [
-            {"question": "Ok?"},
-            {"answer": "text"},
-            {"answer": {"fields": "nope"}},
-            {"answer": {}},
-            {"approved": {"type": "checkbox"}},
-        ],
-    )
-    def test_form_without_a_field_list_is_returned_as_is(
-        self, form: dict[str, Any]
-    ) -> None:
-        assert _normalize_hitl_form(form) == form
-
-    def test_fields_become_a_dict_keyed_by_name(self) -> None:
-        form = {
-            "answer": {
-                "fields": [
-                    {"name": "note", "description": "Your note", "required": True},
-                    {"name": "plain"},
-                ]
-            }
-        }
-        assert _normalize_hitl_form(form) == {
-            "note": {"type": "text", "label": "Your note", "required": True},
-            "plain": {"type": "text", "label": "plain", "required": False},
-        }
-
-    @pytest.mark.parametrize(
-        ("field_type", "expected"),
-        [
-            ("BooleanField", "checkbox"),
-            ("CharField", "text"),
-            ("TextField", "textarea"),
-            ("IntegerField", "number"),
-            ("ChoiceField", "select"),
-            ("SomethingElse", "text"),
-        ],
-    )
-    def test_field_type_maps_to_an_input_type(
-        self, field_type: str, expected: str
-    ) -> None:
-        form = {"answer": {"fields": [{"name": "f", "field_type": field_type}]}}
-        assert _normalize_hitl_form(form)["f"]["type"] == expected
-
-    def test_choice_field_keeps_its_choices_as_options(self) -> None:
-        form = {
-            "answer": {
-                "fields": [
-                    {"name": "c", "field_type": "ChoiceField", "choices": ["a", "b"]},
-                    {"name": "d", "field_type": "ChoiceField"},
-                    {"name": "e", "field_type": "CharField", "choices": ["x"]},
-                ]
-            }
-        }
-        result = _normalize_hitl_form(form)
-        assert result["c"]["options"] == ["a", "b"]
-        assert "options" not in result["d"]
-        assert "options" not in result["e"]
-
-    def test_entries_that_are_not_named_fields_are_skipped(self) -> None:
-        form = {
-            "answer": {"fields": ["junk", {"description": "no name"}, {"name": "ok"}]}
-        }
-        assert list(_normalize_hitl_form(form)) == ["ok"]
-
-
-def _await(rig: WorkbenchRig, *payloads: dict[str, Any] | None) -> None:
-    rig.case.status = EntityStatus.AWAITING
-    rig.case.updates = [
-        CaseNodeUpdate(name=f"u{i}", payload=p) for i, p in enumerate(payloads)
-    ]
-
-
-FORM = {
-    "supervaizer_form": {
-        "answer": {"fields": [{"name": "ok", "field_type": "BooleanField"}]}
-    }
-}
-DIALOG = {"supervaizer_dialog": {"title": "Pick one"}}
-NORMALIZED = {"ok": {"type": "checkbox", "label": "ok", "required": False}}
 
 
 class TestJobMonitor:
@@ -138,57 +49,8 @@ class TestJobMonitor:
         context = self.monitor(workbench)
         assert context["agent_slug"] == workbench.agent.slug
         assert context["job"] is workbench.job
-        assert context["has_human_answer"] is False
         [entry] = context["cases_data"]
-        assert entry == {"case": workbench.case, "hitl_form": None, "hitl_dialog": None}
-
-    def test_case_not_awaiting_has_no_hitl_data(self, workbench: WorkbenchRig) -> None:
-        workbench.case.updates = [CaseNodeUpdate(name="u", payload=FORM)]
-        [entry] = self.monitor(workbench)["cases_data"]
-        assert (entry["hitl_form"], entry["hitl_dialog"]) == (None, None)
-
-    def test_awaiting_case_shows_its_form_normalized(
-        self, workbench: WorkbenchRig
-    ) -> None:
-        _await(workbench, FORM)
-        [entry] = self.monitor(workbench)["cases_data"]
-        assert entry["hitl_form"] == NORMALIZED
-        assert entry["hitl_dialog"] is None
-
-    def test_awaiting_case_shows_its_dialog(self, workbench: WorkbenchRig) -> None:
-        _await(workbench, DIALOG)
-        [entry] = self.monitor(workbench)["cases_data"]
-        assert entry["hitl_dialog"] == {"title": "Pick one"}
-        assert entry["hitl_form"] is None
-
-    @pytest.mark.parametrize(
-        ("payloads", "expect_form"),
-        [([FORM, DIALOG], False), ([DIALOG, FORM], True)],
-    )
-    def test_latest_hitl_update_wins(
-        self, workbench: WorkbenchRig, payloads: list[dict[str, Any]], expect_form: bool
-    ) -> None:
-        _await(workbench, *payloads)
-        [entry] = self.monitor(workbench)["cases_data"]
-        assert (entry["hitl_form"] is not None) is expect_form
-        assert (entry["hitl_dialog"] is not None) is not expect_form
-
-    def test_scan_skips_later_updates_that_carry_no_hitl_data(
-        self, workbench: WorkbenchRig
-    ) -> None:
-        _await(workbench, FORM, None, {"other": 1})
-        [entry] = self.monitor(workbench)["cases_data"]
-        assert entry["hitl_form"] == NORMALIZED
-
-    def test_awaiting_case_without_hitl_updates_has_none(
-        self, workbench: WorkbenchRig
-    ) -> None:
-        _await(workbench, None, {"other": 1})
-        [entry] = self.monitor(workbench)["cases_data"]
-        assert (entry["hitl_form"], entry["hitl_dialog"]) == (None, None)
-
-    def test_human_answer_flag_stays_false(self, workbench: WorkbenchRig) -> None:
-        assert self.monitor(workbench)["has_human_answer"] is False
+        assert entry == {"case": workbench.case}
 
 
 class TestConsole:
