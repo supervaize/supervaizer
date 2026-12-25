@@ -194,10 +194,7 @@ def iter_modules(package: str) -> Iterator[ModuleType]:
         return
     base = Path(mod_file).parent
     for m in pkgutil.walk_packages([str(base)], prefix=mod.__name__ + "."):
-        try:
-            yield importlib.import_module(m.name)
-        except Exception:
-            pass
+        yield importlib.import_module(m.name)
 
 
 def escape_mdx_braces(text: str) -> str:
