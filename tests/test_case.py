@@ -5,8 +5,6 @@
 # https://mozilla.org/MPL/2.0/.
 
 
-from typing import Any
-
 import pytest
 from httpx import ConnectError
 from pytest_mock import MockerFixture
@@ -29,40 +27,8 @@ def test_case(
 @pytest.mark.asyncio
 async def test_case_start(
     account_fixture: Account,
-    respx_mock: Any,
     mocker: MockerFixture,
 ) -> None:
-    api_url = account_fixture.api_url
-    # mock the start case event response (example for reference only)
-    respx_mock.post(f"{api_url}/api/v1/ctrl-events/").respond(
-        status_code=200,
-        json={
-            "id": "01JPZGTY27KFR3Q5P9W2G6NY4E",
-            "name": "agent.case.start case:6be515d3-8f5d-4194-9043-146f17463ee4",
-            "source": "case:6be515d3-8f5d-4194-9043-146f17463ee4",
-            "account": "o34Z484gY9Nxz8axgTAdiH",
-            "event_type": "agent.case.start",
-            "details": {
-                "id": "6be515d3-8f5d-4194-9043-146f17463ee4",
-                "job_id": "job123",
-                "name": "New Case",
-                "account": {
-                    "name": "CUSTOMERFIRST",
-                    "id": "o34Z484gY9Nxz8axgTAdiH",
-                    "api_key": "zYx680h5.73IZfE7c1tPNr6rvdeNwV3IahI6VzHYj",
-                    "api_url": "https://ample-strong-coyote.ngrok-free.app",
-                },
-                "description": "Test Case Description",
-                "status": "in_progress",
-                "updates": [],
-            },
-            "created_at": "2025-03-22T18:11:25.896139Z",
-            "updated_at": "2025-03-22T18:11:25.896145Z",
-            "created_by": 1,
-            "updated_by": 1,
-        },
-    )
-
     mock_send_event = mocker.patch(
         "supervaizer.account_service.send_event",
         new=mocker.AsyncMock(return_value=None),
@@ -82,23 +48,12 @@ async def test_case_start(
 @pytest.mark.asyncio
 async def test_case_close(
     account_fixture: Account,
-    respx_mock: Any,
     case_fixture: Case,
     mocker: MockerFixture,
 ) -> None:
     case = case_fixture
     case_result = {"status": "success"}
     final_cost = 10.0
-
-    # simulate successful event update
-    respx_mock.post(f"{account_fixture.api_url}/api/v1/ctrl-events/").respond(
-        status_code=200,
-        json={
-            "details": {
-                "id": "6be515d3-8f5d-4194-9043-146f17463ee4",
-            }
-        },
-    )
 
     # Mock the account's send_event method to prevent actual API calls
     mock_send_event = mocker.patch(
@@ -117,7 +72,6 @@ async def test_case_close(
 @pytest.mark.asyncio
 async def test_case_close_without_final_cost(
     account_fixture: Account,
-    respx_mock: Any,
     case_fixture: Case,
     mocker: MockerFixture,
 ) -> None:
@@ -128,16 +82,6 @@ async def test_case_close_without_final_cost(
         CaseNodeUpdate(cost=3.0, payload={}),
     ]
     case_result = {"status": "success"}
-
-    # simulate successful event update
-    respx_mock.post(f"{account_fixture.api_url}/api/v1/ctrl-events/").respond(
-        status_code=200,
-        json={
-            "details": {
-                "id": "6be515d3-8f5d-4194-9043-146f17463ee4",
-            }
-        },
-    )
 
     # Mock the account's send_event method to prevent actual API calls
     mock_send_event = mocker.patch(

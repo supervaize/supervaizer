@@ -15,7 +15,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pytest_mock import MockerFixture
 
-import supervaizer.storage as storage_module
 from supervaizer import (
     Account,
     Agent,
@@ -50,20 +49,16 @@ def temp_db_path() -> Generator[str, None, None]:
         yield os.path.join(temp_dir, "test_entities.json")
 
 
+def clear_storage_singleton() -> None:
+    """Clear the instances dict that the singleton decorator keeps in its closure."""
+    for cell in StorageManager.__closure__:
+        if hasattr(cell.cell_contents, "clear"):
+            cell.cell_contents.clear()
+
+
 @pytest.fixture
 def storage_manager(temp_db_path: str) -> StorageManager:
-    # Clear the singleton instance to ensure fresh instance
-    # The singleton decorator creates a closure with instances dict
-    storage_get_instance = storage_module.StorageManager
-    if (
-        hasattr(storage_get_instance, "__closure__")
-        and storage_get_instance.__closure__
-    ):
-        # Clear the instances dict in the closure
-        for cell in storage_get_instance.__closure__:
-            if hasattr(cell.cell_contents, "clear"):
-                cell.cell_contents.clear()
-
+    clear_storage_singleton()
     storage = StorageManager(db_path=temp_db_path)
     storage.reset_storage()  # Ensure clean state
     return storage
@@ -402,25 +397,6 @@ def server_fixture(
         agents=[agent_fixture],
         api_key="test-api-key",
     )
-
-
-@pytest.fixture
-def parameters_fixture(
-    parameters_setup_fixture: ParametersSetup,
-) -> Annotated[ParametersSetup, "fixture"]:
-    result = ParametersSetup.from_list(
-        parameter_list=[
-            Parameter(name="parameter1", value="value1", is_environment=True),
-            Parameter(name="parameter2", value="value2", description="desc2"),
-        ]
-    )
-    assert result is not None
-    return result
-
-
-@pytest.fixture(autouse=True, scope="function")
-def reset_storage_manager_singleton_global():
-    storage_module.StorageManager._singleton_instance = None
 
 
 @pytest.fixture(autouse=True, scope="function")

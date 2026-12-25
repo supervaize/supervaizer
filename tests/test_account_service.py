@@ -19,7 +19,7 @@ from supervaizer.common import SvBaseModel
 from supervaizer.event import Event
 from supervaizer.server import Server
 
-from . import AUTH_ERROR_RESPONSE, WAKEUP_EVENT_RESPONSE
+from .mock_api_responses import AUTH_ERROR_RESPONSE, WAKEUP_EVENT_RESPONSE
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

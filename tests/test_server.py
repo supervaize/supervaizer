@@ -16,7 +16,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi import status
 from fastapi.testclient import TestClient
-from rich import inspect
 
 import supervaizer.server as server_module
 from supervaizer import Account, Server
@@ -28,8 +27,6 @@ from supervaizer.job import Job
 from supervaizer.lifecycle import EntityStatus
 from supervaizer.server_utils import ErrorType
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
-
-insp = inspect
 
 
 def _enable_workspace_authorization_eddsa(

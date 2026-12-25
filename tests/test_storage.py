@@ -25,17 +25,7 @@ from supervaizer.storage import (
     create_job_repository,
 )
 
-
-def _clear_storage_singleton() -> None:
-    """Clear StorageManager singleton so next StorageManager() gets a fresh instance."""
-    storage_get_instance = storage_module.StorageManager
-    if (
-        hasattr(storage_get_instance, "__closure__")
-        and storage_get_instance.__closure__
-    ):
-        for cell in storage_get_instance.__closure__:
-            if hasattr(cell.cell_contents, "clear"):
-                cell.cell_contents.clear()
+from .conftest import clear_storage_singleton
 
 
 class TestPersistenceOptional:
@@ -46,7 +36,7 @@ class TestPersistenceOptional:
     ) -> None:
         """With no env set, StorageManager() uses in-memory storage (no file)."""
         monkeypatch.setattr(storage_module, "PERSISTENCE_ENABLED", False)
-        _clear_storage_singleton()
+        clear_storage_singleton()
 
         storage = StorageManager()
 
@@ -61,7 +51,7 @@ class TestPersistenceOptional:
         """With SUPERVAIZER_PERSISTENCE=true, StorageManager() uses file storage."""
         monkeypatch.setattr(storage_module, "PERSISTENCE_ENABLED", True)
         monkeypatch.setattr(storage_module, "DATA_STORAGE_PATH", str(tmp_path / "data"))
-        _clear_storage_singleton()
+        clear_storage_singleton()
 
         storage = StorageManager()
 
@@ -75,7 +65,7 @@ class TestPersistenceOptional:
     ) -> None:
         """Explicit db_path=... always uses file storage, regardless of env."""
         monkeypatch.setattr(storage_module, "PERSISTENCE_ENABLED", False)
-        _clear_storage_singleton()
+        clear_storage_singleton()
 
         storage = StorageManager(db_path=temp_db_path)
 
@@ -88,7 +78,7 @@ class TestPersistenceOptional:
     ) -> None:
         """Explicit db_path=':memory:' uses in-memory storage."""
         monkeypatch.setattr(storage_module, "PERSISTENCE_ENABLED", True)
-        _clear_storage_singleton()
+        clear_storage_singleton()
 
         storage = StorageManager(db_path=":memory:")
 

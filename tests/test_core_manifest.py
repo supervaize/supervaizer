@@ -22,7 +22,7 @@ from supervaizer.account_service import send_event_sync
 from supervaizer.event import Event
 from supervaizer.server import Server
 
-from . import WAKEUP_EVENT_RESPONSE
+from .mock_api_responses import WAKEUP_EVENT_RESPONSE
 
 PACKAGE_DIR = Path(__file__).parent.parent / "src" / "supervaizer"
 MANIFEST = tomllib.loads((PACKAGE_DIR / "core_manifest.toml").read_text())
