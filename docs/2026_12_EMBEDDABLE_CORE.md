@@ -18,15 +18,11 @@ Every listed module follows these rules:
 
 Core modules log through `supervaizer.logging_interface.log`. The default backend is the standard library `logging` module (logger `supervaizer`). Messages use `{}` placeholders, as with loguru.
 
-`import supervaizer` installs the loguru backend (`supervaizer.logging_loguru`). Server installs log exactly as before. A program that embeds the core calls `set_log_backend` to use its own logger.
+`import supervaizer` installs the loguru backend (`supervaizer.logging_loguru`). A program that embeds the core calls `set_log_backend` to use its own logger.
 
 `configure_controller_logging` is server only: it replaces the sinks of the loguru backend. With the standard library backend it raises `RuntimeError` and changes nothing. `log.add` and `log.remove` also exist only on the loguru backend.
 
 A host with the loguru backend that does not call `configure_controller_logging` keeps the loguru default sink, and it must replace that sink with its own that sets `diagnose=False`, or an error trace can print decrypted parameter values.
-
-## JSON decoding
-
-`ApiSuccess` decodes a string `detail` with the standard library `json.loads`. The SDK no longer depends on `demjson3`. Numbers follow standard JSON, so `0.30000000000000004` is a `float`. A string that is not valid JSON raises `json.JSONDecodeError`.
 
 ## A2A package
 
@@ -72,7 +68,7 @@ A host that keeps answers calls `prepare_json_rpc` (same module and arguments as
 Dispatch publishes one `supervaizer.effect` event after each action. A `Controller` sends it to `event_sink`, any object with `publish(event, data)`.
 
 - `Server` uses a `SubscriberEventSink` that feeds the `/a2a/events` SSE stream. `app.state.event_subscribers` is the same set.
-- A `Controller` with **no sink** drops the event, adds one to `controller.dropped_event_count` and logs one WARNING at the first drop. Nothing is silent, and nothing fails: the action result already carries the same `effects`. A sink that raises makes the action answer `Action handler failed`, as before.
+- A `Controller` with **no sink** drops the event, adds one to `controller.dropped_event_count` and logs one WARNING at the first drop. Nothing is silent, and nothing fails: the action result already carries the same `effects`. A sink that raises makes the action answer `Action handler failed`.
 - `SubscriberEventSink` also works without FastAPI: pass it as `event_sink`, then use `subscribe_events(controller)` or `stream_events(controller)`.
 
 ## No side effects at import
@@ -80,12 +76,12 @@ Dispatch publishes one `supervaizer.effect` event after each action. A `Controll
 The listed modules change no global state at import:
 
 - `account_service` and `context` build their shared `httpx` clients on first use and register the `atexit` close hook then. `account_service._httpx_client`, `account_service._sync_httpx_client` and `context._sync_httpx_client` stay module attributes: the first access builds the client.
-- `account_service` sets the `httpx` logger to `DEBUG` at import only when `logging_interface.is_server_install()` is true. `import supervaizer` sets that flag (`mark_server_install`, called by `install_loguru_backend`). A vendored copy has its own `logging_interface` and never sets it, so it changes no logger level. Server installs keep the same logs: the level is set exactly when `account_service` is imported, as before.
+- `account_service` sets the `httpx` logger to `DEBUG` at import only when `logging_interface.is_server_install()` is true. `import supervaizer` sets that flag (`mark_server_install`, called by `install_loguru_backend`). A vendored copy has its own `logging_interface` and never sets it, so it changes no logger level. In a server install, the level is set when `account_service` is imported.
 - The lazy clients are built under a lock, so threads that send their first event together share one client.
 
 ## Chat agents
 
-`chat.py` is in the manifest: the chat models, `ChatReply` and the helpers `read_chat_message`, `read_chat_stop` and `chat_busy_result`. The events are in `event.py` and the senders are on `Account`. A copy that was made before this change must copy the manifest again. See [Chat agents](2026_12_CHAT_AGENTS.md).
+`chat.py` is in the manifest: the chat models, `ChatReply` and the helpers `read_chat_message`, `read_chat_stop` and `chat_busy_result`. The events are in `event.py` and the senders are on `Account`. See [Chat agents](2026_12_CHAT_AGENTS.md).
 
 ## Dial-out
 
