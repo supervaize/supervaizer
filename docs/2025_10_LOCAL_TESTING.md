@@ -47,7 +47,7 @@ The generated `docker-compose.yml` sets the container environment at runtime. No
 
 - `SUPERVAIZER_ENVIRONMENT`, `SUPERVAIZER_HOST=0.0.0.0`, `SUPERVAIZER_PORT` (from `--port`), `SUPERVAIZER_LOG_LEVEL` (host value, else `INFO`)
 - The controller secrets above
-- Host values, when set, of `SUPERVAIZE_API_KEY`, `SUPERVAIZE_WORKSPACE_ID`, `SUPERVAIZE_API_URL`, `SUPERVAIZER_PUBLIC_URL`, `SUPERVAIZER_SERVER_ID`, and every `SUPERVAIZER_WORKSPACE_AUTH_*` variable. A Studio-registered v2 controller needs the workspace authorization variables to start.
+- Host values, when set, of `SUPERVAIZE_API_KEY`, `SUPERVAIZE_WORKSPACE_ID`, `SUPERVAIZE_API_URL`, `SUPERVAIZER_PUBLIC_URL`, `SUPERVAIZER_SERVER_ID`, and every `SUPERVAIZER_WORKSPACE_AUTH_*` variable. A controller registered with a Studio other than production needs the workspace authorization variables to start.
 
 The values are copied when the file is generated: re-run the command after you change them. The file holds credentials, so it is written with mode `600`, and the port is published on `127.0.0.1` only.
 
