@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components/field_renderer.html" import render_field, render_parameter_field, render_hitl_field %}
+{% from "components/field_renderer.html" import render_parameter_field %}
 
 {% block title %}Workbench — {{ agent.name }} — Supervaizer Admin{% endblock %}
 
@@ -125,18 +125,6 @@
             x-cloak
         >
             <div class="px-6 py-5">
-                {# Job fields form #}
-                {% if job_fields %}
-                <div class="mb-5" id="fields-form">
-                    <h4 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">Job Parameters</h4>
-                    <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
-                        {% for field in job_fields %}
-                        {{ render_field(field, prefix="field_") }}
-                        {% endfor %}
-                    </div>
-                </div>
-                {% endif %}
-
                 {# Action buttons — Start/Stop go through POST /a2a, not workbench routes #}
                 <div class="flex items-center gap-3 flex-wrap" id="job-control-buttons">
                     <div id="workbench-errors" class="w-full hidden">
@@ -308,13 +296,6 @@
                             class="px-3 py-1 text-xs font-medium border rounded-r-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 cursor-pointer transition-colors duration-150"
                         >Errors</button>
                     </div>
-                    <div class="w-px h-4 bg-gray-300"></div>
-                    <button
-                        hx-get="/manage/agents/{{ agent_slug }}/workbench/console/clear"
-                        hx-target="#console-log-container"
-                        hx-swap="innerHTML"
-                        class="text-xs text-gray-500 hover:text-gray-700 cursor-pointer transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 rounded px-1"
-                    >Clear</button>
                 </div>
             </div>
         </div>
@@ -348,7 +329,7 @@
 </div>{# end workbenchPage #}
 
 {# ── Workbench JS ────────────────────────────────────────────────── #}
-<script src="/manage/static/js/workbench-form.js?v=15"></script>
+<script src="/manage/static/js/workbench-form.js?v=16"></script>
 <script>
     function applyConsoleFilter() {
         var container = document.getElementById('console-log-container');
@@ -360,12 +341,6 @@
             else if (filter === 'events') { el.style.display = el.dataset.level === 'event' ? '' : 'none'; }
         });
     }
-    // Re-apply after HTMX swaps new log entries
-    document.addEventListener('htmx:afterSwap', function(e) {
-        if (e.detail.target && e.detail.target.id === 'console-log-container') {
-            applyConsoleFilter();
-        }
-    });
 </script>
 
 <script>
@@ -391,8 +366,6 @@
                 this.$nextTick(() => {
                     window.workbenchForm = new WorkbenchForm({
                         agentSlug: this.agentSlug,
-                        startUrl: '/manage/agents/{{ agent_slug }}/workbench/start',
-                        stopUrl: '/manage/agents/{{ agent_slug }}/workbench/stop',
                         monitorContainerId: 'monitor-container',
                         monitorUrl: '/manage/agents/{{ agent_slug }}/workbench/jobs/',
                         errorsContainerId: 'workbench-errors',
