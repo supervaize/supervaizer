@@ -12,7 +12,6 @@ import time
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi import status
 from fastapi.testclient import TestClient
@@ -28,28 +27,9 @@ from supervaizer.lifecycle import EntityStatus
 from supervaizer.server_utils import ErrorType
 from supervaizer.workspace_authorization import WORKSPACE_AUTHORIZATION_HEADER
 
-
-def _enable_workspace_authorization_eddsa(
-    server: Server,
-) -> ed25519.Ed25519PrivateKey:
-    key = ed25519.Ed25519PrivateKey.generate()
-    public_key_pem = (
-        key
-        .public_key()
-        .public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        .decode("utf-8")
-    )
-    server.workspace_authorization = WorkspaceAuthorizationSettings(
-        enabled=True,
-        issuer="https://studio.example.test",
-        public_key_pem=public_key_pem,
-        leeway_seconds=0,
-    )
-    server.agents[0].server_agent_id = "studio-agent-1"
-    return key
+from .test_a2a import (
+    _enable_workspace_authorization_eddsa,  # pyright: ignore[reportPrivateUsage]
+)
 
 
 def _workspace_authorization_eddsa_token(
@@ -763,355 +743,336 @@ def test_server_registration_info(server_fixture: Server) -> None:
 
 
 class TestServerLocalMode:
-    def test_local_mode_injects_hello_world_agent(self, agent_fixture: Agent) -> None:
+    def test_local_mode_injects_hello_world_agent(
+        self, monkeypatch: pytest.MonkeyPatch, agent_fixture: Agent
+    ) -> None:
         """When SUPERVAIZER_LOCAL_MODE=true, Hello World agent is prepended."""
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        try:
-            server = Server(
-                agents=[agent_fixture],
-                host="localhost",
-                port=8002,
-                environment="test",
-                api_key="test-key",
-            )
-            assert len(server.agents) == 2
-            assert server.agents[0].name == "Hello World AI Agent"
-            assert server.agents[1].name == agent_fixture.name
-            assert server.agents[0].registration is not None
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        server = Server(
+            agents=[agent_fixture],
+            host="localhost",
+            port=8002,
+            environment="test",
+            api_key="test-key",
+        )
+        assert len(server.agents) == 2
+        assert server.agents[0].name == "Hello World AI Agent"
+        assert server.agents[1].name == agent_fixture.name
+        assert server.agents[0].registration is not None
 
-    def test_local_mode_registers_hello_world_v2_handlers(self) -> None:
+    def test_local_mode_registers_hello_world_v2_handlers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The built-in Hello World agent works through the v2 A2A surface/action path."""
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        try:
-            server = Server(
-                agents=[],
-                host="localhost",
-                port=8002,
-                environment="test",
-                api_key="test-key",
-            )
-            agent_slug = server.agents[0].slug
-            client = TestClient(server.app)
-            key = _enable_workspace_authorization_eddsa(server)
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        server = Server(
+            agents=[],
+            host="localhost",
+            port=8002,
+            environment="test",
+            api_key="test-key",
+        )
+        agent_slug = server.agents[0].slug
+        client = TestClient(server.app)
+        key = _enable_workspace_authorization_eddsa(server)
 
-            card_response = client.get(f"/.well-known/agents/{agent_slug}_agent.json")
-            assert card_response.status_code == 200
-            assert (
-                card_response.json()["supervaizer"]["a2a"]["controller_url"] == "/a2a"
-            )
-            capabilities = card_response.json()["supervaizer"]["capabilities"]
-            assert "case.step.awaiting" in capabilities["surfaces"]
-            assert "mission.agent.resource.hello_messages" in capabilities["surfaces"]
-            action_ids = [action["id"] for action in capabilities["actions"]]
-            assert "job.sync" in action_ids
-            assert "step.awaiting.submit" in action_ids
-            assert "resource.hello_messages.list" in action_ids
+        card_response = client.get(f"/.well-known/agents/{agent_slug}_agent.json")
+        assert card_response.status_code == 200
+        assert card_response.json()["supervaizer"]["a2a"]["controller_url"] == "/a2a"
+        capabilities = card_response.json()["supervaizer"]["capabilities"]
+        assert "case.step.awaiting" in capabilities["surfaces"]
+        assert "mission.agent.resource.hello_messages" in capabilities["surfaces"]
+        action_ids = [action["id"] for action in capabilities["actions"]]
+        assert "job.sync" in action_ids
+        assert "step.awaiting.submit" in action_ids
+        assert "resource.hello_messages.list" in action_ids
 
-            surface_response = client.post(
-                "/a2a",
-                headers=_a2a_workspace_headers(
-                    server,
-                    key,
-                    agent_slug=agent_slug,
-                    scopes=["supervaizer/surface.load", "job.start"],
-                ),
-                json={
-                    "jsonrpc": "2.0",
-                    "id": "surface-1",
-                    "method": "supervaizer/surface.load",
-                    "params": {
-                        "request_id": "surface-1",
-                        "actor": {"user_id": "user-1"},
-                        "workspace": {"id": "workspace-1"},
-                        "mission_id": "mission-1",
-                        "agent_slug": agent_slug,
-                        "surface": "job.start",
-                        "input": {},
-                        "draft_session_id": "draft-1",
-                    },
+        surface_response = client.post(
+            "/a2a",
+            headers=_a2a_workspace_headers(
+                server,
+                key,
+                agent_slug=agent_slug,
+                scopes=["supervaizer/surface.load", "job.start"],
+            ),
+            json={
+                "jsonrpc": "2.0",
+                "id": "surface-1",
+                "method": "supervaizer/surface.load",
+                "params": {
+                    "request_id": "surface-1",
+                    "actor": {"user_id": "user-1"},
+                    "workspace": {"id": "workspace-1"},
+                    "mission_id": "mission-1",
+                    "agent_slug": agent_slug,
+                    "surface": "job.start",
+                    "input": {},
+                    "draft_session_id": "draft-1",
                 },
-            )
-            assert surface_response.status_code == 200
-            assert (
-                surface_response.json()["result"]["document"]["submit"]["action"]
-                == "job.start"
-            )
+            },
+        )
+        assert surface_response.status_code == 200
+        assert (
+            surface_response.json()["result"]["document"]["submit"]["action"]
+            == "job.start"
+        )
 
-            action_response = client.post(
-                "/a2a",
-                headers=_a2a_workspace_headers(
-                    server,
-                    key,
-                    agent_slug=agent_slug,
-                    scopes=["supervaizer/action.invoke", "job.start.preview"],
-                ),
-                json={
-                    "jsonrpc": "2.0",
-                    "id": "action-1",
-                    "method": "supervaizer/action.invoke",
-                    "params": {
-                        "request_id": "action-1",
-                        "actor": {"user_id": "user-1"},
-                        "workspace": {"id": "workspace-1"},
-                        "mission_id": "mission-1",
-                        "agent_slug": agent_slug,
-                        "surface": "job.start",
-                        "action": "job.start.preview",
-                        "input": {"count": 0},
-                    },
+        action_response = client.post(
+            "/a2a",
+            headers=_a2a_workspace_headers(
+                server,
+                key,
+                agent_slug=agent_slug,
+                scopes=["supervaizer/action.invoke", "job.start.preview"],
+            ),
+            json={
+                "jsonrpc": "2.0",
+                "id": "action-1",
+                "method": "supervaizer/action.invoke",
+                "params": {
+                    "request_id": "action-1",
+                    "actor": {"user_id": "user-1"},
+                    "workspace": {"id": "workspace-1"},
+                    "mission_id": "mission-1",
+                    "agent_slug": agent_slug,
+                    "surface": "job.start",
+                    "action": "job.start.preview",
+                    "input": {"count": 0},
                 },
-            )
-            assert action_response.status_code == 200
-            assert (
-                action_response.json()["result"]["effects"][0]["type"]
-                == "job.start.previewed"
-            )
+            },
+        )
+        assert action_response.status_code == 200
+        assert (
+            action_response.json()["result"]["effects"][0]["type"]
+            == "job.start.previewed"
+        )
 
-            resource_response = client.post(
-                "/a2a",
-                headers=_a2a_workspace_headers(
-                    server,
-                    key,
-                    agent_slug=agent_slug,
-                    scopes=[
-                        "supervaizer/action.invoke",
-                        "resource.hello_messages.list",
-                    ],
-                ),
-                json={
-                    "jsonrpc": "2.0",
-                    "id": "resource-1",
-                    "method": "supervaizer/action.invoke",
-                    "params": {
-                        "request_id": "resource-1",
-                        "actor": {"user_id": "user-1"},
-                        "workspace": {"id": "workspace-1"},
-                        "mission_id": "mission-1",
-                        "agent_slug": agent_slug,
-                        "surface": "mission.agent.resource.hello_messages",
-                        "action": "resource.hello_messages.list",
-                        "input": {},
-                    },
+        resource_response = client.post(
+            "/a2a",
+            headers=_a2a_workspace_headers(
+                server,
+                key,
+                agent_slug=agent_slug,
+                scopes=[
+                    "supervaizer/action.invoke",
+                    "resource.hello_messages.list",
+                ],
+            ),
+            json={
+                "jsonrpc": "2.0",
+                "id": "resource-1",
+                "method": "supervaizer/action.invoke",
+                "params": {
+                    "request_id": "resource-1",
+                    "actor": {"user_id": "user-1"},
+                    "workspace": {"id": "workspace-1"},
+                    "mission_id": "mission-1",
+                    "agent_slug": agent_slug,
+                    "surface": "mission.agent.resource.hello_messages",
+                    "action": "resource.hello_messages.list",
+                    "input": {},
                 },
-            )
-            assert resource_response.status_code == 200
-            resource_result = resource_response.json()["result"]
-            assert resource_result["effects"][0]["type"] == "resource.listed"
-            assert resource_result["effects"][0]["resource"] == "hello_messages"
+            },
+        )
+        assert resource_response.status_code == 200
+        resource_result = resource_response.json()["result"]
+        assert resource_result["effects"][0]["type"] == "resource.listed"
+        assert resource_result["effects"][0]["resource"] == "hello_messages"
 
-            start_response = client.post(
-                "/a2a",
-                headers=_a2a_workspace_headers(
-                    server,
-                    key,
-                    agent_slug=agent_slug,
-                    scopes=["supervaizer/action.invoke", "job.start"],
-                ),
-                json={
-                    "jsonrpc": "2.0",
-                    "id": "start-1",
-                    "method": "supervaizer/action.invoke",
-                    "params": {
-                        "request_id": "start-1",
-                        "actor": {"user_id": "user-1"},
-                        "workspace": {"id": "workspace-1"},
-                        "mission_id": "mission-1",
-                        "agent_slug": agent_slug,
-                        "surface": "job.start",
-                        "action": "job.start",
-                        "input": {"count": 1, "enable_human_review": True},
-                        "job_id": "job-1",
-                    },
+        start_response = client.post(
+            "/a2a",
+            headers=_a2a_workspace_headers(
+                server,
+                key,
+                agent_slug=agent_slug,
+                scopes=["supervaizer/action.invoke", "job.start"],
+            ),
+            json={
+                "jsonrpc": "2.0",
+                "id": "start-1",
+                "method": "supervaizer/action.invoke",
+                "params": {
+                    "request_id": "start-1",
+                    "actor": {"user_id": "user-1"},
+                    "workspace": {"id": "workspace-1"},
+                    "mission_id": "mission-1",
+                    "agent_slug": agent_slug,
+                    "surface": "job.start",
+                    "action": "job.start",
+                    "input": {"count": 1, "enable_human_review": True},
+                    "job_id": "job-1",
                 },
-            )
-            assert start_response.status_code == 200
-            start_result = start_response.json()["result"]
-            assert start_result["effects"][0]["status"] == "awaiting"
-            step = start_result["job_state"]["cases"][0]["steps"][0]
-            assert step["status"] == "awaiting"
-            assert step["awaiting"]["surface"] == "case.step.awaiting"
+            },
+        )
+        assert start_response.status_code == 200
+        start_result = start_response.json()["result"]
+        assert start_result["effects"][0]["status"] == "awaiting"
+        step = start_result["job_state"]["cases"][0]["steps"][0]
+        assert step["status"] == "awaiting"
+        assert step["awaiting"]["surface"] == "case.step.awaiting"
 
-            awaiting_surface_response = client.post(
-                "/a2a",
-                headers=_a2a_workspace_headers(
-                    server,
-                    key,
-                    agent_slug=agent_slug,
-                    scopes=["supervaizer/surface.load", "case.step.awaiting"],
-                ),
-                json={
-                    "jsonrpc": "2.0",
-                    "id": "awaiting-surface-1",
-                    "method": "supervaizer/surface.load",
-                    "params": {
-                        "request_id": "awaiting-surface-1",
-                        "actor": {"user_id": "user-1"},
-                        "workspace": {"id": "workspace-1"},
-                        "mission_id": "mission-1",
-                        "agent_slug": agent_slug,
-                        "surface": "case.step.awaiting",
-                        "input": {},
-                        "job_id": "job-1",
-                        "case_id": "hello-review-1",
-                        "step_id": "human-review",
-                    },
+        awaiting_surface_response = client.post(
+            "/a2a",
+            headers=_a2a_workspace_headers(
+                server,
+                key,
+                agent_slug=agent_slug,
+                scopes=["supervaizer/surface.load", "case.step.awaiting"],
+            ),
+            json={
+                "jsonrpc": "2.0",
+                "id": "awaiting-surface-1",
+                "method": "supervaizer/surface.load",
+                "params": {
+                    "request_id": "awaiting-surface-1",
+                    "actor": {"user_id": "user-1"},
+                    "workspace": {"id": "workspace-1"},
+                    "mission_id": "mission-1",
+                    "agent_slug": agent_slug,
+                    "surface": "case.step.awaiting",
+                    "input": {},
+                    "job_id": "job-1",
+                    "case_id": "hello-review-1",
+                    "step_id": "human-review",
                 },
-            )
-            assert awaiting_surface_response.status_code == 200
-            assert (
-                awaiting_surface_response.json()["result"]["document"]["submit"][
-                    "action"
-                ]
-                == "step.awaiting.submit"
-            )
+            },
+        )
+        assert awaiting_surface_response.status_code == 200
+        assert (
+            awaiting_surface_response.json()["result"]["document"]["submit"]["action"]
+            == "step.awaiting.submit"
+        )
 
-            submit_response = client.post(
-                "/a2a",
-                headers=_a2a_workspace_headers(
-                    server,
-                    key,
-                    agent_slug=agent_slug,
-                    scopes=["supervaizer/action.invoke", "step.awaiting.submit"],
-                ),
-                json={
-                    "jsonrpc": "2.0",
-                    "id": "submit-1",
-                    "method": "supervaizer/action.invoke",
-                    "params": {
-                        "request_id": "submit-1",
-                        "actor": {"user_id": "user-1"},
-                        "workspace": {"id": "workspace-1"},
-                        "mission_id": "mission-1",
-                        "agent_slug": agent_slug,
-                        "surface": "case.step.awaiting",
-                        "action": "step.awaiting.submit",
-                        "input": {"response_data": {"approved": True}},
-                        "job_id": "job-1",
-                        "case_id": "hello-review-1",
-                        "step_id": "human-review",
-                    },
+        submit_response = client.post(
+            "/a2a",
+            headers=_a2a_workspace_headers(
+                server,
+                key,
+                agent_slug=agent_slug,
+                scopes=["supervaizer/action.invoke", "step.awaiting.submit"],
+            ),
+            json={
+                "jsonrpc": "2.0",
+                "id": "submit-1",
+                "method": "supervaizer/action.invoke",
+                "params": {
+                    "request_id": "submit-1",
+                    "actor": {"user_id": "user-1"},
+                    "workspace": {"id": "workspace-1"},
+                    "mission_id": "mission-1",
+                    "agent_slug": agent_slug,
+                    "surface": "case.step.awaiting",
+                    "action": "step.awaiting.submit",
+                    "input": {"response_data": {"approved": True}},
+                    "job_id": "job-1",
+                    "case_id": "hello-review-1",
+                    "step_id": "human-review",
                 },
-            )
-            assert submit_response.status_code == 200
-            submit_result = submit_response.json()["result"]
-            assert submit_result["effects"][0]["type"] == "step.awaiting.submitted"
-            assert submit_result["job_state"]["job"]["status"] == "completed"
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
+            },
+        )
+        assert submit_response.status_code == 200
+        submit_result = submit_response.json()["result"]
+        assert submit_result["effects"][0]["type"] == "step.awaiting.submitted"
+        assert submit_result["job_state"]["job"]["status"] == "completed"
 
     def test_local_mode_skips_hello_world_when_disabled(
-        self, agent_fixture: Agent
+        self, monkeypatch: pytest.MonkeyPatch, agent_fixture: Agent
     ) -> None:
         """When SUPERVAIZER_DISABLE_HELLO_WORLD=true, Hello World is not injected."""
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        os.environ["SUPERVAIZER_DISABLE_HELLO_WORLD"] = "true"
-        try:
-            server = Server(
-                agents=[agent_fixture],
-                host="localhost",
-                port=8002,
-                environment="test",
-                api_key="test-key",
-            )
-            assert len(server.agents) == 1
-            assert server.agents[0].name == agent_fixture.name
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
-            del os.environ["SUPERVAIZER_DISABLE_HELLO_WORLD"]
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        monkeypatch.setenv("SUPERVAIZER_DISABLE_HELLO_WORLD", "true")
+        server = Server(
+            agents=[agent_fixture],
+            host="localhost",
+            port=8002,
+            environment="test",
+            api_key="test-key",
+        )
+        assert len(server.agents) == 1
+        assert server.agents[0].name == agent_fixture.name
 
-    def test_local_mode_skips_duplicate_hello_world(self) -> None:
+    def test_local_mode_skips_duplicate_hello_world(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """If user already has an agent with Hello World slug, skip injection."""
         from supervaizer.examples.local_server import get_default_local_agent
 
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        try:
-            hw_agent = get_default_local_agent()
-            server = Server(
-                agents=[hw_agent],
-                host="localhost",
-                port=8002,
-                environment="test",
-                api_key="test-key",
-            )
-            assert len(server.agents) == 1
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        hw_agent = get_default_local_agent()
+        server = Server(
+            agents=[hw_agent],
+            host="localhost",
+            port=8002,
+            environment="test",
+            api_key="test-key",
+        )
+        assert len(server.agents) == 1
 
     def test_local_mode_forces_supervisor_account_none(
-        self, agent_fixture: Agent, account_fixture: Any
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        agent_fixture: Agent,
+        account_fixture: Any,
     ) -> None:
         """When local mode is on, supervisor_account is forced to None."""
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        try:
-            server = Server(
-                agents=[agent_fixture],
-                supervisor_account=account_fixture,
-                host="localhost",
-                port=8002,
-                environment="test",
-                api_key="test-key",
-            )
-            assert server.supervisor_account is None
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        server = Server(
+            agents=[agent_fixture],
+            supervisor_account=account_fixture,
+            host="localhost",
+            port=8002,
+            environment="test",
+            api_key="test-key",
+        )
+        assert server.supervisor_account is None
 
     def test_local_mode_defaults_api_key_to_local_dev(
-        self, agent_fixture: Agent
+        self, monkeypatch: pytest.MonkeyPatch, agent_fixture: Agent
     ) -> None:
         """In local mode without SUPERVAIZER_API_KEY env var, default to 'local-dev'."""
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        old_key = os.environ.pop("SUPERVAIZER_API_KEY", None)
-        try:
-            server = Server(
-                agents=[agent_fixture],
-                host="localhost",
-                port=8002,
-                environment="test",
-            )
-            assert server.api_key == "local-dev"
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
-            if old_key is not None:
-                os.environ["SUPERVAIZER_API_KEY"] = old_key
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        monkeypatch.delenv("SUPERVAIZER_API_KEY", raising=False)
+        server = Server(
+            agents=[agent_fixture],
+            host="localhost",
+            port=8002,
+            environment="test",
+        )
+        assert server.api_key == "local-dev"
 
-    def test_local_mode_deploys_agent_routes(self, agent_fixture: Agent) -> None:
+    def test_local_mode_deploys_agent_routes(
+        self, monkeypatch: pytest.MonkeyPatch, agent_fixture: Agent
+    ) -> None:
         """In local mode, agent routes are deployed even without supervisor_account."""
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        try:
-            server = Server(
-                agents=[agent_fixture],
-                host="localhost",
-                port=8002,
-                environment="test",
-                api_key="test-key",
-            )
-            client = TestClient(server.app)
-            response = client.get(f"/api/supervaizer{agent_fixture.path}/")
-            assert response.status_code != 404
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        server = Server(
+            agents=[agent_fixture],
+            host="localhost",
+            port=8002,
+            environment="test",
+            api_key="test-key",
+        )
+        client = TestClient(server.app)
+        response = client.get(f"/api/supervaizer{agent_fixture.path}/")
+        assert response.status_code != 404
 
-    def test_local_mode_empty_server_still_starts(self) -> None:
+    def test_local_mode_empty_server_still_starts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Local mode with Hello World disabled and no agents starts an empty server."""
-        os.environ["SUPERVAIZER_LOCAL_MODE"] = "true"
-        os.environ["SUPERVAIZER_DISABLE_HELLO_WORLD"] = "true"
-        try:
-            server = Server(
-                agents=[],
-                host="localhost",
-                port=8002,
-                environment="test",
-                api_key="test-key",
-            )
-            assert len(server.agents) == 0
-            client = TestClient(server.app)
-            response = client.get("/manage/")
-            assert response.status_code != 404
-        finally:
-            del os.environ["SUPERVAIZER_LOCAL_MODE"]
-            del os.environ["SUPERVAIZER_DISABLE_HELLO_WORLD"]
+        monkeypatch.setenv("SUPERVAIZER_LOCAL_MODE", "true")
+        monkeypatch.setenv("SUPERVAIZER_DISABLE_HELLO_WORLD", "true")
+        server = Server(
+            agents=[],
+            host="localhost",
+            port=8002,
+            environment="test",
+            api_key="test-key",
+        )
+        assert len(server.agents) == 0
+        client = TestClient(server.app)
+        response = client.get("/manage/")
+        assert response.status_code != 404
 
     def test_non_local_mode_unchanged(self, agent_fixture: Agent) -> None:
         """Without local mode, Server behaves as before (no Hello World injection)."""

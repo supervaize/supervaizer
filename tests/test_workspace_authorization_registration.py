@@ -55,22 +55,16 @@ def test_unregistered_agent_reports_authorization_error(agent: SimpleNamespace) 
         _expected_agent_id(agent)
 
     assert raised.value.code == "workspace_authorization_agent_not_registered"
+    assert str(raised.value) == (
+        "Workspace authorization requires the Studio agent id from registration, "
+        "but this agent has not been linked to Studio"
+    )
 
 
 def test_registered_agent_uses_its_server_identifier() -> None:
     agent = SimpleNamespace(server_agent_id="server-agent-1")
 
     assert _expected_agent_id(agent) == "server-agent-1"
-
-
-def test_unregistered_agent_error_explains_missing_studio_link() -> None:
-    with pytest.raises(WorkspaceAuthorizationError) as raised:
-        _expected_agent_id(SimpleNamespace(server_agent_id=None))
-
-    assert str(raised.value) == (
-        "Workspace authorization requires the Studio agent id from registration, "
-        "but this agent has not been linked to Studio"
-    )
 
 
 def test_missing_scopes_error_lists_each_missing_scope_in_request_order() -> None:
@@ -324,6 +318,9 @@ def test_jwks_rejects_missing_or_non_string_key_id(key_id: object) -> None:
         )
 
     assert raised.value.code == "workspace_authorization_missing_kid"
+    assert str(raised.value) == (
+        "Workspace authorization token header must include kid for JWKS"
+    )
 
 
 def test_jwks_fetch_has_a_five_second_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
