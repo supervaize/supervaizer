@@ -383,6 +383,27 @@ def add_header(page_name: str) -> list[str]:
     return out
 
 
+class TypeEncoder(json.JSONEncoder):
+    """Write a type object as its name."""
+
+    def default(self, obj: Any) -> Any:
+        if isinstance(obj, type):
+            return obj.__name__
+        return super().default(obj)
+
+
+def _model_config(model: type[BaseModel]) -> dict[str, Any]:
+    return dict(model.model_config)
+
+
+def _schema_examples(config: dict[str, Any]) -> list[Any]:
+    return config.get("json_schema_extra", {}).get("examples", [])
+
+
+def _json_block(example: Any) -> list[str]:
+    return ["```json\n", json.dumps(example, indent=2, cls=TypeEncoder), "\n```\n"]
+
+
 def generate_model_docs() -> None:
     # Get the supervaizer version
     try:
@@ -399,23 +420,12 @@ def generate_model_docs() -> None:
     models_by_group: dict[str, list[type[BaseModel] | type]] = {}
     seen = set()
 
-    # Track all generated slugs across all files for link validation
-    all_slugs: dict[str, set[str]] = {}
-
     for mod in iter_modules(PACKAGE):
         for name, obj in inspect.getmembers(mod, inspect.isclass):
             if obj in seen or obj.__module__.startswith("pydantic"):
                 continue
             if issubclass(obj, BaseModel):
-                # Get the reference_group from model_config
-                # Try different ways to access model_config
-                model_config = getattr(obj, "model_config", {})
-                if not model_config:
-                    # Try accessing it as a class attribute
-                    model_config = getattr(obj, "__dict__", {}).get("model_config", {})
-                if not model_config:
-                    # Try accessing it from the class itself
-                    model_config = getattr(type(obj), "model_config", {})
+                model_config = _model_config(obj)
                 # Check for both reference_group and documentation fields
                 reference_group = model_config.get(
                     "reference_group", model_config.get("documentation", "extra")
@@ -431,17 +441,7 @@ def generate_model_docs() -> None:
                 models_by_group["extra"].append(obj)
                 seen.add(obj)
 
-    # First pass: build all slugs for link validation
-    for group_name, models in models_by_group.items():
-        if group_name not in all_slugs:
-            all_slugs[group_name] = set()
-        for model in models:
-            module_name = model.__module__.replace("supervaizer.", "")
-            heading_text = f"{module_name}.{model.__name__}"
-            slug = generate_slug(heading_text)
-            all_slugs[group_name].add(slug)
-
-    # Second pass: generate documentation for each group
+    # Generate documentation for each group
     for group_name, models in models_by_group.items():
         out = add_header(f"# Model Reference {group_name}")
         out.append(f"**Version:** {version}\n")
@@ -450,7 +450,6 @@ def generate_model_docs() -> None:
             # Remove "supervaizer." prefix from module name
             module_name = model.__module__.replace("supervaizer.", "")
             heading_text = f"{module_name}.{model.__name__}"
-            slug = generate_slug(heading_text)
             out.append(f"### `{heading_text}`\n")
 
             # Check if this model inherits from another documented model
@@ -459,43 +458,15 @@ def generate_model_docs() -> None:
                 parent_module = parent_model.__module__.replace("supervaizer.", "")
                 parent_group = get_model_group(parent_model, models_by_group)
 
-                # Generate the expected slug for the parent
                 parent_heading = f"{parent_module}.{parent_model.__name__}"
-                parent_slug = generate_slug(parent_heading)
-
-                # Check if the parent slug exists in the target group
-                parent_slug_exists = (
-                    parent_group in all_slugs and parent_slug in all_slugs[parent_group]
+                # A parent in another group is in another file
+                page = (
+                    ""
+                    if parent_group == group_name
+                    else f"model_{parent_group.lower()}.md"
                 )
-
-                # Generate appropriate link based on whether parent is in same file
-                if parent_group == group_name:
-                    if parent_slug_exists:
-                        link = f"#{parent_slug}"
-                        out.append(
-                            f"**Inherits from:** [`{parent_module}.{parent_model.__name__}`]({link})\n"
-                        )
-                    else:
-                        out.append(
-                            f"**Inherits from:** `{parent_module}.{parent_model.__name__}`\n"
-                        )
-                else:
-                    # Cross-file link - check if parent slug exists in the target group
-                    target_group_slugs = all_slugs.get(parent_group, set())
-                    parent_slug_exists_in_target = parent_slug in target_group_slugs
-
-                    if parent_slug_exists_in_target:
-                        if parent_group == "extra":
-                            link = f"model_extra.md#{parent_slug}"
-                        else:
-                            link = f"model_{parent_group.lower()}.md#{parent_slug}"
-                        out.append(
-                            f"**Inherits from:** [`{parent_module}.{parent_model.__name__}`]({link})\n"
-                        )
-                    else:
-                        out.append(
-                            f"**Inherits from:** `{parent_module}.{parent_model.__name__}`\n"
-                        )
+                link = f"{page}#{generate_slug(parent_heading)}"
+                out.append(f"**Inherits from:** [`{parent_heading}`]({link})\n")
 
             # Show class description, but hide if it's the same as parent's
             doc = inspect.getdoc(model)
@@ -562,90 +533,26 @@ def generate_model_docs() -> None:
                     out.append(f"| `{f}` | {t} | {d} | {desc} |")
                 out.append("")
 
-            # Add examples if available in model_config
+            # Add the examples of model_config that the parent does not show already
             if issubclass(model, BaseModel):
-                model_config = getattr(model, "model_config", {})
-                if not model_config:
-                    model_config = getattr(model, "__dict__", {}).get(
-                        "model_config", {}
-                    )
-                if not model_config:
-                    model_config = getattr(type(model), "model_config", {})
+                parent_config = _model_config(parent_model) if parent_model else {}
+                config = _model_config(model)
 
-                # Custom JSON encoder to handle type objects
-                class TypeEncoder(json.JSONEncoder):
-                    def default(self, obj: Any) -> Any:
-                        if isinstance(obj, type):
-                            return obj.__name__
-                        return super().default(obj)
+                example_dict = config.get("example_dict")
+                if example_dict and example_dict != parent_config.get("example_dict"):
+                    out.append("#### Example\n")
+                    out.extend(_json_block(example_dict))
 
-                # Check for example_dict
-                example_dict = model_config.get("example_dict")
-                if example_dict:
-                    # Check if parent also has the same example to avoid duplication
-                    parent_has_same_example = False
-                    if parent_model:
-                        parent_model_config = getattr(parent_model, "model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                parent_model, "__dict__", {}
-                            ).get("model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                type(parent_model), "model_config", {}
-                            )
-
-                        parent_example = parent_model_config.get("example_dict")
-                        if parent_example == example_dict:
-                            parent_has_same_example = True
-
-                    if not parent_has_same_example:
+                examples = _schema_examples(config)
+                if examples and examples != _schema_examples(parent_config):
+                    if len(examples) == 1:
                         out.append("#### Example\n")
-                        out.append("```json\n")
-                        out.append(json.dumps(example_dict, indent=2, cls=TypeEncoder))
-                        out.append("\n```\n")
-
-                # Check for json_schema_extra["examples"]
-                json_schema_extra = model_config.get("json_schema_extra", {})
-                examples = json_schema_extra.get("examples", [])
-                if examples:
-                    # Check if parent also has the same examples to avoid duplication
-                    parent_has_same_examples = False
-                    if parent_model:
-                        parent_model_config = getattr(parent_model, "model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                parent_model, "__dict__", {}
-                            ).get("model_config", {})
-                        if not parent_model_config:
-                            parent_model_config = getattr(
-                                type(parent_model), "model_config", {}
-                            )
-
-                        parent_json_schema_extra = parent_model_config.get(
-                            "json_schema_extra", {}
-                        )
-                        parent_examples = parent_json_schema_extra.get("examples", [])
-                        if parent_examples == examples:
-                            parent_has_same_examples = True
-
-                    if not parent_has_same_examples:
-                        if len(examples) == 1:
-                            out.append("#### Example\n")
-                            out.append("```json\n")
-                            out.append(
-                                json.dumps(examples[0], indent=2, cls=TypeEncoder)
-                            )
-                            out.append("\n```\n")
-                        else:
-                            out.append("#### Examples\n")
-                            for i, example in enumerate(examples, 1):
-                                out.append(f"**Example {i}:**\n")
-                                out.append("```json\n")
-                                out.append(
-                                    json.dumps(example, indent=2, cls=TypeEncoder)
-                                )
-                                out.append("\n```\n")
+                        out.extend(_json_block(examples[0]))
+                    else:
+                        out.append("#### Examples\n")
+                        for i, example in enumerate(examples, 1):
+                            out.append(f"**Example {i}:**\n")
+                            out.extend(_json_block(example))
 
         # Determine output filename based on group name
         if group_name == "extra":
