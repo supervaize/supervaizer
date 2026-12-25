@@ -65,6 +65,8 @@ from typing import Any, Union, get_args, get_origin
 from pydantic import BaseModel
 from rich import print
 
+from supervaizer.__version__ import VERSION
+
 PACKAGE = "supervaizer"
 LOCAL_DOCS = Path("./docs")
 LOCAL_MODEL_DOCS = LOCAL_DOCS / "model_reference"
@@ -253,12 +255,6 @@ def clean_type_string(type_str: str) -> str:
             inner_type = inner_type.split(".")[-1]
         return inner_type
 
-    # Handle specific cases for better readability
-    type_str = type_str.replace("Dict", "Dict")
-    type_str = type_str.replace("List", "List")
-    type_str = type_str.replace("Optional", "Optional")
-    type_str = type_str.replace("Union", "Union")
-
     return type_str
 
 
@@ -279,18 +275,7 @@ def get_model_fields(model: type[BaseModel]) -> list[tuple[str, str, str, str]]:
     for name, field in fields.items():
         type_str = _format_type(field.annotation)
 
-        # Required detection compatible with pydantic v1/v2
-        required: bool
-        is_required_attr = getattr(field, "is_required", None)
-        if isinstance(is_required_attr, bool):
-            required = is_required_attr
-        elif callable(is_required_attr):
-            try:
-                required = bool(is_required_attr())
-            except Exception:
-                required = False
-        else:
-            required = bool(getattr(field, "required", False))
+        required = field.is_required()
 
         # Description
         desc = escape_mdx_braces(getattr(field, "description", "") or "")
@@ -377,12 +362,6 @@ def get_dataclass_fields(model: Any) -> list[tuple[str, str, str, str]]:
     return result
 
 
-def add_header(page_name: str) -> list[str]:
-    """Add header content to the documentation."""
-    out = [page_name, ""]
-    return out
-
-
 class TypeEncoder(json.JSONEncoder):
     """Write a type object as its name."""
 
@@ -405,14 +384,6 @@ def _json_block(example: Any) -> list[str]:
 
 
 def generate_model_docs() -> None:
-    # Get the supervaizer version
-    try:
-        from supervaizer.__version__ import VERSION
-
-        version = VERSION
-    except (ImportError, AttributeError):
-        version = "N/A"
-
     # Ensure the output directory exists
     LOCAL_MODEL_DOCS.mkdir(parents=True, exist_ok=True)
 
@@ -443,8 +414,7 @@ def generate_model_docs() -> None:
 
     # Generate documentation for each group
     for group_name, models in models_by_group.items():
-        out = add_header(f"# Model Reference {group_name}")
-        out.append(f"**Version:** {version}\n")
+        out = [f"# Model Reference {group_name}", "", f"**Version:** {VERSION}\n"]
 
         for model in models:
             # Remove "supervaizer." prefix from module name
