@@ -78,7 +78,6 @@ def handle_route_errors(
     ) -> Callable[..., Awaitable[T | JSONResponse]]:
         @wraps(func)
         async def wrapper(*args: Any, **kwargs: Any) -> T | JSONResponse:
-            # log.debug(f"------[DEBUG]----------\n args :{args} \n kwargs :{kwargs}")
             try:
                 result: T = await func(*args, **kwargs)
                 return result
@@ -223,15 +222,12 @@ def _add_get_all_jobs_route(router: APIRouter) -> None:
         for agent_name, agent_jobs in jobs_registry.jobs_by_agent.items():
             filtered_jobs = list(agent_jobs.values())
 
-            # Apply status filter if specified
             if status:
                 filtered_jobs = [job for job in filtered_jobs if job.status == status]
 
-            # Apply pagination
             filtered_jobs = filtered_jobs[skip : skip + limit]
 
             if filtered_jobs:  # Only include agents that have jobs after filtering
-                # Convert each Job object to JobResponse
                 jobs_responses = []
                 for job in filtered_jobs:
                     job_status = job.status
@@ -296,23 +292,11 @@ async def _apply_case_answer(
     return case.status.value
 
 
-async def _notify_human_answer(
-    server: "Server", job: Job, case_id: str, request: CaseUpdateRequest
-) -> None:
-    """Case updates no longer dispatch a v1 AgentMethod human_answer hook.
-
-    Agent.methods / Agent._execute were removed with the v2-prefix drop. HITL
-    answers still update the case; agents that need a callback should register
-    an action handler instead.
-    """
-    del server, job, case_id, request
-
-
 async def _update_case_answer(
-    server: "Server", job_id: str, case_id: str, request: CaseUpdateRequest
+    job_id: str, case_id: str, request: CaseUpdateRequest
 ) -> dict[str, str]:
-    """Update an awaiting case and notify its optional human-answer hook."""
-    job = _get_case_update_job(job_id)
+    """Update an awaiting case with the answer."""
+    _get_case_update_job(job_id)
     case = Cases().get_case(case_id, job_id)
     if case is None:
         log.warning(
@@ -324,7 +308,6 @@ async def _update_case_answer(
             detail=f"Case '{case_id}' not found §SRCCWU02",
         )
     case_status = await _apply_case_answer(case, case_id, request)
-    await _notify_human_answer(server, job, case_id, request)
     return {
         "status": "success",
         "message": f"Answer received and processed for case {case_id} in job {job_id}",
@@ -334,7 +317,7 @@ async def _update_case_answer(
     }
 
 
-def _add_update_case_with_answer_route(router: APIRouter, server: "Server") -> None:
+def _add_update_case_with_answer_route(router: APIRouter) -> None:
     @router.post(
         "/jobs/{job_id}/cases/{case_id}/update",
         summary="Update case with answer to question",
@@ -359,7 +342,7 @@ def _add_update_case_with_answer_route(router: APIRouter, server: "Server") -> N
             f"📥 POST /jobs/{job_id}/cases/{case_id}/update [Update case with answer]"
         )
 
-        result = await _update_case_answer(server, job_id, case_id, request)
+        result = await _update_case_answer(job_id, case_id, request)
         log.info(
             f"[Case update] Job {job_id}, Case {case_id} - Answer processed successfully"
         )
@@ -376,8 +359,6 @@ def _add_get_all_agents_route(router: APIRouter, server: "Server") -> None:
         ),
     ) -> list[AgentResponse]:
         """Get all registered agents with pagination"""
-        if not server:
-            raise ValueError("Server instance not found")
         return [
             AgentResponse(**a.registration_info)
             for a in server.agents[skip : skip + limit]
@@ -391,8 +372,6 @@ def _add_get_agent_details_route(router: APIRouter, server: "Server") -> None:
         agent_id: str,
     ) -> AgentResponse:
         """Get details of a specific agent by ID"""
-        if not server:
-            raise ValueError("Server instance not found")
         for agent in server.agents:
             if agent.id == agent_id:
                 return AgentResponse(**agent.registration_info)
@@ -406,7 +385,6 @@ def _add_get_agent_details_route(router: APIRouter, server: "Server") -> None:
 def _add_agent_info_route(
     router: APIRouter,
     agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
     tags: list[str | Enum],
 ) -> None:
     @router.get(
@@ -418,7 +396,7 @@ def _add_agent_info_route(
         tags=tags,
     )
     @handle_route_errors()
-    async def agent_info(agent: Agent = Depends(get_agent)) -> AgentResponse:
+    async def agent_info() -> AgentResponse:
         log.info(f"📥  GET /[Agent info] {agent.name}")
         return AgentResponse(
             **agent.registration_info,
@@ -428,7 +406,6 @@ def _add_agent_info_route(
 def _add_supervaize_instructions_route(
     router: APIRouter,
     agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
     tags: list[str | Enum],
 ) -> None:
     @router.get(
@@ -439,9 +416,7 @@ def _add_supervaize_instructions_route(
         tags=tags,
     )
     @handle_route_errors()
-    async def supervaize_instructions(
-        request: Request, agent: Agent = Depends(get_agent)
-    ) -> Response:
+    async def supervaize_instructions(request: Request) -> Response:
         """Serve the supervaize instructions HTML page for this agent."""
         log.info(
             f"📥  GET /{agent.instructions_path} [Supervaize Instructions] for agent{agent.name}"
@@ -449,19 +424,14 @@ def _add_supervaize_instructions_route(
 
         registration_info = agent.registration_info
 
-        # Convert instructions_path string to Path object
         instructions_path = Path(agent.instructions_path)
 
-        # Check if file exists - if not, return empty HTML
         if not instructions_path.exists() or not instructions_path.is_file():
             return HTMLResponse(content="", status_code=200)
 
-        # Serve the file (check if it's a Jinja2 template or static HTML)
         with open(instructions_path, "r", encoding="utf-8") as f:
             content = f.read()
-            # Simple check: if it contains Jinja2 syntax, render as template
             if "{{" in content or "{%" in content:
-                # Render as Jinja2 template
                 custom_templates = Jinja2Templates(
                     directory=str(instructions_path.parent)
                 )
@@ -473,7 +443,6 @@ def _add_supervaize_instructions_route(
                     },
                 )
             else:
-                # Serve as static HTML file
                 return FileResponse(
                     str(instructions_path),
                     media_type="text/html",
@@ -588,7 +557,6 @@ def _add_validate_agent_parameters_route(
     router: APIRouter,
     server: "Server",
     agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
     tags: list[str | Enum],
 ) -> None:
     @router.post(
@@ -606,7 +574,6 @@ def _add_validate_agent_parameters_route(
     @handle_route_errors()
     async def validate_agent_parameters(
         body_params: Any = Body(...),
-        agent: Agent = Depends(get_agent),
     ) -> dict[str, Any]:
         """Validate agent parameters for this agent."""
         return _validate_agent_parameter_request(server, agent, body_params)
@@ -616,7 +583,6 @@ def _add_server_update_agent_route(
     router: APIRouter,
     server: "Server",
     agent: Agent,
-    get_agent: Callable[[], Awaitable[Agent]],
     tags: list[str | Enum],
 ) -> None:
     @router.post(
@@ -634,7 +600,6 @@ def _add_server_update_agent_route(
     async def server_update_agent(
         onboarding_status: str | None = Body(None),
         parameters_encrypted: str | None = Body(None),
-        agent: Agent = Depends(get_agent),
     ) -> AgentResponse:
         log.info(f"📥 POST /server_update [Server updates agent] {agent.name}")
 
@@ -642,9 +607,7 @@ def _add_server_update_agent_route(
             agent.server_agent_onboarding_status = onboarding_status
         if parameters_encrypted is not None:
             agent.update_parameters_from_server(server, parameters_encrypted)
-        # import importlib
 
-        # importlib.reload(Agent)
         return AgentResponse(**agent.registration_info)
 
 
@@ -655,7 +618,7 @@ def create_default_routes(server: "Server") -> APIRouter:
     _add_refresh_controller_registration_route(router)
     _add_default_get_job_status_route(router)
     _add_get_all_jobs_route(router)
-    _add_update_case_with_answer_route(router, server)
+    _add_update_case_with_answer_route(router)
     _add_get_all_agents_route(router, server)
     _add_get_agent_details_route(router, server)
     return router
@@ -701,13 +664,6 @@ def create_agents_routes(server: "Server") -> APIRouter:
     return routers
 
 
-def _create_agent_dependency(agent: Agent) -> Callable[[], Awaitable[Agent]]:
-    async def get_agent() -> Agent:
-        return agent
-
-    return get_agent
-
-
 def create_agent_route(server: "Server", agent: Agent) -> APIRouter:
     """Create agent-specific routes.
 
@@ -716,9 +672,8 @@ def create_agent_route(server: "Server", agent: Agent) -> APIRouter:
     """
     tags: list[str | Enum] = ["Supervision"]
     router = APIRouter(prefix=agent.path, tags=tags)
-    get_agent = _create_agent_dependency(agent)
-    _add_agent_info_route(router, agent, get_agent, tags)
-    _add_supervaize_instructions_route(router, agent, get_agent, tags)
-    _add_validate_agent_parameters_route(router, server, agent, get_agent, tags)
-    _add_server_update_agent_route(router, server, agent, get_agent, tags)
+    _add_agent_info_route(router, agent, tags)
+    _add_supervaize_instructions_route(router, agent, tags)
+    _add_validate_agent_parameters_route(router, server, agent, tags)
+    _add_server_update_agent_route(router, server, agent, tags)
     return router

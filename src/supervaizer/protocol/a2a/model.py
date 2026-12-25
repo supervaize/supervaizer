@@ -14,11 +14,7 @@ from supervaizer.job import EntityStatus, Jobs
 def _agent_api_endpoints(
     agent: Agent, base_url: str, agent_url: str
 ) -> list[dict[str, Any]]:
-    """Build the API endpoint block for an agent card.
-
-    Job operations use POST /a2a with action surfaces (job.start, job.sync, etc.),
-    not the removed /jobs API.
-    """
+    """Build the API endpoint block for an agent card (job operations use POST /a2a)."""
     examples = [
         {
             "name": "Get agent info",
@@ -37,15 +33,6 @@ def _agent_api_endpoints(
             "examples": examples,
         }
     ]
-
-
-def _agent_card_tools(agent: Agent) -> list[dict[str, Any]]:
-    """Build the tools exposed by an agent card.
-
-    Job tools are advertised via the v2 registration capabilities.actions,
-    not the removed v1 methods API.
-    """
-    return []
 
 
 def _agent_card_authentication() -> dict[str, str]:
@@ -88,7 +75,7 @@ def create_agent_card(agent: Agent, base_url: str) -> dict[str, Any]:
         "human_url": f"{agent_url}/{agent.instructions_path}",
         "contact_information": {"general": {"email": "support@supervaize.com"}},
         "api_endpoints": _agent_api_endpoints(agent, base_url, agent_url),
-        "tools": _agent_card_tools(agent),
+        "tools": [],
         "authentication": _agent_card_authentication(),
     }
     if agent.registration is not None:
@@ -98,16 +85,7 @@ def create_agent_card(agent: Agent, base_url: str) -> dict[str, Any]:
 
 
 def create_agents_list(agents: list[Agent], base_url: str) -> dict[str, Any]:
-    """
-    Create an A2A agents list for all available agents.
-
-    Args:
-        agents: List of Agent instances
-        base_url: The base URL of the server
-
-    Returns:
-        A dictionary representing the list of agent cards in A2A format
-    """
+    """Create an A2A agents list for all available agents."""
     return {
         "schema_version": "a2a_2023_v1",
         "agents": [
@@ -145,23 +123,13 @@ def _agent_health_status(
 
 
 def create_health_data(agents: list[Agent]) -> dict[str, Any]:
-    """
-    Create health data for all agents according to A2A protocol.
-
-    Args:
-        agents: List of Agent instances
-
-    Returns:
-        A dictionary with health information for all agents
-    """
+    """Create health data for all agents according to A2A protocol."""
     jobs_registry = Jobs()
 
     agents_health = {}
     for agent in agents:
-        # Get agent jobs
         agent_jobs = jobs_registry.get_agent_jobs(agent.name)
 
-        # Calculate job statistics
         total_jobs = len(agent_jobs)
         completed_jobs = sum(
             1 for j in agent_jobs.values() if j.status == EntityStatus.COMPLETED
