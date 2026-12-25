@@ -38,15 +38,16 @@ def _completed(stdout: str) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
 
 
-class TestCloudRunDriverCharacterization:
-    @pytest.fixture
-    def driver(self, mocker: MockerFixture) -> CloudRunDriver:
-        mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-        mocker.patch.object(cloud_run, "run_v2")
-        mocker.patch.object(cloud_run, "secretmanager")
-        mocker.patch.object(cloud_run, "artifactregistry_v1")
-        return CloudRunDriver("us-central1", "project-1")
+@pytest.fixture
+def driver(mocker: MockerFixture) -> CloudRunDriver:
+    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
+    mocker.patch.object(cloud_run, "run_v2")
+    mocker.patch.object(cloud_run, "secretmanager")
+    mocker.patch.object(cloud_run, "artifactregistry_v1")
+    return CloudRunDriver("us-central1", "project-1")
 
+
+class TestCloudRunDriverCharacterization:
     @pytest.fixture
     def run_client(self, driver: CloudRunDriver) -> Mock:
         return cast(Mock, driver.run_client)
@@ -393,13 +394,9 @@ class TestCloudRunDriverCharacterization:
 
 
 def test_deploy_reports_failed_health_check_and_elapsed_time(
+    driver: CloudRunDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     mocker.patch.object(cloud_run, "time", time=Mock(side_effect=[100.0, 103.0]))
     mocker.patch.object(driver, "_create_or_update_service", return_value=_service())
     mocker.patch.object(
@@ -417,14 +414,8 @@ def test_deploy_reports_failed_health_check_and_elapsed_time(
 
 
 def test_destroy_requests_deletion_of_each_service_secret(
-    mocker: MockerFixture,
+    driver: CloudRunDriver,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
-
     result = driver.destroy_service("agent", "dev")
 
     assert result.success is True
@@ -437,12 +428,7 @@ def test_destroy_requests_deletion_of_each_service_secret(
     assert delete_secret.call_count == 3
 
 
-def test_public_url_update_reads_the_requested_service(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_public_url_update_reads_the_requested_service(driver: CloudRunDriver) -> None:
     run_client = cast(Mock, driver.run_client)
     run_client.get_service.return_value = _service()
 
@@ -456,12 +442,7 @@ def test_public_url_update_reads_the_requested_service(mocker: MockerFixture) ->
     )
 
 
-def test_plan_reports_default_port_and_image_update(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_plan_reports_default_port_and_image_update(driver: CloudRunDriver) -> None:
     service = _service()
     service.template.containers[0].image = "old-image:tag"
     cast(Mock, driver.run_client).get_service.return_value = service
@@ -480,13 +461,9 @@ def test_plan_reports_default_port_and_image_update(mocker: MockerFixture) -> No
 
 
 def test_prerequisites_check_uses_gcloud_with_failure_detection(
+    driver: CloudRunDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     run = mocker.patch.object(
         cloud_run.subprocess,
         "run",
@@ -527,12 +504,9 @@ def test_prerequisites_check_uses_gcloud_with_failure_detection(
     )
 
 
-def test_prerequisites_reports_missing_configuration(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_prerequisites_reports_missing_configuration(
+    driver: CloudRunDriver, mocker: MockerFixture
+) -> None:
     mocker.patch.object(
         cloud_run.subprocess,
         "run",
@@ -554,13 +528,9 @@ def test_prerequisites_reports_missing_configuration(mocker: MockerFixture) -> N
 
 
 def test_deploy_sends_resource_scaling_and_traffic_settings(
+    driver: CloudRunDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     run_client = cast(Mock, driver.run_client)
     run_client.update_service.return_value.result.return_value = _service()
     mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
@@ -583,13 +553,9 @@ def test_deploy_sends_resource_scaling_and_traffic_settings(
 
 
 def test_status_requests_the_named_service_and_reports_healthy(
+    driver: CloudRunDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     run_client = cast(Mock, driver.run_client)
     run_client.get_service.return_value = _service()
     mocker.patch.object(driver, "verify_health", return_value=True)
@@ -603,12 +569,7 @@ def test_status_requests_the_named_service_and_reports_healthy(
     assert result.health_status == "healthy"
 
 
-def test_status_reports_provider_failure(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_status_reports_provider_failure(driver: CloudRunDriver) -> None:
     cast(Mock, driver.run_client).get_service.side_effect = RuntimeError(
         "access denied"
     )
@@ -620,13 +581,9 @@ def test_status_reports_provider_failure(mocker: MockerFixture) -> None:
 
 
 def test_prepare_registry_creates_missing_docker_repository(
-    mocker: MockerFixture,
+    driver: CloudRunDriver,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    registry = mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+    registry = cast(Mock, cloud_run.artifactregistry_v1)
     registry_client = cast(Mock, driver.registry_client)
     registry_client.get_repository.side_effect = cloud_run.NotFound("missing")
 
@@ -647,12 +604,9 @@ def test_prepare_registry_creates_missing_docker_repository(
     registry_client.create_repository.return_value.result.assert_called_once_with()
 
 
-def test_destroy_reports_provider_failure(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_destroy_reports_provider_failure(
+    driver: CloudRunDriver, mocker: MockerFixture
+) -> None:
     run_client = cast(Mock, driver.run_client)
     run_client.delete_service.side_effect = RuntimeError("permission denied")
     delete_secrets = mocker.patch.object(driver, "_delete_secrets")
@@ -664,12 +618,7 @@ def test_destroy_reports_provider_failure(mocker: MockerFixture) -> None:
     delete_secrets.assert_not_called()
 
 
-def test_ready_poll_requests_the_named_service(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_ready_poll_requests_the_named_service(driver: CloudRunDriver) -> None:
     run_client = cast(Mock, driver.run_client)
     run_client.get_service.return_value = _service()
 
@@ -680,13 +629,9 @@ def test_ready_poll_requests_the_named_service(mocker: MockerFixture) -> None:
 
 
 def test_deploy_sends_image_environment_and_secret_reference(
+    driver: CloudRunDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     run_client = cast(Mock, driver.run_client)
     run_client.update_service.return_value.result.return_value = _service()
     mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
@@ -718,13 +663,9 @@ def test_deploy_sends_image_environment_and_secret_reference(
 
 
 def test_deploy_waits_for_the_service_with_the_requested_timeout(
+    driver: CloudRunDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     mocker.patch.object(driver, "_create_or_update_service", return_value=_service())
     wait = mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
 
@@ -737,13 +678,9 @@ def test_deploy_waits_for_the_service_with_the_requested_timeout(
 
 
 def test_deploy_checks_the_named_secret_before_adding_a_version(
+    driver: CloudRunDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     mocker.patch.object(driver, "_create_or_update_service", return_value=_service())
     mocker.patch.object(driver, "_wait_for_service_ready", return_value=None)
 
@@ -759,13 +696,8 @@ def test_deploy_checks_the_named_secret_before_adding_a_version(
 
 @pytest.mark.parametrize("exists", [True, False])
 def test_plan_describes_service_and_secret_actions(
-    mocker: MockerFixture, exists: bool
+    driver: CloudRunDriver, exists: bool
 ) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
     service = _service()
     service.template.containers[0].image = "image:tag"
     run_client = cast(Mock, driver.run_client)
@@ -802,12 +734,9 @@ def test_cloud_run_reports_missing_provider_dependencies(mocker: MockerFixture) 
     )
 
 
-def test_deploy_uses_default_port_and_timeout(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_deploy_uses_default_port_and_timeout(
+    driver: CloudRunDriver, mocker: MockerFixture
+) -> None:
     create = mocker.patch.object(
         driver, "_create_or_update_service", return_value=_service()
     )
@@ -822,12 +751,9 @@ def test_deploy_uses_default_port_and_timeout(mocker: MockerFixture) -> None:
     )
 
 
-def test_public_url_update_logs_provider_failure(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_public_url_update_logs_provider_failure(
+    driver: CloudRunDriver, mocker: MockerFixture
+) -> None:
     cast(Mock, driver.run_client).get_service.side_effect = RuntimeError("denied")
     error = mocker.patch.object(cloud_run.log, "error")
 
@@ -836,13 +762,7 @@ def test_public_url_update_logs_provider_failure(mocker: MockerFixture) -> None:
     error.assert_called_once_with("Failed to set SUPERVAIZER_PUBLIC_URL: denied")
 
 
-def test_destroy_preserves_secrets_when_requested(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
-
+def test_destroy_preserves_secrets_when_requested(driver: CloudRunDriver) -> None:
     result = driver.destroy_service("agent", "dev", keep_secrets=True)
 
     assert result.success is True
@@ -853,12 +773,9 @@ def test_destroy_preserves_secrets_when_requested(mocker: MockerFixture) -> None
     cast(Mock, driver.secret_client).delete_secret.assert_not_called()
 
 
-def test_deploy_logs_the_provider_failure(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_deploy_logs_the_provider_failure(
+    driver: CloudRunDriver, mocker: MockerFixture
+) -> None:
     cast(Mock, driver.run_client).update_service.side_effect = RuntimeError("denied")
     error = mocker.patch.object(cloud_run.log, "error")
 
@@ -869,12 +786,9 @@ def test_deploy_logs_the_provider_failure(mocker: MockerFixture) -> None:
     error.assert_called_once_with("Deployment failed: denied")
 
 
-def test_destroy_logs_secret_deletion_failure(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_destroy_logs_secret_deletion_failure(
+    driver: CloudRunDriver, mocker: MockerFixture
+) -> None:
     cast(Mock, driver.secret_client).delete_secret.side_effect = [
         RuntimeError("denied"),
         None,
@@ -888,12 +802,9 @@ def test_destroy_logs_secret_deletion_failure(mocker: MockerFixture) -> None:
     warning.assert_called_once_with("Failed to delete secret agent-dev-api-key: denied")
 
 
-def test_destroy_logs_provider_failure_with_context(mocker: MockerFixture) -> None:
-    mocker.patch.object(cloud_run, "GOOGLE_CLOUD_AVAILABLE", True)
-    mocker.patch.object(cloud_run, "run_v2")
-    mocker.patch.object(cloud_run, "secretmanager")
-    mocker.patch.object(cloud_run, "artifactregistry_v1")
-    driver = CloudRunDriver("us-central1", "project-1")
+def test_destroy_logs_provider_failure_with_context(
+    driver: CloudRunDriver, mocker: MockerFixture
+) -> None:
     cast(Mock, driver.run_client).delete_service.side_effect = RuntimeError(
         "permission denied"
     )
