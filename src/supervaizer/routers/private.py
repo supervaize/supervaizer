@@ -4,16 +4,16 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Private router: Tailscale-only admin and workbench surface."""  # <-- ADDED
+"""Private router: Tailscale-only admin and workbench surface."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from supervaizer.access import require_tailscale  # <-- ADDED
+from supervaizer.access import require_tailscale
 
 
-def create_private_router() -> APIRouter:  # <-- ADDED
+def create_private_router() -> APIRouter:
     """Build and return the /manage router.
 
     Router-level ``require_tailscale`` covers every sub-route (HTTP and WS).
@@ -23,7 +23,7 @@ def create_private_router() -> APIRouter:  # <-- ADDED
 
     private_router = APIRouter(
         prefix="/manage",
-        dependencies=[Depends(require_tailscale)],  # <-- ADDED
+        dependencies=[Depends(require_tailscale)],
     )
 
     # Admin HTML + JSON API routes

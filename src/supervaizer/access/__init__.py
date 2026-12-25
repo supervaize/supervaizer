@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Multi-surface access control: Tailscale gating and API key auth."""  # <-- ADDED
+"""Multi-surface access control: Tailscale gating and API key auth."""
 
 from supervaizer.access.api_auth import API_KEYS, require_api_key, require_scope
 from supervaizer.access.client_ip import TRUSTED_PROXIES, _extract_client_ip

@@ -19,18 +19,14 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse  # <-- MODIFIED: removed unused HTMLResponse
-
-# <-- REMOVED: Jinja2Templates (home page moved to routers/public.py)
+from fastapi.responses import JSONResponse
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 from rich import inspect
 from starlette.datastructures import MutableHeaders
 
 from supervaizer.__version__ import VERSION
 from supervaizer.account import Account
-from supervaizer.agent import (
-    Agent,
-)  # <-- MODIFIED: removed AdminIPAllowlistMiddleware, create_admin_routes imports
+from supervaizer.agent import Agent
 from supervaizer.common import (
     ApiResult,
     ApiSuccess,
@@ -60,8 +56,8 @@ from supervaizer.routers import (
     create_api_router,
     create_private_router,
     create_public_router,
-)  # <-- ADDED
-from supervaizer.routes import get_server  # <-- MODIFIED: removed per-router imports
+)
+from supervaizer.routes import get_server
 from supervaizer.rule_controls import resume_rule_checkpoint
 from supervaizer.scheduled_steps import (
     _execute_scheduled_method as _execute_scheduled_method,

@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Public router: no authentication required."""  # <-- ADDED
+"""Public router: no authentication required."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from supervaizer.contracts import API_VERSION
 if TYPE_CHECKING:
     from supervaizer.server import Server
 
-# No auth dependency — public_router is intentionally open.  # <-- ADDED
+# No auth dependency — public_router is intentionally open.
 public_router = APIRouter(tags=["Public"])
 
 _home_templates = Jinja2Templates(
@@ -29,9 +29,7 @@ _home_templates = Jinja2Templates(
 )
 
 
-def create_public_router(
-    server: Server, admin_interface: bool = True
-) -> APIRouter:  # <-- ADDED
+def create_public_router(server: Server, admin_interface: bool = True) -> APIRouter:
     """Build and return the public router wired to *server*.
 
     Includes:
@@ -46,7 +44,7 @@ def create_public_router(
     router = APIRouter(tags=["Public"])
 
     @router.get("/", response_class=HTMLResponse)
-    async def home_page(request: Request) -> HTMLResponse:  # <-- MOVED from server.py
+    async def home_page(request: Request) -> HTMLResponse:
         root_index = Path.cwd() / "index.html"
         if root_index.is_file():
             return HTMLResponse(content=root_index.read_text(encoding="utf-8"))

@@ -104,7 +104,7 @@
 
         updateConnectionStatus('connecting');
 
-        // Connect to the log stream endpoint (Tailscale enforces access at router level) <!-- <-- MODIFIED -->
+        // Connect to the log stream endpoint (Tailscale enforces access at router level)
         const cacheBuster = Date.now();
         const streamUrl = `/manage/log-stream?_t=${cacheBuster}`;
 
@@ -305,10 +305,8 @@
     }
 
     async function sendCommandToServer(command) {
-        const consoleToken = '{{ console_token }}';
-
         try {
-            const response = await fetch(`/manage/api/console/execute`, {  // <!-- <-- MODIFIED: removed token param -->
+            const response = await fetch(`/manage/api/console/execute`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

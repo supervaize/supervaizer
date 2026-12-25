@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Client IP extraction with trusted-proxy support."""  # <-- ADDED
+"""Client IP extraction with trusted-proxy support."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from supervaizer.common import log
 
 # Comma-separated CIDRs trusted to set X-Forwarded-For, e.g. "10.0.0.0/8,172.16.0.0/12"
 # Empty / unset = no proxy is trusted (use direct peer IP only).
-TRUSTED_PROXIES: list[ipaddress._BaseNetwork] = []  # <-- ADDED
+TRUSTED_PROXIES: list[ipaddress._BaseNetwork] = []
 
 _raw = os.getenv("TRUSTED_PROXIES", "").strip()
 if _raw:
@@ -33,7 +33,7 @@ if _raw:
                 )
 
 
-def _extract_client_ip(scope: Scope) -> str:  # <-- ADDED
+def _extract_client_ip(scope: Scope) -> str:
     """Return the effective client IP for a request scope.
 
     Trusts X-Forwarded-For only when the direct peer IP is in TRUSTED_PROXIES.

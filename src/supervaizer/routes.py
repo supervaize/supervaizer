@@ -183,7 +183,6 @@ def _add_default_get_job_status_route(router: APIRouter) -> None:
     @router.get(
         "/jobs/{job_id}",
         response_model=JobResponse,
-        # <-- REMOVED: Security(server.verify_api_key); api_router handles auth
     )
     @handle_route_errors()
     async def get_job_status(job_id: str) -> JobResponse:
@@ -206,7 +205,6 @@ def _add_get_all_jobs_route(router: APIRouter) -> None:
     @router.get(
         "/jobs",
         response_model=dict[str, list[JobResponse]],
-        # <-- REMOVED: Security(server.verify_api_key); api_router handles auth
     )
     @handle_route_errors()
     async def get_all_jobs(
@@ -348,9 +346,7 @@ def _add_update_case_with_answer_route(router: APIRouter, server: "Server") -> N
             http_status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
             http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
         },
-        dependencies=[
-            Depends(require_scope("write"))
-        ],  # <-- MODIFIED: scope-enforced write
+        dependencies=[Depends(require_scope("write"))],
     )
     @handle_route_errors()
     async def update_case_with_answer(
@@ -420,7 +416,6 @@ def _add_agent_info_route(
         response_model=AgentResponse,
         responses={http_status.HTTP_200_OK: {"model": AgentResponse}},
         tags=tags,
-        # <-- REMOVED: Security(server.verify_api_key); api_router handles auth
     )
     @handle_route_errors()
     async def agent_info(agent: Agent = Depends(get_agent)) -> AgentResponse:
@@ -606,9 +601,7 @@ def _add_validate_agent_parameters_route(
             http_status.HTTP_400_BAD_REQUEST: {"model": dict[str, Any]},
             http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
         },
-        dependencies=[
-            Depends(require_scope("write"))
-        ],  # <-- MODIFIED: scope-enforced write
+        dependencies=[Depends(require_scope("write"))],
     )
     @handle_route_errors()
     async def validate_agent_parameters(
@@ -635,9 +628,7 @@ def _add_server_update_agent_route(
             http_status.HTTP_200_OK: {"model": AgentResponse},
             http_status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
         },
-        dependencies=[
-            Depends(require_scope("write"))
-        ],  # <-- MODIFIED: scope-enforced write
+        dependencies=[Depends(require_scope("write"))],
     )
     @handle_route_errors()
     async def server_update_agent(

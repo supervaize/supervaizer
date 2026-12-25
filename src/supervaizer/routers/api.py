@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""API router: machine-to-machine surface, API key required."""  # <-- ADDED
+"""API router: machine-to-machine surface, API key required."""
 
 from __future__ import annotations
 
@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends
 
-from supervaizer.access import require_api_key  # <-- ADDED
+from supervaizer.access import require_api_key
 
 if TYPE_CHECKING:
     from supervaizer.server import Server
 
 
-def create_api_router(server: Server) -> APIRouter:  # <-- ADDED
+def create_api_router(server: Server) -> APIRouter:
     """Build and return the /api router wired to *server*.
 
     Router-level ``require_api_key`` covers every sub-route.
@@ -33,7 +33,7 @@ def create_api_router(server: Server) -> APIRouter:  # <-- ADDED
 
     api_router = APIRouter(
         prefix="/api",
-        dependencies=[Depends(require_api_key)],  # <-- ADDED
+        dependencies=[Depends(require_api_key)],
     )
 
     # Supervision + agent API routes

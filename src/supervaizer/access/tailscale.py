@@ -4,7 +4,7 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Tailscale CGNAT access dependency."""  # <-- ADDED
+"""Tailscale CGNAT access dependency."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ _TAILSCALE_CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 _LOOPBACK = {ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")}
 
 
-def require_tailscale(conn: HTTPConnection) -> None:  # <-- ADDED
+def require_tailscale(conn: HTTPConnection) -> None:
     """FastAPI dependency that allows only requests from the Tailscale CGNAT range.
 
     In local mode (SUPERVAIZER_LOCAL_MODE=true), loopback addresses are also

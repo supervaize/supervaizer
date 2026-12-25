@@ -331,14 +331,14 @@ class ApiError(ApiResult):
         }
 
 
-def log_access_denied_tailscale(ip: str, path: str, reason: str) -> None:  # <-- ADDED
+def log_access_denied_tailscale(ip: str, path: str, reason: str) -> None:
     """Log a Tailscale access denial with structured fields."""
     log.bind(access_type="tailscale", ip=ip, path=path, reason=reason).warning(
         f"[access:tailscale] denied ip={ip!r} path={path!r} reason={reason!r}"
     )
 
 
-def log_access_denied_api(key: str | None, path: str, reason: str) -> None:  # <-- ADDED
+def log_access_denied_api(key: str | None, path: str, reason: str) -> None:
     """Log an API-key access denial without exposing the key."""
     key_preview = "***" if key else "<none>"
     log.bind(
