@@ -6,18 +6,6 @@
 
 > `supervaizer deploy local` runs the image that `deploy up` ships, with the same container environment. For day-to-day development use `supervaizer start --local` (see [2025_08_CLI.md](2025_08_CLI.md)). Requires Docker Compose v2 (`docker compose`).
 
-This document describes how to test Supervaizer deployments locally using Docker before deploying to cloud platforms.
-
-## Overview
-
-The local testing functionality allows you to:
-
-- Build and test Docker images locally
-- Run services using Docker Compose
-- Perform health checks and validation
-- Test API endpoints and documentation
-- Validate environment configuration
-
 ## Quick Start
 
 ### Basic Local Test
@@ -46,52 +34,22 @@ The `supervaizer deploy local` command supports the following options:
 | `--docker-files-only` | Generate the files, do not run them | false                |
 | `--controller-file`  | Controller file name              | supervaizer_control.py |
 
-## What It Does
+The command builds the image, starts it with Docker Compose, waits for `/.well-known/health`, and then checks `/.well-known/health` and `/docs`.
 
-### 1. Pre-flight Checks
+## Secret Management
 
-- ✅ Verifies Docker is running
-- ✅ Validates project structure (`pyproject.toml`)
+- `SUPERVAIZER_API_KEY`: generated with `--generate-api-key`, else `test-api-key-local`
+- `SUPERVAIZER_PRIVATE_KEY`: generated with `--generate-rsa`, else the server generates one at startup
 
-### 2. File Generation
-
-- ✅ Generates `Dockerfile` in `.deployment/`
-- ✅ Creates `.dockerignore` file
-- ✅ Generates `docker-compose.yml` for local testing
-
-### 3. Secret Management
-
-- ✅ `SUPERVAIZER_API_KEY`: generated with `--generate-api-key`, else `test-api-key-local`
-- ✅ `SUPERVAIZER_PRIVATE_KEY`: generated with `--generate-rsa`, else the server generates one at startup
-
-### 4. Environment Variables
+## Environment Variables
 
 The generated `docker-compose.yml` sets the container environment at runtime. Nothing goes into build arguments or image layers.
 
 - `SUPERVAIZER_ENVIRONMENT`, `SUPERVAIZER_HOST=0.0.0.0`, `SUPERVAIZER_PORT` (from `--port`), `SUPERVAIZER_LOG_LEVEL` (host value, else `INFO`)
-- The controller secrets from step 3
-- Host values, when set, of `SUPERVAIZE_API_KEY`, `SUPERVAIZE_WORKSPACE_ID`, `SUPERVAIZE_API_URL`, `SUPERVAIZER_PUBLIC_URL`, `SUPERVAIZER_SERVER_ID`, and every `SUPERVAIZER_WORKSPACE_AUTH_*` variable. A Studio-registered v2 controller needs the workspace authorization variables to start.
+- The controller secrets above
+- Host values, when set, of `SUPERVAIZE_API_KEY`, `SUPERVAIZE_WORKSPACE_ID`, `SUPERVAIZE_API_URL`, `SUPERVAIZER_PUBLIC_URL`, `SUPERVAIZER_SERVER_ID`, and every `SUPERVAIZER_WORKSPACE_AUTH_*` variable. A controller registered with a Studio other than production needs the workspace authorization variables to start.
 
 The values are copied when the file is generated: re-run the command after you change them. The file holds credentials, so it is written with mode `600`, and the port is published on `127.0.0.1` only.
-
-### 5. Docker Operations
-
-- ✅ Builds Docker image with local tag
-- ✅ Starts services using Docker Compose
-- ✅ Waits for service to be ready
-
-### 6. Health Validation
-
-- ✅ Tests `/.well-known/health` endpoint
-- ✅ Checks API documentation availability
-- ✅ Measures response times
-
-### 7. Service Information
-
-- ✅ Displays service URL and port
-- ✅ Shows API documentation links
-- ✅ Reports health check results
-- ✅ Provides cleanup instructions
 
 ## Generated Files
 
@@ -103,69 +61,6 @@ The local command creates the following files in `.deployment/`:
 ├── .dockerignore          # Docker ignore rules
 ├── docker-compose.yml     # Local testing configuration
 └── logs/                  # Deployment logs (if any)
-```
-
-## Example Output
-
-```
-🐳 Local Docker Testing
-═══════════════════════════════════════════════════════════
-
-Testing service: my-agent-dev
-Environment: dev
-Port: 8000
-
-Step 1: Checking Docker availability...
-✓ Docker is available
-
-Step 2: Generating deployment files...
-✓ Deployment files generated
-
-Step 3: Setting up secrets...
-✓ Test secrets configured
-
-Step 4: Building Docker image...
-✓ Image built: my-agent-dev:local-test
-
-Step 5: Starting services...
-✓ Services started
-
-Step 6: Waiting for service to be ready...
-✓ Service is ready
-
-Step 7: Running health checks...
-┌─────────────────────┬────────┬───────────────┬─────────┐
-│ Endpoint            │ Status │ Response Time │ Details │
-├─────────────────────┼────────┼───────────────┼─────────┤
-│ Health Endpoint     │ 200    │ 0.123s        │ ✓ OK    │
-│ Api Docs            │ 200    │ 0.089s        │ ✓ OK    │
-└─────────────────────┴────────┴───────────────┴─────────┘
-
-Step 8: Service Information
-┌─────────────────┬─────────────────────────────┐
-│ Property        │ Value                       │
-├─────────────────┼─────────────────────────────┤
-│ Service Name    │ my-agent-dev                 │
-│ URL             │ http://localhost:8000       │
-│ Port            │ 8000                         │
-│ API Key         │ test-api-...                │
-│ Environment     │ dev                          │
-└─────────────────┴─────────────────────────────┘
-
-✓ Local testing completed successfully!
-
-Service URL: http://localhost:8000
-API Documentation: http://localhost:8000/docs
-ReDoc: http://localhost:8000/redoc
-
-To stop the test services:
-docker compose -f .deployment/docker-compose.yml down
-
-To debug environment variables:
-docker compose -f .deployment/docker-compose.yml run --rm <service-name> python debug_env.py
-
-To clean up all deployment files:
-supervaizer deploy clean
 ```
 
 ## Troubleshooting
@@ -180,13 +75,7 @@ supervaizer deploy clean
 
 **Solution**: Check if environment variables are properly set:
 
-1. **Debug environment variables**:
-
-   ```bash
-   docker compose -f .deployment/docker-compose.yml run --rm <service-name> python debug_env.py
-   ```
-
-2. **Set required environment variables**:
+1. **Set required environment variables**:
 
    ```bash
    export SUPERVAIZE_API_KEY="your-api-key"
@@ -195,13 +84,13 @@ supervaizer deploy clean
    export SUPERVAIZER_PUBLIC_URL="https://your-app.com"
    ```
 
-3. **Regenerate deployment files**:
+2. **Regenerate deployment files**:
 
    ```bash
    supervaizer deploy local --name my-agent --docker-files-only
    ```
 
-4. **Check generated docker-compose.yml**:
+3. **Check generated docker-compose.yml**:
    ```bash
    cat .deployment/docker-compose.yml
    ```
@@ -293,6 +182,8 @@ docker rmi my-agent-dev:local-test
 docker compose -f .deployment/docker-compose.yml down --volumes --rmi all
 ```
 
+To remove the generated files, run `supervaizer deploy clean`.
+
 ## Integration with CI/CD
 
 The local testing can be integrated into CI/CD pipelines:
@@ -304,21 +195,3 @@ The local testing can be integrated into CI/CD pipelines:
     supervaizer deploy local --generate-api-key --timeout 300
     docker compose -f .deployment/docker-compose.yml down
 ```
-
-## Best Practices
-
-1. **Always test locally** before deploying to cloud platforms
-2. **Use generated secrets** for testing (`--generate-api-key --generate-rsa`)
-3. **Check health endpoints** to ensure service is working correctly
-4. **Clean up resources** after testing to avoid port conflicts
-5. **Use verbose mode** when debugging issues
-6. **Test with different ports** if default port is in use
-
-## Next Steps
-
-After successful local testing:
-
-1. Deploy to cloud platform: `supervaizer deploy up --platform cloud-run`
-2. Check deployment status: `supervaizer deploy status --platform cloud-run`
-3. Monitor service health and logs
-4. Clean up when done: `supervaizer deploy down --platform cloud-run`

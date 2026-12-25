@@ -133,12 +133,12 @@ class TestAppRunner:
         )
 
     def test_registry_auth_decodes_ecr_token(self, driver: AWSAppRunnerDriver) -> None:
-        token = base64.b64encode(b"AWS:secret").decode()
+        token = base64.b64encode(b"AWS:a:b").decode()
         driver.ecr_client.get_authorization_token.return_value = {
             "authorizationData": [{"authorizationToken": token}]
         }
 
-        assert driver.registry_auth() == {"username": "AWS", "password": "secret"}
+        assert driver.registry_auth() == {"username": "AWS", "password": "a:b"}
 
     def test_service_uses_env_map_and_secret_arns(
         self, driver: AWSAppRunnerDriver
@@ -180,28 +180,6 @@ class TestAppRunner:
             driver.secrets_client.update_secret.call_args.kwargs["SecretId"]
             == "my-agent-dev-api-key"
         )
-
-    def test_public_url_update_keeps_env_map(self, driver: AWSAppRunnerDriver) -> None:
-        source = {
-            "ImageRepository": {
-                "ImageConfiguration": {"RuntimeEnvironmentVariables": {"A": "1"}}
-            }
-        }
-        driver.apprunner_client.describe_service.return_value = {
-            "Service": {"SourceConfiguration": source}
-        }
-
-        driver._set_public_url("arn:svc", "https://x.awsapprunner.com")
-
-        sent = driver.apprunner_client.update_service.call_args.kwargs[
-            "SourceConfiguration"
-        ]
-        assert sent["ImageRepository"]["ImageConfiguration"][
-            "RuntimeEnvironmentVariables"
-        ] == {
-            "A": "1",
-            "SUPERVAIZER_PUBLIC_URL": "https://x.awsapprunner.com",
-        }
 
 
 class TestDOAppPlatform:

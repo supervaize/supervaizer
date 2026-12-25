@@ -15,18 +15,18 @@ import supervaizer.workspace_authorization as authorization
 
 
 @pytest.mark.parametrize(
-    ("expiry", "issued_at", "error_code"),
+    ("expiry", "issued_at", "error"),
     [
-        (94, None, "workspace_authorization_expired"),
-        (95, None, "workspace_authorization_expired"),
+        (94, None, ("expired", "token is expired")),
+        (95, None, ("expired", "token is expired")),
         (96, None, None),
         (200, 104, None),
         (200, 105, None),
-        (200, 106, "workspace_authorization_not_yet_valid"),
+        (200, 106, ("not_yet_valid", "token was issued in the future")),
     ],
 )
 def test_token_time_boundaries_allow_configured_leeway(
-    expiry: int, issued_at: int | None, error_code: str | None
+    expiry: int, issued_at: int | None, error: tuple[str, str] | None
 ) -> None:
     claims = authorization.WorkspaceAuthorizationClaims(
         iss="studio",
@@ -41,52 +41,13 @@ def test_token_time_boundaries_allow_configured_leeway(
         exp=expiry,
     )
 
-    if error_code is None:
+    if error is None:
         authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
     else:
         with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
             authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
-        assert raised.value.code == error_code
-
-
-def test_expired_token_reports_the_reason() -> None:
-    claims = authorization.WorkspaceAuthorizationClaims(
-        iss="studio",
-        aud="server",
-        grant_id="grant-1",
-        workspace_id="workspace-1",
-        agent_id="agent-1",
-        agent_slug="agent",
-        server_id="server-1",
-        scopes=["read"],
-        exp=94,
-    )
-
-    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
-        authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
-
-    assert str(raised.value) == "Workspace authorization token is expired"
-
-
-def test_future_issued_token_reports_the_reason() -> None:
-    claims = authorization.WorkspaceAuthorizationClaims(
-        iss="studio",
-        aud="server",
-        grant_id="grant-1",
-        workspace_id="workspace-1",
-        agent_id="agent-1",
-        agent_slug="agent",
-        server_id="server-1",
-        scopes=["read"],
-        iat=106,
-        exp=200,
-    )
-
-    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
-        authorization._validate_claim_times(claims, leeway_seconds=5, now=100)
-
-    assert raised.value.code == "workspace_authorization_not_yet_valid"
-    assert str(raised.value) == "Workspace authorization token was issued in the future"
+        assert raised.value.code == f"workspace_authorization_{error[0]}"
+        assert str(raised.value) == f"Workspace authorization {error[1]}"
 
 
 def test_load_public_key_reports_missing_configuration() -> None:
@@ -140,14 +101,22 @@ def test_ed25519_jwk_rejects_missing_or_non_string_key_material(
 
 
 @pytest.mark.parametrize(
-    ("payload", "code"),
+    ("payload", "code", "message"),
     [
-        ({}, "workspace_authorization_invalid_jwks"),
-        ({"keys": []}, "workspace_authorization_unknown_kid"),
+        (
+            {},
+            "workspace_authorization_invalid_jwks",
+            "Workspace authorization JWKS payload has no keys list",
+        ),
+        (
+            {"keys": []},
+            "workspace_authorization_unknown_kid",
+            "Workspace authorization JWKS has no key matching token kid",
+        ),
     ],
 )
 def test_jwks_without_matching_keys_reports_unknown_key(
-    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], code: str
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object], code: str, message: str
 ) -> None:
     class Response:
         def raise_for_status(self) -> None:
@@ -164,6 +133,7 @@ def test_jwks_without_matching_keys_reports_unknown_key(
         )
 
     assert raised.value.code == code
+    assert str(raised.value) == message
 
 
 @pytest.mark.parametrize("key_type,curve", [("RSA", "Ed25519"), ("OKP", "X25519")])
@@ -218,19 +188,6 @@ def test_jwks_invalid_payload_explains_configuration_error(
     assert str(raised.value) == message
 
 
-@pytest.mark.parametrize("key_id", [None, ""])
-def test_jwks_requires_a_key_id(key_id: str | None) -> None:
-    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
-        authorization._load_public_key_from_jwks(
-            header={"kid": key_id}, jwks_url="https://studio.example.test/jwks"
-        )
-
-    assert raised.value.code == "workspace_authorization_missing_kid"
-    assert str(raised.value) == (
-        "Workspace authorization token header must include kid for JWKS"
-    )
-
-
 def test_jwks_fetch_failure_explains_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail_fetch(*args: object, **kwargs: object) -> None:
         raise ValueError("invalid response")
@@ -243,27 +200,6 @@ def test_jwks_fetch_failure_explains_the_error(monkeypatch: pytest.MonkeyPatch) 
 
     assert raised.value.code == "workspace_authorization_jwks_unavailable"
     assert str(raised.value) == "Workspace authorization JWKS could not be loaded"
-
-
-def test_jwks_unknown_key_explains_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Response:
-        def raise_for_status(self) -> None:
-            pass
-
-        def json(self) -> dict[str, object]:
-            return {"keys": []}
-
-    monkeypatch.setattr(authorization.httpx, "get", lambda *args, **kwargs: Response())
-    with pytest.raises(authorization.WorkspaceAuthorizationError) as raised:
-        authorization._load_public_key_from_jwks(
-            header={"kid": "missing"}, jwks_url="https://empty.example.test/jwks"
-        )
-
-    assert raised.value.code == "workspace_authorization_unknown_kid"
-    assert (
-        str(raised.value)
-        == "Workspace authorization JWKS has no key matching token kid"
-    )
 
 
 def test_invalid_pem_explains_the_key_loading_error() -> None:

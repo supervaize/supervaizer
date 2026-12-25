@@ -82,10 +82,6 @@ class StorageManager:
             self.db_path = Path(":memory:")
             self._db = TinyDB(storage=_MemoryStorage, sort_keys=True, indent=2)
 
-        # log.debug(
-        #    f"[StorageManager] 🗃️ Local DB initialized at {self.db_path.absolute()}"
-        # )
-
     def save_object(self, type: str, obj: dict[str, Any]) -> None:
         """
         Save an object to the appropriate table.
@@ -106,8 +102,6 @@ class StorageManager:
             # Use upsert to handle both new and existing objects
             query = Query()
             table.upsert(obj, query.id == obj_id)
-
-            # log.debug(f"Saved object with ID: {type} {obj_id} - {obj}")
 
     def get_objects(self, type: str) -> list[dict[str, Any]]:
         """
@@ -421,9 +415,6 @@ def load_running_entities_on_startup() -> None:
                 # Manually add to registry since we bypassed __init__
                 Jobs().add_job(job)
                 loaded_jobs += 1
-                # log.debug(
-                #     f"[Startup] Loaded running job: {job.id} (status: {job.status})"
-                # )
             except Exception as e:
                 log.error(
                     f"[Storage] §SSL01 Failed to load job {job_data.get('id', 'unknown')}: {e}"
@@ -442,9 +433,6 @@ def load_running_entities_on_startup() -> None:
                 # Manually add to registry since we bypassed __init__
                 Cases().add_case(case)
                 loaded_cases += 1
-                # log.debug(
-                #    f"[Storage] Loaded running case: {case.id} (status: {case.status}, job: {case.job_id})"
-                # )
             except Exception as e:
                 log.error(
                     f"[Storage] §SSL03 Failed to load case {case_data.get('id', 'unknown')}: {e}"

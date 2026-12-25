@@ -139,15 +139,23 @@ async def test_start_job_run_pushes_to_the_workspace_of_the_job(
 
 
 @pytest.mark.asyncio
-async def test_start_job_run_of_an_http_controller_posts_as_before(
-    studio: respx.Route,
+@pytest.mark.parametrize(
+    ("slug", "target"),
+    [
+        ("guest-ws", (GUEST_EVENTS, "guest-ws", "guest-ws")),
+        (None, (EVENTS_URL, "ws1", "ws1")),
+    ],
+)
+async def test_start_job_run_of_an_http_controller_pushes_to_the_workspace_of_the_job(
+    studio: respx.Route, slug: str | None, target: tuple[str, str, str]
 ) -> None:
     agent = ReportAgent()
 
-    start_job_run(agent.controller, guest_request(agent), lambda: None)
+    start_job_run(agent.controller, guest_request(agent, slug), lambda: None)
     await agent.settle()
 
-    assert targets(studio) == [(EVENTS_URL, "ws1", "ws1")]
+    # A request that names no workspace: the account workspace, as before.
+    assert targets(studio) == [target]
 
 
 @pytest.mark.asyncio
@@ -276,7 +284,8 @@ def test_the_gate_reads_the_workspace_of_the_job_start() -> None:
     )
     outbound = RuleCheckpointGate.from_job_start(outbound_account(), request)
     assert outbound.workspace == "guest-ws"
-    assert RuleCheckpointGate.from_job_start(http_account(), request).workspace is None
+    http = RuleCheckpointGate.from_job_start(http_account(), request)
+    assert http.workspace == "guest-ws"
 
 
 @pytest.mark.asyncio

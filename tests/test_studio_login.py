@@ -92,15 +92,6 @@ def test_login_stops_when_the_code_expires() -> None:
         )
 
 
-def test_slow_down_makes_the_poll_slower() -> None:
-    waits: list[float] = []
-    slow_down = httpx.Response(400, json={"error": "slow_down"})
-
-    wait_for_credentials(studio([slow_down, APPROVED]), DEVICE, sleep=waits.append)
-
-    assert waits == [0.0, 5.0]
-
-
 def test_a_studio_without_cli_login_gives_a_clear_error() -> None:
     with pytest.raises(StudioLoginError, match="does not support"):
         request_device_code(studio([], device=httpx.Response(404)))

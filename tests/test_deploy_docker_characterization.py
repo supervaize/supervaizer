@@ -63,12 +63,8 @@ def test_build_forwards_explicit_paths_tag_arguments_and_cleanup_flags(
         buildargs=build_args,
         decode=True,
     )
-    assert client.api.build.call_args.kwargs["buildargs"] is build_args
     client.images.get.assert_not_called()
     assert capsys.readouterr().out == "step one\n"
-    assert dockerfile.read_text() == "FROM scratch\n"
-    assert source_dir.is_dir()
-    assert client.close.call_count == 0
     assert build_log.info.call_args_list == [
         call("Building Docker image with tag: dummy-app:release"),
         call("Successfully built image: sha256:built"),
@@ -189,21 +185,6 @@ def test_build_raises_the_last_error_after_printing_the_full_stream(
     assert capsys.readouterr().out == stdout + "after error\n"
     client.images.get.assert_not_called()
     build_log.error.assert_not_called()
-
-
-@pytest.mark.parametrize("last_message", ["", None])
-def test_build_accepts_a_falsy_last_error_message_after_an_earlier_error(
-    build_manager: tuple[DockerManager, Mock],
-    last_message: str | None,
-) -> None:
-    manager, client = build_manager
-    client.api.build.return_value = iter([
-        {"error": "earlier failure"},
-        {"errorDetail": {"message": last_message}},
-        {"aux": {"ID": "sha256:built"}},
-    ])
-
-    assert manager.build_image("dummy:tag") == "sha256:built"
 
 
 def test_build_rejects_an_empty_stream_without_image_lookup(

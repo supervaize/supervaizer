@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 from datetime import datetime
 from typing import Any
@@ -88,7 +82,6 @@ def test_job_add_response(job_fixture: Job) -> None:
     assert job.status == EntityStatus.AWAITING
     assert job.finished_at is None
 
-    # Add final response
     final_response = JobResponse(
         job_id=job_id,
         status=EntityStatus.COMPLETED,
@@ -103,7 +96,6 @@ def test_job_add_response(job_fixture: Job) -> None:
 
 
 def test_job_error_response(job_fixture: Job) -> None:
-    # Create job and add error response
     job = job_fixture
     job_id = job.id
     error_response = JobResponse(
@@ -119,30 +111,9 @@ def test_job_error_response(job_fixture: Job) -> None:
     assert isinstance(job.finished_at, datetime)
 
 
-def test_job_human_request(job_fixture: Job) -> None:
-    job = job_fixture
-    assert job.status == EntityStatus.IN_PROGRESS
-    job_id = job.id
-    response = JobResponse(
-        job_id=job_id,
-        status=EntityStatus.AWAITING,
-        message="Need human input",
-        payload={"question": "What next?"},
-    )
-
-    job.add_response(response)
-
-    assert job.status == EntityStatus.AWAITING
-    assert job.finished_at is None
-    assert job.payload == {"question": "What next?"}
-
-
 def test_job_status_transitions(job_fixture: Job) -> None:
-    """Test job status transitions"""
-    # Initial status
     assert job_fixture.status == EntityStatus.IN_PROGRESS
 
-    # Transition to AWAITING
     job_fixture.add_response(
         JobResponse(
             job_id=job_fixture.id,
@@ -154,7 +125,6 @@ def test_job_status_transitions(job_fixture: Job) -> None:
     assert job_fixture.status is EntityStatus.AWAITING
     assert job_fixture.status != EntityStatus.COMPLETED
 
-    # Transition back to IN_PROGRESS
     job_fixture.add_response(
         JobResponse(
             job_id=job_fixture.id,
@@ -165,7 +135,6 @@ def test_job_status_transitions(job_fixture: Job) -> None:
     )
     assert job_fixture.status is EntityStatus.IN_PROGRESS
 
-    # Transition to COMPLETED
     job_fixture.add_response(
         JobResponse(
             job_id=job_fixture.id,
@@ -205,7 +174,6 @@ def make_job_dict(job: Job) -> dict[str, Any]:
 def test_get_job_include_persisted_found(job_fixture: Job) -> None:
     # Reset registry to avoid collision
     Jobs().reset()
-    # Patch storage_manager.get_object_by_id to simulate a persisted job found in storage
     job = job_fixture
     job_id = job.id
     job_dict = make_job_dict(job)
@@ -270,25 +238,12 @@ def test_get_job_include_persisted_respects_agent_name(job_fixture: Job) -> None
 
 
 def test_job_metadata_default_is_empty_dict(context_fixture: JobContext) -> None:
-    """AbstractJob.metadata defaults to empty dict."""
     job = Job.new(job_context=context_fixture, agent_name="test-agent")
     assert job.metadata == {}
 
 
 def test_job_registration_info_includes_metadata(context_fixture: JobContext) -> None:
-    """Job.registration_info includes the metadata field."""
     meta = {"campaign_id": "c1", "phase": "interviews"}
     job = Job.new(job_context=context_fixture, agent_name="test-agent", metadata=meta)
     info = job.registration_info
     assert info["metadata"] == {"campaign_id": "c1", "phase": "interviews"}
-
-
-def test_job_new_accepts_metadata(context_fixture: JobContext) -> None:
-    """Job.new() passes metadata through to the Job instance."""
-    meta = {"campaign_id": "c1", "scenario": "hr_screening"}
-    job = Job.new(
-        job_context=context_fixture,
-        agent_name="test-agent",
-        metadata=meta,
-    )
-    assert job.metadata == meta

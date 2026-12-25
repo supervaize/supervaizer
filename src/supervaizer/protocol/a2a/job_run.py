@@ -48,8 +48,9 @@ class JobRun:
         workspace: str | None = None,
     ) -> None:
         self.job_run = job_run
-        # Slug of the workspace of the job, for the pushes of an outbound
-        # controller. None for an HTTP controller: it posts to its own.
+        # Slug of the workspace of the job, for the pushes of the run. None only
+        # for an HTTP controller whose request names no workspace: it posts to
+        # the workspace of its account.
         self.workspace = workspace
         # True for the push of a final job_state that a handler answered.
         self.report = report
@@ -316,8 +317,6 @@ async def _push(
     cases: list[Any] | None = None,
     removed_cases: list[Any] | None = None,
 ) -> None:
-    # The workspace goes only when set: the push of an HTTP controller is the
-    # push of before.
     scope = {} if run.workspace is None else {"workspace": run.workspace}
     try:
         for _ in range(_FINAL_PUSH_ATTEMPTS):

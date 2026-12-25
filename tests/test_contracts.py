@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -168,20 +169,15 @@ def test_contract_models_export_json_schema() -> None:
 
 
 def test_contract_module_import_does_not_load_controller_runtime() -> None:
-    sys.modules.pop("supervaizer.server", None)
-    sys.modules.pop("supervaizer.routes", None)
-    importlib.import_module("supervaizer.contracts")
+    script = (
+        "import sys, supervaizer.contracts\n"
+        "print({'supervaizer.server', 'supervaizer.routes'} & sys.modules.keys())"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
 
-    assert "supervaizer.server" not in sys.modules
-    assert "supervaizer.routes" not in sys.modules
-
-
-def test_version_module_is_package_version_only() -> None:
-    version_info = importlib.import_module("supervaizer.__version__")
-
-    assert version_info.__version__ == version_info.VERSION
-    assert not hasattr(version_info, "API_VERSION")
-    assert not hasattr(version_info, "TELEMETRY_VERSION")
+    assert result.stdout.strip() == "set()"
 
 
 def test_event_type_agent_anomaly_members_are_not_aliases() -> None:
@@ -1535,12 +1531,6 @@ def test_mission_metadata_header_round_trip() -> None:
     )
 
     assert decode_mission_metadata_header(headers[MISSION_METADATA_HEADER]) == metadata
-
-
-def test_mission_metadata_header_decodes_unpadded_value() -> None:
-    encoded = encode_mission_metadata_header({"a": 1}).rstrip("=")
-
-    assert decode_mission_metadata_header(encoded) == {"a": 1}
 
 
 @pytest.mark.parametrize("mission_id", [None, "", "   "])

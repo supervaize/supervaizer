@@ -90,8 +90,6 @@ agent = Agent(
     name="Research Agent",
     version="1.0.0",
     registration=registration,
-    # v1 fields may still exist during transition in older agents,
-    # but new v2 agents should model Studio operation through v2.
 )
 ```
 
@@ -228,23 +226,6 @@ The block travels as the `full_description` key of the agent registration payloa
 
 An agent that bills its work may pass `billing_catalog=` to `Agent` (a list of `BillingCatalogItem` or dicts). Each item names one SKU the agent may report consumption for. The catalog has no prices: the owner workspace prices each SKU in Studio.
 
-| Field | Type | Rule |
-| --- | --- | --- |
-| `sku` | `str` | 1 to 64 characters, `^[a-z0-9_]+$`, unique within the catalog |
-| `unit` | `str` | 1 to 32 characters, for example `minute` or `token` |
-| `description` | `str` | at most 255 characters, defaults to `""` |
-
-```python
-agent = Agent(
-    name="Research Agent",
-    version="1.0.0",
-    registration=registration,
-    billing_catalog=[
-        {"sku": "brief", "unit": "brief", "description": "One sourced brief"}
-    ],
-)
-```
-
 The list travels as the `billing_catalog` key of the agent registration payload (`AgentRegistrationContract.billing_catalog`) and is omitted when unset. The agent then reports `BillableConsumption` records with `Account.report_consumption`. See [Billable consumption](2026_10_BILLABLE_CONSUMPTION.md) for the records, the receipts and the idempotency rules.
 
 ### Scheduled start
@@ -267,7 +248,7 @@ registration = build_agent_registration(
     agent_id="research-agent",
     agent_slug="research-agent",
     display_name="Research Agent",
-    agent_card_url="/.well-known/agents/v1.0.0/research-agent_agent.json",
+    agent_card_url="/.well-known/agents/research-agent_agent.json",
     controller_url="/a2a",
     a2ui_catalog_version="research-agent.2026-09-29",
     rule_checkpoints={
@@ -1085,11 +1066,15 @@ A job runs in the workspace of its mission. With a workspace grant, that is not 
 
 - An outbound controller passes `workspace=`, the slug of the workspace of the job, to each job and chat post: `push_job_update`, `request_job_refresh`, `push_chat_delta`, `push_chat_message`, their `_sync` forms, `send_start_case` and `send_update_case`. Take it from `account.job_workspace(request)`, which reads `request.workspace.slug`. The address, the `workspace` header and the body `workspace` then name it.
 - The value must have the form of a Studio workspace slug: letters, digits, `-` and `_`, at most 50 characters. Spaces around it are removed.
-- Without it, with a blank value or with a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) that names the method and the job, and sends nothing. It never posts the event to the account workspace instead. `job_workspace` raises the same error when the request has no valid `workspace.slug`.
+- For an outbound controller, without it, with a blank value or with a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) that names the method and the job, and sends nothing. It never posts the event to the account workspace instead. `job_workspace` raises the same error when the request has no valid `workspace.slug`.
 - The job end that the SDK reports does not raise: when the request of an outbound account has no valid `workspace.slug`, the SDK logs an ERROR (`[Job report] The end of a run is not pushed`) and does not push. The answer of the handler goes to Studio unchanged.
 - `Case.start(..., workspace=slug)` keeps the slug on the case (`Case.workspace`), so the later calls of that case use it. The slug is not sent as a field of the case.
 - `start_job_run`, the job end that the SDK reports, and `RuleCheckpointGate.from_job_start` read the slug from the request. Build `ChatReply(..., workspace=account.job_workspace(request))`. For the rule checkpoint of your own code, `account.workspace_headers(slug)` gives the headers.
-- A controller with a public URL omits `workspace=`: its posts do not change. `account.job_workspace(request)` returns None for it.
+- A controller with a public URL (HTTP) posts to the workspace of the job too. `account.job_workspace(request)` returns the checked slug of the request for it, and `start_job_run`, the job end that the SDK reports and `RuleCheckpointGate.from_job_start` use it. Pass the same value to `Case.start` and `ChatReply`: a call without `workspace=` posts to the account workspace.
+  - The rule checkpoint of a guest job passes only when its case is in the workspace of the job. When agent code starts the case without `workspace=`, the checkpoint gets 404, because Studio looks up the case in the workspace of the job.
+  - When the slug of the request equals the account workspace, the requests do not change.
+  - When the request names no workspace (no `workspace.slug`, or a blank one), `job_workspace` returns None and the posts go to the account workspace, as for every request that names no workspace. This is not a fallback after a failure: a post that Studio refuses is never sent again to another workspace.
+  - A `workspace.slug` of another form raises `JobWorkspaceError`, and nothing is sent.
 - Registration, `supervaizer.effect` (`StudioEventSink`), context reads, agent reads and telemetry stay on the account workspace. `send_event` raises `ValueError` when `workspace=` comes with another event type.
 - Consumption: `report_consumption` does not read the workspace of a job. For a job of a guest workspace, an outbound host passes `workspace_id=account.job_workspace(request)`, which is a checked slug. `report_consumption` itself checks only that `workspace_id` is not blank, not its form, as before this change: the value goes into the address as it is.
 - The [revision counter](#job-revision) of a job stays keyed by the account workspace: one job has one counter, whatever workspace its pushes go to.
@@ -1097,7 +1082,7 @@ A job runs in the workspace of its mission. With a workspace grant, that is not 
 
 ### Upgrade an outbound host
 
-An outbound host is an application that runs the SDK with an outbound account, such as a plugin. An account is outbound when it comes from `PairingResult.account()`, when an `OutboundChannel` uses it, or after `account.require_job_revision()`. No setting turns the check off. A controller with a public URL needs no change.
+An outbound host is an application that runs the SDK with an outbound account, such as a plugin. An account is outbound when it comes from `PairingResult.account()`, when an `OutboundChannel` uses it, or after `account.require_job_revision()`. No setting turns the check off. The SDK does not refuse a post without `workspace=` from a controller with a public URL, but that post goes to the account workspace. For jobs of a guest workspace, make the same changes there: see [Workspace of a job](#workspace-of-a-job).
 
 Store the slug of each job at its `job.start` (`account.job_workspace(request)`), update it from the later requests of the job, and pass it on:
 
@@ -1119,7 +1104,7 @@ Store the slug of each job at its `job.start` (`account.job_workspace(request)`)
 
 - A post without a valid workspace raises `JobWorkspaceError`, a subclass of `ValueError`. A field-limit error of a chat post is a pydantic `ValidationError`: also a subclass of `ValueError`, but never a `JobWorkspaceError`. Catch `JobWorkspaceError` first to tell the two apart. Nothing was sent: do not retry the post without a workspace. A retry with a valid workspace works, also a `Case.start` with the same `case_id`, because a refused start creates no case.
 - An override of `send_event` or `send_event_sync` with the old two arguments `(sender, event)` raises `TypeError` on an outbound account. It also fails the mypy override check, for every controller.
-- A process that builds its own `Account` for an outbound controller must call `account.require_job_revision()`. Without that call the SDK does not refuse a post without `workspace=`: `account.job_workspace(request)` returns None, and the post goes to the account workspace.
+- A process that builds its own `Account` for an outbound controller must call `account.require_job_revision()`. Without that call the SDK does not refuse a post without `workspace=`: the post goes to the account workspace, and `account.job_workspace(request)` returns None for a request with no `workspace.slug`.
 - A job that runs during the upgrade has no stored slug. Take it from the next request of the job.
 
 ### Cases sent with the `Case` API

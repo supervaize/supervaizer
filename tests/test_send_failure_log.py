@@ -30,10 +30,6 @@ from supervaizer.contracts import CaseSnapshot, StepSnapshot
 from supervaizer.event import CaseUpdateEvent, Event, JobUpdatedEvent
 from supervaizer.lifecycle import EntityStatus
 
-from .test_secret_log_lines import sdk_log
-
-__all__ = ["sdk_log"]
-
 MARKER = "made-up-customer-text-7h2m"
 REQUEST_ID = "req-4821"
 

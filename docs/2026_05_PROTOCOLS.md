@@ -47,7 +47,7 @@ Workspace and tenant slugs are not enough to authorize shared-agent access. A Su
 
 The shared-agent model uses a Studio-owned Workspace Agent Grant and a short-lived Studio-signed workspace authorization token. Studio sends the token with Studio-to-agent requests, and the Supervaizer SDK verifies it before dispatching handlers. This lets stateless agents safely serve multiple workspaces without storing grant state locally.
 
-Studio sends the token in the `X-Supervaize-Workspace-Authorization: Bearer <token>` header. With `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED` unset, every non-bootstrap `/a2a` call fails with JSON-RPC error `-32030 workspace_authorization_not_configured`.
+Studio sends the token in the `X-Supervaize-Workspace-Authorization: Bearer <token>` header. When workspace authorization is off, every non-bootstrap `/a2a` call fails with JSON-RPC error `-32030 workspace_authorization_not_configured`. It is on by default for an account on production Studio; elsewhere, set `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true`.
 
 Local mode is the only exception. When `SUPERVAIZER_LOCAL_MODE=true`, the server has no `supervisor_account`, and no workspace authorization setting is present (`enabled`, `issuer`, `audience`, `public_key_pem`, or `jwks_url`), `/a2a` dispatches without a token. Handlers get an unverified `VerifiedWorkspaceContext` with `grant_id="local-mode"` (`LOCAL_MODE_WORKSPACE_GRANT_ID`), the request's workspace, the controller agent `id`, and exactly the scopes the call needs. The server logs a warning at startup. If a Studio account is attached or any of those settings is present, even without `SUPERVAIZER_WORKSPACE_AUTH_REQUIRED=true`, the normal fail-closed check applies, local mode or not. Agent data-resource routes do not take this bypass.
 
@@ -122,33 +122,9 @@ SUPERVAIZER does not render A2UI. The controller transports A2UI documents throu
 
 ## Agent-User Interaction (AG-UI) Protocol
 
-AG-UI is the [Agent-User Interaction Protocol](https://docs.ag-ui.com/introduction). It is an event-based protocol for connecting agent backends to user-facing applications when the interaction is live, streaming, and bidirectional.
+[AG-UI](https://docs.ag-ui.com/introduction) is an event protocol for live, streaming agent-user sessions. It is **not** a runtime in Supervaizer: Studio operates agents through A2A actions, A2UI surface documents, and `job.sync` snapshots.
 
-Useful source links:
-
-- [AG-UI documentation](https://docs.ag-ui.com/introduction)
-- [AG-UI core architecture](https://docs.ag-ui.com/concepts/architecture)
-- [AG-UI agents concept](https://docs.ag-ui.com/concepts/agents)
-- [AG-UI GitHub repository](https://github.com/ag-ui-protocol/ag-ui)
-
-AG-UI is a good fit for:
-
-- streaming assistant messages and partial outputs
-- exposing tool calls and tool results while they happen
-- synchronizing live agent state into a frontend
-- collaborative chat-style workflows
-- interrupt, approval, or live human-in-the-loop interactions
-
-In the Supervaizer MVP, AG-UI is **not** the runtime used for Studio job management. Studio currently operates agents through A2A JSON-RPC actions, A2UI surface documents, and `job.sync` snapshots. The v2 registration has an optional `ag_ui_version` field so an agent can later advertise a compatible AG-UI runtime without changing the rest of the v2 contract.
-
-The intended division is:
-
-| Need                                                             | Use            |
-| ---------------------------------------------------------------- | -------------- |
-| Discover an agent and call controller methods                    | A2A            |
-| Render a stable Studio form, dashboard, detail view, or workflow | A2UI           |
-| Run a live streaming agent-user session                          | AG-UI          |
-| Persist and reconcile Studio operational state                   | Supervaizer |
+A registration can carry the optional `ag_ui_version` field, so an agent can later advertise an AG-UI runtime without a change to the rest of the contract.
 
 ### A2A Examples
 
@@ -157,7 +133,7 @@ The intended division is:
 curl https://your-server/.well-known/agents.json
 
 # Agent card
-curl https://your-server/.well-known/agents/v1.0.0/myagent_agent.json
+curl https://your-server/.well-known/agents/myagent_agent.json
 ```
 
 With a running controller, the A2A routes are listed under the `Protocol A2A` tag in the Swagger UI at `http://127.0.0.1:8000/docs`.

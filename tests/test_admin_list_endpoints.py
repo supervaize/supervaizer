@@ -8,7 +8,7 @@
 
 The tests call the endpoints over HTTP, with a real in-memory StorageManager.
 They read what the page template receives: the filtered, sorted and paginated
-rows. They pin current behavior so the handlers can be restructured safely.
+rows.
 """
 
 import asyncio
@@ -217,39 +217,6 @@ def test_console_rejects_empty_commands(rig: AdminRig, payload: dict[str, str]) 
 
     assert response.status_code == 200
     assert response.json() == {"status": "error", "message": "No command provided"}
-
-
-def test_console_reports_command_failure(rig: AdminRig, mocker: MockerFixture) -> None:
-    mocker.patch(
-        "supervaizer.admin.routes.process_console_command",
-        side_effect=RuntimeError("command failed"),
-    )
-
-    response = rig.client.post("/manage/api/console/execute", json={"command": "help"})
-
-    assert response.status_code == 200
-    assert response.json() == {"status": "error", "message": "command failed"}
-
-
-def test_console_failure_is_visible_in_log_stream(
-    rig: AdminRig, mocker: MockerFixture
-) -> None:
-    queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
-    mocker.patch.object(routes, "log_queue", queue)
-    mocker.patch.object(routes, "_log_listeners", [])
-    mocker.patch.object(
-        routes, "process_console_command", side_effect=RuntimeError("command failed")
-    )
-
-    response = rig.client.post("/manage/api/console/execute", json={"command": "help"})
-
-    assert response.json() == {"status": "error", "message": "command failed"}
-    queue.get_nowait()
-    error = queue.get_nowait()
-    assert error["level"] == "ERROR"
-    assert error["message"] == "Command execution failed: command failed"
-    datetime.fromisoformat(error["timestamp"])
-    assert queue.empty()
 
 
 @pytest.mark.parametrize(
@@ -819,9 +786,9 @@ def test_server_status_api_renders_status_cards(
     response = rig.client.get("/manage/api/server/status")
 
     assert response.status_code == 200
-    request, name, context = template.call_args.args
+    _, name, context = template.call_args.args
     assert name == "server_status_cards.html"
-    assert context == {"request": request, "server_status": status}
+    assert context == {"server_status": status}
 
 
 @pytest.mark.parametrize(

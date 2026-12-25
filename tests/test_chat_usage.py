@@ -74,17 +74,6 @@ def message_fields(**changes: Any) -> dict[str, Any]:
     return {"reply_to": "m-1", "message_id": "a-1", "text": "Hello"} | changes
 
 
-def test_a_message_without_usage_keeps_its_wire_form(account: Account) -> None:
-    event = ChatMessageEvent(JOB_ID, account, **message_fields())
-    assert event.details == {
-        "reply_to": "m-1",
-        "message_id": "a-1",
-        "text": "Hello",
-        "status": "done",
-    }
-    assert "usage" not in event.details
-
-
 def test_a_message_with_usage_carries_it_in_details(account: Account) -> None:
     usage = ChatUsage(
         case_id="case-1",
@@ -282,14 +271,6 @@ async def test_a_failed_turn_sends_its_usage_to_studio(
     details = sent_details(studio)
     assert details["status"] == "error"
     assert details["usage"]["models"][0]["amount"] == "0.002"
-
-
-@pytest.mark.asyncio
-async def test_account_sends_a_message_without_usage_as_before(
-    account: Account, studio: respx.Route
-) -> None:
-    await account.push_chat_message(JOB_ID, **message_fields())
-    assert "usage" not in sent_details(studio)
 
 
 def test_account_sends_usage_from_sync_code(

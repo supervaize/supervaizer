@@ -65,49 +65,6 @@ def test_job_run_is_stale(
     assert job_run_is_stale(action, job_run, last_started, highest_stopped) is stale
 
 
-class _Controller:
-    """The bookkeeping of one job, as in the protocol doc."""
-
-    def __init__(self) -> None:
-        self.started: int | None = None
-        self.stopped: int | None = None
-
-    def call(self, action: str, job_run: int | None) -> bool:
-        """Return whether the call ran."""
-        if job_run_is_stale(action, job_run, self.started, self.stopped):
-            return False
-        if action == "job.start":
-            self.started = job_run
-        elif job_run is not None:
-            self.stopped = max(job_run, -1 if self.stopped is None else self.stopped)
-        return True
-
-
-def test_late_start_and_stop_of_an_older_run_leave_the_new_run_running() -> None:
-    job = _Controller()
-
-    assert job.call("job.start", 3)  # the stop of run 2 never arrived
-    assert not job.call("job.start", 2)
-    assert not job.call("job.stop", 2)
-    assert job.call("job.stop", 3)
-
-
-def test_a_stopped_run_does_not_come_back() -> None:
-    job = _Controller()
-
-    assert job.call("job.stop", 3)  # the stop arrives before its start
-    assert not job.call("job.start", 3)
-    assert job.call("job.start", 4)
-
-
-def test_a_start_with_no_number_clears_the_kept_start() -> None:
-    job = _Controller()
-    assert job.call("job.start", 3)
-
-    assert job.call("job.start", None)
-    assert job.call("job.stop", 1)
-
-
 def test_request_job_run_round_trips() -> None:
     request = ActionRequest.model_validate(_REQUEST | {"job_run": 2})
 

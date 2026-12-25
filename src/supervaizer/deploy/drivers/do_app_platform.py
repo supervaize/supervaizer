@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """
 DigitalOcean App Platform Driver
 
@@ -22,7 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from rich.console import Console
+import yaml
 
 from supervaizer.common import log
 from supervaizer.deploy.drivers.base import (
@@ -35,8 +29,6 @@ from supervaizer.deploy.drivers.base import (
     split_image_tag,
 )
 
-console = Console()
-
 DOCR_HOST = "registry.digitalocean.com"
 
 
@@ -44,9 +36,7 @@ class DOAppPlatformDriver(BaseDriver):
     """Driver for deploying to DigitalOcean App Platform."""
 
     def __init__(self, region: str, project_id: str | None = None):
-        """Initialize DigitalOcean App Platform driver."""
         super().__init__(region, project_id)
-        self.project_id = project_id
 
     def plan_deployment(
         self,
@@ -65,7 +55,6 @@ class DOAppPlatformDriver(BaseDriver):
         current_url = None
         current_status = None
 
-        # Check if app exists
         try:
             result = subprocess.run(
                 ["doctl", "apps", "get", full_service_name, "--format", "json"],
@@ -79,7 +68,6 @@ class DOAppPlatformDriver(BaseDriver):
             )
             current_status = app_data.get("last_deployment_active_at")
 
-            # Check if update is needed
             actions.append(
                 ResourceAction(
                     resource_type=ResourceType.SERVICE,
@@ -160,14 +148,11 @@ class DOAppPlatformDriver(BaseDriver):
                 secrets or {},
             )
 
-            # Deploy app
             service_url = self._deploy_app(full_service_name, app_spec_path, timeout)
 
-            # Set SUPERVAIZER_PUBLIC_URL
             if service_url:
                 self._set_public_url(full_service_name, service_url, app_spec_path)
 
-            # Verify health
             health_status = (
                 "healthy"
                 if service_url and self.verify_health(service_url)
@@ -203,7 +188,6 @@ class DOAppPlatformDriver(BaseDriver):
         full_service_name = self.get_service_key(service_name, environment)
 
         try:
-            # Delete app
             subprocess.run(
                 ["doctl", "apps", "delete", full_service_name, "--force"], check=True
             )
@@ -244,7 +228,6 @@ class DOAppPlatformDriver(BaseDriver):
             )
             status = app_data.get("last_deployment_active_at", "unknown")
 
-            # Check health
             health_status = "unknown"
             if service_url:
                 health_status = (
@@ -274,7 +257,6 @@ class DOAppPlatformDriver(BaseDriver):
         """Check prerequisites and return list of missing requirements."""
         errors = []
 
-        # Check doctl CLI
         try:
             result = subprocess.run(
                 ["doctl", "version"], capture_output=True, text=True, check=True
@@ -283,7 +265,6 @@ class DOAppPlatformDriver(BaseDriver):
         except (subprocess.CalledProcessError, FileNotFoundError):
             errors.append("doctl CLI not found or not working")
 
-        # Check authentication
         try:
             result = subprocess.run(
                 ["doctl", "account", "get", "--output", "json"],
@@ -385,17 +366,8 @@ class DOAppPlatformDriver(BaseDriver):
             "region": self.region,
         }
 
-        # Write spec to file
         spec_path = Path(".deployment") / "do-app-spec.yaml"
         spec_path.parent.mkdir(exist_ok=True)
-
-        # Avoid mypy depending on PyYAML's optional type stubs.
-        from typing import TYPE_CHECKING, Any
-
-        if TYPE_CHECKING:
-            yaml: Any
-        else:
-            import yaml
 
         with open(spec_path, "w") as f:
             yaml.dump(app_spec, f, default_flow_style=False)
@@ -407,12 +379,10 @@ class DOAppPlatformDriver(BaseDriver):
     def _deploy_app(self, app_name: str, spec_path: Path, timeout: int) -> str | None:
         """Deploy app using doctl."""
         try:
-            # Check if app exists
             try:
                 subprocess.run(
                     ["doctl", "apps", "get", app_name], capture_output=True, check=True
                 )
-                # App exists, update it
                 subprocess.run(
                     ["doctl", "apps", "update", app_name, "--spec", str(spec_path)],
                     capture_output=True,
@@ -430,7 +400,6 @@ class DOAppPlatformDriver(BaseDriver):
                 )
                 log.info(f"Created App Platform app: {app_name}")
 
-            # Wait for deployment to complete
             return self._wait_for_deployment(app_name, timeout)
 
         except subprocess.CalledProcessError as e:
@@ -451,7 +420,6 @@ class DOAppPlatformDriver(BaseDriver):
                 )
                 app_data = json.loads(result.stdout)
 
-                # Check if deployment is active
                 if app_data.get("last_deployment_active_at"):
                     service_url = (
                         app_data.get("spec", {}).get("ingress", {}).get("default_route")
@@ -459,12 +427,6 @@ class DOAppPlatformDriver(BaseDriver):
                     if service_url:
                         log.info(f"App deployed at: {service_url}")
                         return service_url
-
-                # Check for failed deployment
-                if app_data.get("last_deployment_created_at") and not app_data.get(
-                    "last_deployment_active_at"
-                ):
-                    raise RuntimeError("Deployment failed")
 
             except Exception as e:
                 log.debug(f"Waiting for deployment: {e}")
@@ -476,34 +438,20 @@ class DOAppPlatformDriver(BaseDriver):
     def _set_public_url(self, app_name: str, public_url: str, spec_path: Path) -> None:
         """Set SUPERVAIZER_PUBLIC_URL environment variable."""
         try:
-            # Read current spec
-            # Avoid mypy depending on PyYAML's optional type stubs.
-            from typing import TYPE_CHECKING, Any
-
-            if TYPE_CHECKING:
-                yaml: Any
-            else:
-                import yaml
-
             with open(spec_path, "r") as f:
                 spec = yaml.safe_load(f)
 
-            # Update environment variables
             envs = spec["services"][0].get("envs", [])
 
-            # Remove existing SUPERVAIZER_PUBLIC_URL
             envs = [env for env in envs if env.get("key") != "SUPERVAIZER_PUBLIC_URL"]
 
-            # Add the public URL
             envs.append({"key": "SUPERVAIZER_PUBLIC_URL", "value": public_url})
 
             spec["services"][0]["envs"] = envs
 
-            # Write updated spec
             with open(spec_path, "w") as f:
                 yaml.dump(spec, f, default_flow_style=False)
 
-            # Update app
             subprocess.run(
                 ["doctl", "apps", "update", app_name, "--spec", str(spec_path)],
                 check=True,

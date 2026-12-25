@@ -24,6 +24,14 @@ def _client_error(code: str, operation: str) -> ClientError:
     return ClientError({"Error": {"Code": code}}, operation)
 
 
+@pytest.fixture
+def driver(mocker: MockerFixture) -> AWSAppRunnerDriver:
+    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
+    driver = AWSAppRunnerDriver("us-east-1", "account")
+    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+    return driver
+
+
 def test_aws_account_id_uses_current_sts_identity(mocker: MockerFixture) -> None:
     sts = mocker.Mock()
     sts.get_caller_identity.return_value = {"Account": "123456789012"}
@@ -47,9 +55,9 @@ def test_aws_account_id_does_not_fall_back_when_sts_fails(
         driver._get_account_id()
 
 
-def test_deploy_reports_unhealthy_service(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
+def test_deploy_reports_unhealthy_service(
+    driver: AWSAppRunnerDriver, mocker: MockerFixture
+) -> None:
     mocker.patch.object(driver, "_create_or_update_secrets", return_value={})
     mocker.patch.object(driver, "_create_or_update_service", return_value="arn:service")
     mocker.patch.object(
@@ -66,13 +74,6 @@ def test_deploy_reports_unhealthy_service(mocker: MockerFixture) -> None:
 
 class TestAWSAppRunnerCharacterization:
     """Describe the current public AWS driver contract without AWS access."""
-
-    @pytest.fixture
-    def driver(self, mocker: MockerFixture) -> AWSAppRunnerDriver:
-        mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-        driver = AWSAppRunnerDriver("us-east-1", "account")
-        mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
-        return driver
 
     def test_plan_checks_each_secret_and_describes_its_action(
         self, driver: AWSAppRunnerDriver
@@ -398,9 +399,9 @@ class TestAWSAppRunnerCharacterization:
                 driver._wait_for_service_ready("arn:service", 1)
 
 
-def test_deploy_polls_pending_service_after_ten_seconds(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
+def test_deploy_polls_pending_service_after_ten_seconds(
+    driver: AWSAppRunnerDriver, mocker: MockerFixture
+) -> None:
     mocker.patch.object(driver, "_create_or_update_secrets", return_value={})
     mocker.patch.object(driver, "_create_or_update_service", return_value="arn:service")
     mocker.patch.object(driver, "_set_public_url")
@@ -420,9 +421,9 @@ def test_deploy_polls_pending_service_after_ten_seconds(mocker: MockerFixture) -
     assert driver.apprunner_client.describe_service.call_count == 2
 
 
-def test_deploy_passes_secret_references_to_app_runner(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
+def test_deploy_passes_secret_references_to_app_runner(
+    driver: AWSAppRunnerDriver, mocker: MockerFixture
+) -> None:
     create_secrets = mocker.patch.object(
         driver,
         "_create_or_update_secrets",
@@ -458,10 +459,9 @@ def test_deploy_passes_secret_references_to_app_runner(mocker: MockerFixture) ->
     )
 
 
-def test_prepare_registry_creates_scanned_repository(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
-    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+def test_prepare_registry_creates_scanned_repository(
+    driver: AWSAppRunnerDriver,
+) -> None:
     driver.ecr_client.describe_repositories.side_effect = _client_error(
         "RepositoryNotFoundException", "DescribeRepositories"
     )
@@ -476,9 +476,9 @@ def test_prepare_registry_creates_scanned_repository(mocker: MockerFixture) -> N
     )
 
 
-def test_prepare_registry_propagates_ecr_access_denial(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
+def test_prepare_registry_propagates_ecr_access_denial(
+    driver: AWSAppRunnerDriver,
+) -> None:
     driver.ecr_client.describe_repositories.side_effect = _client_error(
         "AccessDeniedException", "DescribeRepositories"
     )
@@ -489,26 +489,9 @@ def test_prepare_registry_propagates_ecr_access_denial(mocker: MockerFixture) ->
     driver.ecr_client.create_repository.assert_not_called()
 
 
-def test_wait_uses_elapsed_time_and_requests_the_selected_service(
-    mocker: MockerFixture,
+def test_status_returns_identity_and_unhealthy_result(
+    driver: AWSAppRunnerDriver, mocker: MockerFixture
 ) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
-    driver.apprunner_client.describe_service.return_value = {
-        "Service": {"Status": "RUNNING", "ServiceUrl": "https://app.aws"}
-    }
-    mocker.patch.object(aws_app_runner.time, "time", side_effect=[100.0, 101.0])
-
-    assert driver._wait_for_service_ready("arn:service", 5) == "https://app.aws"
-    driver.apprunner_client.describe_service.assert_called_once_with(
-        ServiceArn="arn:service"
-    )
-
-
-def test_status_returns_identity_and_unhealthy_result(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
-    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
     mocker.patch.object(driver, "verify_health", return_value=False)
     driver.apprunner_client.describe_service.return_value = {
         "Service": {"ServiceUrl": "https://app.aws", "Status": "RUNNING"}
@@ -524,10 +507,7 @@ def test_status_returns_identity_and_unhealthy_result(mocker: MockerFixture) -> 
     assert result.health_status == "unhealthy"
 
 
-def test_status_reports_access_denial(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
-    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
+def test_status_reports_access_denial(driver: AWSAppRunnerDriver) -> None:
     error = _client_error("AccessDeniedException", "DescribeService")
     driver.apprunner_client.describe_service.side_effect = error
 
@@ -538,11 +518,8 @@ def test_status_reports_access_denial(mocker: MockerFixture) -> None:
 
 
 def test_plan_preserves_target_settings_and_scoped_resource_names(
-    mocker: MockerFixture,
+    driver: AWSAppRunnerDriver,
 ) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
-    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
     driver.apprunner_client.describe_service.return_value = {
         "Service": {"ServiceUrl": "https://app.aws", "Status": "RUNNING"}
     }
@@ -551,6 +528,9 @@ def test_plan_preserves_target_settings_and_scoped_resource_names(
         "agent", "prod", "image:next", secrets={"SUPERVAIZER_API_KEY": "test-key"}
     )
 
+    driver.apprunner_client.describe_service.assert_called_once_with(
+        ServiceArn="arn:aws:apprunner:us-east-1:123456789012:service/agent-prod"
+    )
     assert plan.target_port == 8000
     assert plan.project_id == "account"
     assert plan.target_secrets == {"SUPERVAIZER_API_KEY": "test-key"}
@@ -562,12 +542,8 @@ def test_plan_preserves_target_settings_and_scoped_resource_names(
 
 
 def test_prepare_registry_checks_only_the_requested_repository(
-    mocker: MockerFixture,
+    driver: AWSAppRunnerDriver,
 ) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
-    mocker.patch.object(driver, "_get_account_id", return_value="123456789012")
-
     image = driver.prepare_registry("agent-prod:v2")
 
     assert image == "123456789012.dkr.ecr.us-east-1.amazonaws.com/agent-prod:v2"
@@ -578,10 +554,9 @@ def test_prepare_registry_checks_only_the_requested_repository(
 
 
 def test_deploy_creates_missing_secret_and_passes_its_arn(
+    driver: AWSAppRunnerDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
     driver.secrets_client.update_secret.side_effect = _client_error(
         "ResourceNotFoundException", "UpdateSecret"
     )
@@ -613,9 +588,9 @@ def test_deploy_creates_missing_secret_and_passes_its_arn(
     }
 
 
-def test_deploy_stops_when_secret_update_is_denied(mocker: MockerFixture) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
+def test_deploy_stops_when_secret_update_is_denied(
+    driver: AWSAppRunnerDriver, mocker: MockerFixture
+) -> None:
     error = _client_error("AccessDeniedException", "UpdateSecret")
     driver.secrets_client.update_secret.side_effect = error
     create_service = mocker.patch.object(driver, "_create_or_update_service")
@@ -631,10 +606,9 @@ def test_deploy_stops_when_secret_update_is_denied(mocker: MockerFixture) -> Non
 
 
 def test_deploy_checks_the_created_service_and_its_health_url(
+    driver: AWSAppRunnerDriver,
     mocker: MockerFixture,
 ) -> None:
-    mocker.patch.object(aws_app_runner.boto3, "client", return_value=mocker.Mock())
-    driver = AWSAppRunnerDriver("us-east-1", "account")
     mocker.patch.object(driver, "_create_or_update_secrets", return_value={})
     mocker.patch.object(driver, "_create_or_update_service", return_value="arn:service")
     mocker.patch.object(driver, "_set_public_url")
@@ -651,4 +625,68 @@ def test_deploy_checks_the_created_service_and_its_health_url(
     assert result.health_status == "healthy"
     driver.apprunner_client.describe_service.assert_called_once_with(
         ServiceArn="arn:service"
+    )
+
+
+def test_update_uses_account_scoped_service_arn(driver: AWSAppRunnerDriver) -> None:
+    arn = driver._create_or_update_service(
+        "agent-prod", "image:v2", 9000, {"MODE": "prod"}, {"KEY": "arn:secret"}
+    )
+
+    expected_arn = "arn:aws:apprunner:us-east-1:123456789012:service/agent-prod"
+    assert arn == expected_arn
+    request = driver.apprunner_client.update_service.call_args.kwargs
+    assert request["ServiceArn"] == expected_arn
+    assert request["SourceConfiguration"] == {
+        "ImageRepository": {
+            "ImageIdentifier": "image:v2",
+            "ImageConfiguration": {
+                "Port": "9000",
+                "RuntimeEnvironmentVariables": {"MODE": "prod"},
+                "RuntimeEnvironmentSecrets": {"KEY": "arn:secret"},
+            },
+            "ImageRepositoryType": "ECR",
+        },
+        "AutoDeploymentsEnabled": False,
+    }
+
+
+def test_create_service_uses_provider_arn_and_deployment_configuration(
+    driver: AWSAppRunnerDriver,
+) -> None:
+    driver.apprunner_client.update_service.side_effect = _client_error(
+        "ResourceNotFoundException", "UpdateService"
+    )
+    driver.apprunner_client.create_service.return_value = {
+        "Service": {"ServiceArn": "arn:aws:apprunner:created-service"}
+    }
+
+    arn = driver._create_or_update_service(
+        "agent-prod", "image:v2", 9000, {"MODE": "prod"}, {"KEY": "arn:secret"}
+    )
+
+    assert arn == "arn:aws:apprunner:created-service"
+    driver.apprunner_client.create_service.assert_called_once_with(
+        ServiceName="agent-prod",
+        SourceConfiguration={
+            "ImageRepository": {
+                "ImageIdentifier": "image:v2",
+                "ImageConfiguration": {
+                    "Port": "9000",
+                    "RuntimeEnvironmentVariables": {"MODE": "prod"},
+                    "RuntimeEnvironmentSecrets": {"KEY": "arn:secret"},
+                },
+                "ImageRepositoryType": "ECR",
+            },
+            "AutoDeploymentsEnabled": False,
+        },
+        InstanceConfiguration={"Cpu": "0.25 vCPU", "Memory": "0.5 GB"},
+        HealthCheckConfiguration={
+            "Protocol": "HTTP",
+            "Path": "/.well-known/health",
+            "Interval": 10,
+            "Timeout": 5,
+            "HealthyThreshold": 1,
+            "UnhealthyThreshold": 5,
+        },
     )

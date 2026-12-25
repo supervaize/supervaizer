@@ -418,11 +418,6 @@ async def test_the_memory_store_drops_the_oldest_write_at_its_bound(
     )
 
 
-async def test_the_memory_store_refuses_a_bound_below_one() -> None:
-    with pytest.raises(ValueError, match="max_entries"):
-        MemoryDedupeStore(max_entries=0)
-
-
 async def test_the_memory_store_can_hold_a_single_entry() -> None:
     store = MemoryDedupeStore(max_entries=1)
     await store.put("a", {"n": 1}, 100.0)

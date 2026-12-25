@@ -70,7 +70,7 @@ class TestDOAppPlatformCharacterization:
     def test_plan_creates_missing_app_and_registry(
         self, driver: DOAppPlatformDriver, mocker: MockerFixture
     ) -> None:
-        mocker.patch.object(
+        run = mocker.patch.object(
             do_app_platform.subprocess,
             "run",
             side_effect=subprocess.CalledProcessError(1, ["doctl", "apps", "get"]),
@@ -87,18 +87,29 @@ class TestDOAppPlatformCharacterization:
             (ResourceType.SERVICE, ActionType.CREATE),
             (ResourceType.REGISTRY, ActionType.CREATE),
         ]
+        assert [action.resource_name for action in plan.actions] == [
+            "agent-dev",
+            "container-registry",
+        ]
         assert plan.actions[-1].description == "registry absent"
+        assert plan.current_image is None
+        run.assert_called_once_with(
+            ["doctl", "apps", "get", "agent-dev", "--format", "json"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
 
     def test_deploy_returns_running_result_after_app_is_ready(
         self, driver: DOAppPlatformDriver, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         spec_path = tmp_path / "app.yaml"
         mocker.patch.object(driver, "_create_app_spec", return_value=spec_path)
-        mocker.patch.object(
+        deploy = mocker.patch.object(
             driver, "_deploy_app", return_value="https://agent.ondigitalocean.app"
         )
         set_public_url = mocker.patch.object(driver, "_set_public_url")
-        mocker.patch.object(driver, "verify_health", return_value=False)
+        health = mocker.patch.object(driver, "verify_health", return_value=False)
         mocker.patch.object(do_app_platform.time, "time", side_effect=[2.0, 5.0])
 
         result = driver.deploy_service(
@@ -116,7 +127,10 @@ class TestDOAppPlatformCharacterization:
             "running",
             "unhealthy",
         )
+        assert result.service_url == "https://agent.ondigitalocean.app"
         assert result.deployment_time == 3.0
+        deploy.assert_called_once_with("agent-prod", spec_path, 42)
+        health.assert_called_once_with("https://agent.ondigitalocean.app")
         set_public_url.assert_called_once_with(
             "agent-prod", "https://agent.ondigitalocean.app", spec_path
         )
@@ -164,6 +178,16 @@ class TestDOAppPlatformCharacterization:
         assert service["http_port"] == 9000
         assert service["instance_count"] == 1
         assert service["instance_size_slug"] == "basic-xxs"
+        assert service["name"] == "web"
+        assert service["routes"] == [{"path": "/"}]
+        assert service["health_check"] == {
+            "http_path": "/.well-known/health",
+            "initial_delay_seconds": 10,
+            "period_seconds": 10,
+            "timeout_seconds": 5,
+            "success_threshold": 1,
+            "failure_threshold": 3,
+        }
 
     def test_set_public_url_replaces_existing_value_and_preserves_other_envs(
         self,
@@ -213,29 +237,19 @@ class TestDOAppPlatformCharacterization:
     def test_destroy_maps_doctl_result(
         self, driver: DOAppPlatformDriver, mocker: MockerFixture, failure: bool
     ) -> None:
-        if failure:
-            mocker.patch.object(
-                do_app_platform.subprocess,
-                "run",
-                side_effect=subprocess.CalledProcessError(
-                    1, ["doctl", "apps", "delete"]
-                ),
-            )
-        else:
-            run = mocker.patch.object(do_app_platform.subprocess, "run")
+        error = subprocess.CalledProcessError(1, ["doctl", "apps", "delete"])
+        run = mocker.patch.object(
+            do_app_platform.subprocess, "run", side_effect=error if failure else None
+        )
 
         result = driver.destroy_service("agent", "prod", keep_secrets=True)
 
         assert result.success is (not failure)
         assert result.status == ("deleted" if not failure else "unknown")
-        if not failure:
-            assert run.call_args.args[0] == [
-                "doctl",
-                "apps",
-                "delete",
-                "agent-prod",
-                "--force",
-            ]
+        assert result.error_message == (str(error) if failure else None)
+        run.assert_called_once_with(
+            ["doctl", "apps", "delete", "agent-prod", "--force"], check=True
+        )
 
     @pytest.mark.parametrize(
         ("app_data", "health", "expected_url", "expected_status", "expected_health"),
@@ -344,36 +358,6 @@ class TestDOAppPlatformCharacterization:
 
         assert driver.check_prerequisites() == expected
 
-    @pytest.mark.parametrize("existing", [False, True])
-    def test_deploy_app_creates_or_updates_then_waits(
-        self,
-        driver: DOAppPlatformDriver,
-        mocker: MockerFixture,
-        existing: bool,
-        tmp_path: Path,
-    ) -> None:
-        if existing:
-            run = mocker.patch.object(do_app_platform.subprocess, "run")
-        else:
-            run = mocker.patch.object(
-                do_app_platform.subprocess,
-                "run",
-                side_effect=[
-                    subprocess.CalledProcessError(1, ["doctl", "apps", "get"]),
-                    None,
-                ],
-            )
-        mocker.patch.object(
-            driver, "_wait_for_deployment", return_value="https://agent.do"
-        )
-
-        assert (
-            driver._deploy_app("agent-prod", tmp_path / "app.yaml", 30)
-            == "https://agent.do"
-        )
-        assert run.call_args_list[0].args[0] == ["doctl", "apps", "get", "agent-prod"]
-        assert run.call_args_list[1].args[0][2] == ("update" if existing else "create")
-
     @pytest.mark.parametrize(
         ("app_data", "expected_url"),
         [
@@ -431,39 +415,6 @@ def test_app_spec_keeps_environment_and_health_check(
         {"key": "API_KEY", "value": "secret", "scope": "RUN_TIME", "type": "SECRET"},
     ]
     assert service["health_check"]["http_path"] == "/.well-known/health"
-
-
-def test_app_spec_sets_health_check_timing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    driver = DOAppPlatformDriver("nyc3", "project")
-
-    spec_path = driver._create_app_spec(
-        "agent-prod", "registry.digitalocean.com/acme/agent:next", 9000, {}, {}
-    )
-
-    health_check = yaml.safe_load(spec_path.read_text())["services"][0]["health_check"]
-    assert (
-        health_check["initial_delay_seconds"],
-        health_check["period_seconds"],
-        health_check["timeout_seconds"],
-    ) == (10, 10, 5)
-
-
-def test_app_spec_routes_requests_to_web_service(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    driver = DOAppPlatformDriver("nyc3", "project")
-
-    spec_path = driver._create_app_spec(
-        "agent-prod", "registry.digitalocean.com/acme/agent:next", 9000, {}, {}
-    )
-
-    service = yaml.safe_load(spec_path.read_text())["services"][0]
-    assert service["name"] == "web"
-    assert service["routes"] == [{"path": "/"}]
 
 
 def test_prerequisites_check_doctl_version_and_account(
@@ -541,10 +492,13 @@ def test_deploy_app_sends_complete_doctl_commands(
         ]
     )
     run = mocker.patch.object(do_app_platform.subprocess, "run", side_effect=responses)
-    mocker.patch.object(driver, "_wait_for_deployment", return_value="https://agent.do")
+    wait = mocker.patch.object(
+        driver, "_wait_for_deployment", return_value="https://agent.do"
+    )
 
-    driver._deploy_app("agent-prod", spec_path, 30)
+    assert driver._deploy_app("agent-prod", spec_path, 42) == "https://agent.do"
 
+    wait.assert_called_once_with("agent-prod", 42)
     expected_command = (
         ["doctl", "apps", "update", "agent-prod", "--spec", str(spec_path)]
         if existing
@@ -588,6 +542,9 @@ def test_plan_allows_existing_app_without_ingress(
 
     assert plan.current_url is None
     assert plan.actions[0].action_type is ActionType.UPDATE
+    assert (
+        plan.actions[0].description == "Update App Platform app with image agent:next"
+    )
 
 
 def test_plan_preserves_secret_values_and_update_resource_name(
@@ -715,58 +672,6 @@ def test_wait_polls_again_after_ten_seconds(mocker: MockerFixture) -> None:
     sleep.assert_called_once_with(10)
 
 
-def test_app_spec_sets_health_check_thresholds(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    driver = DOAppPlatformDriver("nyc3", "project")
-
-    spec_path = driver._create_app_spec(
-        "agent-prod", "registry.digitalocean.com/acme/agent:next", 9000, {}, {}
-    )
-
-    health_check = yaml.safe_load(spec_path.read_text())["services"][0]["health_check"]
-    assert health_check["success_threshold"] == 1
-    assert health_check["failure_threshold"] == 3
-
-
-def test_deploy_app_forwards_timeout_to_deployment_wait(
-    mocker: MockerFixture, tmp_path: Path
-) -> None:
-    driver = DOAppPlatformDriver("nyc3", "project")
-    mocker.patch.object(do_app_platform.subprocess, "run")
-    wait = mocker.patch.object(
-        driver, "_wait_for_deployment", return_value="https://agent.do"
-    )
-
-    assert (
-        driver._deploy_app("agent-prod", tmp_path / "app.yaml", 42)
-        == "https://agent.do"
-    )
-    wait.assert_called_once_with("agent-prod", 42)
-
-
-def test_destroy_checks_doctl_exit_status(mocker: MockerFixture) -> None:
-    run = mocker.patch.object(do_app_platform.subprocess, "run")
-
-    result = DOAppPlatformDriver("nyc3", "project").destroy_service("agent", "prod")
-
-    assert result.success is True
-    run.assert_called_once_with(
-        ["doctl", "apps", "delete", "agent-prod", "--force"], check=True
-    )
-
-
-def test_destroy_reports_doctl_failure(mocker: MockerFixture) -> None:
-    failure = subprocess.CalledProcessError(1, ["doctl", "apps", "delete"])
-    mocker.patch.object(do_app_platform.subprocess, "run", side_effect=failure)
-
-    result = DOAppPlatformDriver("nyc3", "project").destroy_service("agent", "prod")
-
-    assert result.success is False
-    assert result.error_message == str(failure)
-
-
 def test_public_url_update_adds_missing_environment_list(
     mocker: MockerFixture, tmp_path: Path
 ) -> None:
@@ -785,50 +690,6 @@ def test_public_url_update_adds_missing_environment_list(
         ["doctl", "apps", "update", "agent-prod", "--spec", str(spec_path)],
         check=True,
     )
-
-
-def test_plan_queries_the_requested_app_and_reports_new_resources(
-    mocker: MockerFixture,
-) -> None:
-    run = mocker.patch.object(
-        do_app_platform.subprocess,
-        "run",
-        side_effect=subprocess.CalledProcessError(1, ["doctl"]),
-    )
-    driver = DOAppPlatformDriver("nyc3", "project")
-    mocker.patch.object(
-        driver, "_get_registry_name", side_effect=RuntimeError("absent")
-    )
-
-    plan = driver.plan_deployment("agent", "prod", "agent:next")
-
-    run.assert_called_once_with(
-        ["doctl", "apps", "get", "agent-prod", "--format", "json"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert plan.actions[0].resource_name == "agent-prod"
-    assert plan.actions[1].resource_name == "container-registry"
-    assert plan.current_image is None
-
-
-def test_deploy_returns_url_and_checks_health_with_deployment_timeout(
-    mocker: MockerFixture, tmp_path: Path
-) -> None:
-    driver = DOAppPlatformDriver("nyc3", "project")
-    spec_path = tmp_path / "app.yaml"
-    mocker.patch.object(driver, "_create_app_spec", return_value=spec_path)
-    deploy = mocker.patch.object(driver, "_deploy_app", return_value="https://agent.do")
-    mocker.patch.object(driver, "_set_public_url")
-    health = mocker.patch.object(driver, "verify_health", return_value=True)
-
-    result = driver.deploy_service("agent", "prod", "image:next", timeout=42)
-
-    assert result.service_url == "https://agent.do"
-    assert result.health_status == "healthy"
-    deploy.assert_called_once_with("agent-prod", spec_path, 42)
-    health.assert_called_once_with("https://agent.do")
 
 
 def test_app_spec_can_be_written_again_for_a_later_deployment(
@@ -902,21 +763,6 @@ def test_status_reports_unhealthy_when_health_check_fails(
     assert result.success is True
     assert result.health_status == "unhealthy"
     health.assert_called_once_with("https://agent.do")
-
-
-def test_plan_describes_existing_app_update(mocker: MockerFixture) -> None:
-    mocker.patch.object(
-        do_app_platform.subprocess, "run", return_value=_completed("{}")
-    )
-    mocker.patch.object(DOAppPlatformDriver, "_get_registry_name", return_value="acme")
-
-    plan = DOAppPlatformDriver("nyc3", "project").plan_deployment(
-        "agent", "prod", "agent:next"
-    )
-
-    assert (
-        plan.actions[0].description == "Update App Platform app with image agent:next"
-    )
 
 
 def test_registry_lookup_explains_how_to_create_missing_registry(

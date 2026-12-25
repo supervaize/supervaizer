@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +17,6 @@ from typing import TYPE_CHECKING, Annotated
 
 import httpx
 import typer
-from click.core import ParameterSource
 from rich.console import Console
 from rich.prompt import Confirm
 
@@ -153,7 +146,7 @@ def _cli_set_parameter(ctx: typer.Context, param: str) -> bool:
     if source is None:
         return False
     # Typer may resolve ParameterSource from a different Click install than ours.
-    return getattr(source, "name", None) == ParameterSource.COMMANDLINE.name
+    return getattr(source, "name", None) == "COMMANDLINE"
 
 
 def _apply_start_environment(
@@ -287,8 +280,6 @@ def start(
         host, public_url = _prepare_local_start(
             host, port, public_url, explicit_public_url
         )
-    else:
-        public_url = _resolve_start_public_url(public_url, explicit_public_url)
 
     script_path, use_fallback = _resolve_start_script(script_path, local)
     if not local:
@@ -342,16 +333,6 @@ def _displayed_local_key(api_key: str | None) -> str:
     if not api_key or api_key == "local-dev":
         return "local-dev"
     return "********" + (api_key[-4:] if len(api_key) > 8 else "")
-
-
-def _resolve_start_public_url(
-    public_url: str | None, explicit_public_url: bool
-) -> str | None:
-    if not explicit_public_url:
-        public_url = os.environ.get("SUPERVAIZER_PUBLIC_URL") or None
-        if public_url is not None:
-            os.environ["SUPERVAIZER_PUBLIC_URL"] = public_url
-    return public_url
 
 
 def _resolve_start_script(script_path: str | None, local: bool) -> tuple[str, bool]:

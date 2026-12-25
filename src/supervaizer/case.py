@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -39,13 +33,7 @@ T = TypeVar("T")
 
 
 class CaseNodeUpdate(SvBaseModel):
-    """
-    CaseNodeUpdate is a class that represents an update to a case node.
-
-
-    Returns:
-        CaseNodeUpdate: CaseNodeUpdate object
-    """
+    """An update to a case node."""
 
     index: int | None = None  # added in Case.update
     cost: float | None = None
@@ -106,9 +94,6 @@ class CaseNodeUpdate(SvBaseModel):
                     }
                 }
             }
-
-        Returns:
-            CaseNodeUpdate: CaseNodeUpdate object
         """
         # Use model_construct rather than passing arguments to __init__
         values = {
@@ -272,8 +257,9 @@ class CaseAbstractModel(SvBaseModel):
     workspace: str | None = Field(
         default=None,
         description=(
-            "Slug of the workspace of the job. The case posts of an outbound "
-            "controller go there; an HTTP controller leaves it None."
+            "Slug of the workspace of the job, from account.job_workspace(request). "
+            "The case posts go there. None: they go to the workspace of the "
+            "account (an HTTP controller with a request that names no workspace)."
         ),
     )
 
@@ -281,13 +267,8 @@ class CaseAbstractModel(SvBaseModel):
 class Case(CaseAbstractModel):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        # Register the case in the global registry
         Cases().add_case(self)
-        # Persist case to storage
-        from supervaizer.storage import StorageManager
-
-        storage = StorageManager()
-        storage.save_object("Case", self.to_dict)
+        self._persist()
 
     @property
     def uri(self) -> str:
@@ -311,7 +292,7 @@ class Case(CaseAbstractModel):
                 f"[Case update] CaseRef {self.case_ref} has an error: "
                 f"error_bytes={payload_bytes(update.error)}"
             )
-            assert self.status == EntityStatus.FAILED  # Just to be sure
+            assert self.status == EntityStatus.FAILED
 
     def _persist(self) -> None:
         storage = StorageManager()
@@ -410,8 +391,6 @@ class Case(CaseAbstractModel):
             f"payload_bytes={payload_bytes(updateCaseNode.payload)}"
         )
         await self.account.send_update_case(self, updateCaseNode)
-        from supervaizer.storage import PersistentEntityLifecycle
-
         PersistentEntityLifecycle.handle_event(self, EntityEvents.AWAITING_ON_INPUT)
         self.updates.append(updateCaseNode)
         self._persist()
@@ -427,8 +406,6 @@ class Case(CaseAbstractModel):
             f"payload_bytes={payload_bytes(updateCaseNode.payload)}"
         )
         self.account.send_update_case_sync(self, updateCaseNode)
-        from supervaizer.storage import PersistentEntityLifecycle
-
         PersistentEntityLifecycle.handle_event(self, EntityEvents.AWAITING_ON_INPUT)
         self.updates.append(updateCaseNode)
         self._persist()
@@ -439,16 +416,12 @@ class Case(CaseAbstractModel):
         # Add the update to the case (this handles index, send_update_case, and persistence)
         await self.update(updateCaseNode)
         # Transition from AWAITING to IN_PROGRESS
-        from supervaizer.storage import PersistentEntityLifecycle
-
         PersistentEntityLifecycle.handle_event(self, EntityEvents.INPUT_RECEIVED)
 
     def receive_human_input_sync(
         self, updateCaseNode: CaseNodeUpdate, **kwargs: Any
     ) -> None:
         self.update_sync(updateCaseNode)
-        from supervaizer.storage import PersistentEntityLifecycle
-
         PersistentEntityLifecycle.handle_event(self, EntityEvents.INPUT_RECEIVED)
 
     def _prepare_close(
@@ -468,8 +441,6 @@ class Case(CaseAbstractModel):
             f"result_bytes={payload_bytes(case_result)} - Case cost is {self.total_cost}"
         )
         # Transition from IN_PROGRESS to COMPLETED
-        from supervaizer.storage import PersistentEntityLifecycle
-
         if self.status == EntityStatus.AWAITING:
             # Closing ends the wait: an awaiting case cannot complete directly.
             PersistentEntityLifecycle.handle_event(self, EntityEvents.INPUT_RECEIVED)
@@ -516,11 +487,8 @@ class Case(CaseAbstractModel):
     def cancel_scheduled_steps(self) -> None:
         """Cancel all pending scheduled steps for this case."""
         for update in self.updates:
-            if (
-                getattr(update, "scheduled_at", None) is not None
-                and getattr(update, "scheduled_status", None) == "pending"
-            ):
-                object.__setattr__(update, "scheduled_status", "cancelled")
+            if update.scheduled_at is not None and update.scheduled_status == "pending":
+                update.scheduled_status = "cancelled"
 
     @property
     def registration_info(self) -> dict[str, Any]:
@@ -562,7 +530,6 @@ class Case(CaseAbstractModel):
         )
         log.info(f"[Case created] {case.id}")
 
-        # Add case to job's case_ids for foreign key relationship
         from supervaizer.job import Jobs
 
         job = Jobs().get_job(job_id)
@@ -621,7 +588,6 @@ class Case(CaseAbstractModel):
             metadata=metadata,
             workspace=workspace,
         )
-        # Send case start event to Supervaize SaaS.
         result = await account.send_start_case(case=case)
         cls._log_start_result(case, result)
 
@@ -669,53 +635,31 @@ class Cases:
     def add_case(self, case: "Case") -> None:
         """Add a case to the registry under its job
 
-        Args:
-            case (Case): The case to add
-
         Raises:
             ValueError: If case with same ID already exists for this job
         """
         job_id = case.job_id
 
-        # Initialize job's case dict if not exists
         if job_id not in self.cases_by_job:
             self.cases_by_job[job_id] = {}
 
-        # Check if case already exists for this job
         if case.id in self.cases_by_job[job_id]:
             raise ValueError(f"Case ID '{case.id}' already exists for job {job_id}")
 
         self.cases_by_job[job_id][case.id] = case
 
     def get_case(self, case_id: str, job_id: str | None = None) -> "Case | None":
-        """Get a case by its ID and optionally job ID
-
-        Args:
-            case_id (str): The ID of the case to get
-            job_id (str | None): The ID of the job. If None, searches all jobs.
-
-        Returns:
-            Case | None: The case if found, None otherwise
-        """
+        """Get a case by its ID. Without ``job_id``, searches all jobs."""
         if job_id:
-            # Search in specific job's cases
             return self.cases_by_job.get(job_id, {}).get(case_id)
 
-        # Search across all jobs
         for job_cases in self.cases_by_job.values():
             if case_id in job_cases:
                 return job_cases[case_id]
         return None
 
     def get_job_cases(self, job_id: str) -> dict[str, "Case"]:
-        """Get all cases for a specific job
-
-        Args:
-            job_id (str): The ID of the job
-
-        Returns:
-            dict[str, Case]: Dictionary of cases for this job, empty if job not found
-        """
+        """Get all cases for a specific job"""
         return self.cases_by_job.get(job_id, {})
 
     def get_due_scheduled_steps(self) -> list[tuple]:
@@ -728,12 +672,10 @@ class Cases:
         for job_cases in self.cases_by_job.values():
             for case in job_cases.values():
                 for i, update in enumerate(case.updates):
-                    scheduled_at = getattr(update, "scheduled_at", None)
-                    scheduled_status = getattr(update, "scheduled_status", None)
                     if (
-                        scheduled_at is not None
-                        and scheduled_status == "pending"
-                        and scheduled_at <= now
+                        update.scheduled_at is not None
+                        and update.scheduled_status == "pending"
+                        and update.scheduled_at <= now
                     ):
                         due.append((case, i, update))
         return due

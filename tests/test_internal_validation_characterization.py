@@ -4,8 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-"""Characterize internal validation behavior before structural changes."""
-
 from types import SimpleNamespace
 from typing import Any
 

@@ -49,7 +49,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Entry points:
   - Declare `capabilities.chat` with `build_agent_registration(..., chat=ChatCapability(...))`.
   - Actions `job.start` (first message), `job.message` (later messages) and optional `job.message.stop` (stop a turn).
-  - Events `supervaizer.chat.delta` and `supervaizer.chat.message` with `ChatReply`, `Account.push_chat_delta` and `Account.push_chat_message`. An outbound controller posts them to the workspace of the job (`workspace=`).
+  - Events `supervaizer.chat.delta` and `supervaizer.chat.message` with `ChatReply`, `Account.push_chat_delta` and `Account.push_chat_message`. They go to the workspace of the job when the code passes `workspace=account.job_workspace(request)`; an outbound controller must pass it.
   - Optional `usage` of a turn (`ChatUsage`) on the `supervaizer.chat.message` that ends the turn, for every status; refused with `awaiting_reply` true.
 - Access: The workspace token needs the scope of each action (`job.message`, `job.message.stop`).
 - Preconditions: The registration declares `job.start` and `job.message`, and `job_end_report="agent"`.
@@ -238,7 +238,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. Start the server.
   3. Confirm registration on `/manage/server`.
 - Expected result: Studio receives `server.register`. `details.server_id` is the server identity; it is stable only when `SUPERVAIZER_SERVER_ID` (or `Server(server_id=...)`) sets it. `details.url` is `public_url`. When the SDK made the id, `launch` logs one warning per process that names the variable.
-- Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
+- Important states: Missing workspace-auth trust material aborts launch with `Studio-registered Supervaizer v2 A2A requires workspace authorization`. Conflicting Studio agent IDs for one slug fail registration. A workspace id that does not match the API key's workspace can make `SERVER_REGISTER` return HTTP 403. Local mode skips registration.
 - Source: `src/supervaizer/account.py`, `src/supervaizer/server.py`, `src/supervaizer/studio_handshake.py`
 - Verification: `tests/test_server.py`, `tests/test_admin_routes.py`, `tests/test_routes.py`
 - Known caveats: `--local` is exempt from the launch check and ignores `supervisor_account`. Nothing stores the server id or the private key. Set `SUPERVAIZER_SERVER_ID` and `SUPERVAIZER_PRIVATE_KEY` to keep the identity across restarts and processes. Without the id, Studio finds the server record again only by its URL, and two controllers of one workspace that register from the same address can end on one server record.
@@ -260,15 +260,15 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   - `Account.push_job_update` / `push_job_update_sync` (event `supervaizer.job.updated`)
   - `Account.request_job_refresh` / `request_job_refresh_sync` (event `supervaizer.job.refresh_requested`)
 - Access: The Studio account API key, as for all controller events.
-- Preconditions: The agent has the Studio job id (`ActionRequest.job_id`). An outbound controller also has the slug of the workspace of the job (`Account.job_workspace(request)`, from `request.workspace.slug`).
+- Preconditions: The agent has the Studio job id (`ActionRequest.job_id`). The agent also has the slug of the workspace of the job (`Account.job_workspace(request)`, from `request.workspace.slug`). An outbound controller must pass it; an HTTP controller gets None only for a request that names no workspace.
 - Main flow:
   1. Return `status="in_progress"` from `job.start` and create the case with one `in_progress` step.
   2. Call `push_job_update` at each phase with the job patch and the changed cases.
   3. Send `awaiting` when a human must act.
 - Expected result: Studio applies the patch and updates the open job page. After `request_job_refresh`, Studio calls `job.sync`.
-- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`. `Account.next_job_revision(job_id)` gives it: one counter per job of a process, at least the time in milliseconds, raised by a `stale_revision` answer. Studio 409 `job_final` raises `JobFinalError` (stop the run), also from `request_job_refresh`; 409 `stale_revision` returns `StaleRevisionResult` (drop the push, keep the run). Neither is sent again. An outbound controller must pass `workspace=`, the slug of the workspace of the job, to each job, case and chat post; the address, the `workspace` header and the body `workspace` then name it. The value must be a Studio workspace slug (letters, digits, `-`, `_`, at most 50 characters). Without it, or with a blank value or a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) and sends nothing; the job end that the SDK reports logs an ERROR and does not push instead. A controller with a public URL omits it and posts to the account workspace, as before. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace.
+- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`. `Account.next_job_revision(job_id)` gives it: one counter per job of a process, at least the time in milliseconds, raised by a `stale_revision` answer. Studio 409 `job_final` raises `JobFinalError` (stop the run), also from `request_job_refresh`; 409 `stale_revision` returns `StaleRevisionResult` (drop the push, keep the run). Neither is sent again. An outbound controller must pass `workspace=`, the slug of the workspace of the job, to each job, case and chat post; the address, the `workspace` header and the body `workspace` then name it. The value must be a Studio workspace slug (letters, digits, `-`, `_`, at most 50 characters). Without it, or with a blank value or a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) and sends nothing; the job end that the SDK reports logs an ERROR and does not push instead. A controller with a public URL may omit it; then the post goes to the account workspace. `start_job_run`, the job end that the SDK reports and the rule checkpoint use `job_workspace(request)` for it. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace.
 - Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`, `src/supervaizer/account_service.py`, `src/supervaizer/job_push.py`
-- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_revision_counter.py`, `tests/test_job_push_rejections.py`, `tests/test_job_workspace.py`, `tests/test_job_workspace_flows.py`, `tests/test_job_workspace_checks.py`
+- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_revision_counter.py`, `tests/test_job_push_rejections.py`, `tests/test_job_workspace.py`, `tests/test_job_workspace_flows.py`, `tests/test_job_workspace_checks.py`, `tests/test_job_workspace_http.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
 
 ## Report the end of a job run
@@ -360,7 +360,7 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Entry points:
   - Registration field `resources=[...]` on `build_agent_registration`
   - Invoke `resource.<id>.<operation>` via `POST /a2a`
-- Access: Same as [Invoke a v2 action](#invoke-a-v2-action).
+- Access: Same as [Invoke an action](#invoke-an-action).
 - Preconditions: Handlers are registered for the derived actions. Local mode requires an explicit `agent_slug` when Hello World is also loaded.
 - Main flow:
   1. Declare the resource on the v2 registration.
@@ -479,8 +479,6 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Source: `src/supervaizer/routes.py`, `docs/2025_08_PARAMETER_VALIDATION.md`
 - Verification: `tests/test_route_factory_characterization.py`
 - Known caveats: String type labels such as `"str"` are not type-checked. `True` passes an `int` check.
-
-
 
 ## Smoke-test the container
 

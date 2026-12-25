@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import uuid
 from typing import TYPE_CHECKING
 
@@ -57,7 +51,6 @@ def test_service_job_finished_without_account(
     server_fixture: "Server", mocker: MockerFixture
 ) -> None:
     """Test service_job_finished is a no-op when no account is defined."""
-    # Create a mock job
     mock_job = mocker.MagicMock(spec=Job)
     mock_job.id = str(uuid.uuid4())
     mock_event_class = mocker.patch("supervaizer.job_service.JobFinishedEvent")
@@ -65,7 +58,6 @@ def test_service_job_finished_without_account(
         "supervaizer.account_service.send_event_sync", return_value=None
     )
 
-    # Remove supervisor account
     server_fixture.supervisor_account = None
 
     service_job_finished(job=mock_job, server=server_fixture)

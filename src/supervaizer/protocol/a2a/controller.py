@@ -208,7 +208,9 @@ async def _prepare_action(
     workspace_authorization_token: str | None = None,
 ) -> PreparedCall | JsonRpcResponse:
     try:
-        action_request = _validate_action_request(request.params)
+        action_request = ActionRequest.model_validate(
+            request.params.get("action_request", request.params)
+        )
     except ValidationError as exc:
         return _json_rpc_error(
             request_id=request.id,
@@ -219,7 +221,7 @@ async def _prepare_action(
 
     action_request = action_request.model_copy(update={"workspace_authorization": None})
     verified_workspace = None
-    if _action_requires_workspace_authorization(action_request.action):
+    if action_request.action not in WORKSPACE_BINDING_BOOTSTRAP_ACTIONS:
         try:
             verified_workspace = await _authorize_workspace(
                 controller,
@@ -385,7 +387,9 @@ async def _prepare_surface(
     workspace_authorization_token: str | None = None,
 ) -> PreparedCall | JsonRpcResponse:
     try:
-        surface_request = _validate_surface_request(request.params)
+        surface_request = SurfaceRequest.model_validate(
+            request.params.get("surface_request", request.params)
+        )
     except ValidationError as exc:
         return _json_rpc_error(
             request_id=request.id,
@@ -398,7 +402,7 @@ async def _prepare_surface(
         update={"workspace_authorization": None}
     )
     verified_workspace = None
-    if _surface_requires_workspace_authorization(surface_request.surface):
+    if surface_request.surface not in WORKSPACE_BINDING_BOOTSTRAP_SURFACES:
         try:
             verified_workspace = await _authorize_workspace(
                 controller,
@@ -520,24 +524,6 @@ async def _authorize_workspace(
         agent_slug=agent_slug,
         require_configured=True,
     )
-
-
-def _validate_action_request(params: dict[str, Any]) -> ActionRequest:
-    action_payload = params.get("action_request", params)
-    return ActionRequest.model_validate(action_payload)
-
-
-def _validate_surface_request(params: dict[str, Any]) -> SurfaceRequest:
-    surface_payload = params.get("surface_request", params)
-    return SurfaceRequest.model_validate(surface_payload)
-
-
-def _action_requires_workspace_authorization(action: str) -> bool:
-    return action not in WORKSPACE_BINDING_BOOTSTRAP_ACTIONS
-
-
-def _surface_requires_workspace_authorization(surface: str) -> bool:
-    return surface not in WORKSPACE_BINDING_BOOTSTRAP_SURFACES
 
 
 def _json_rpc_error(

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """
 GCP Cloud Run Driver
 
@@ -19,8 +13,6 @@ This module implements deployment to Google Cloud Platform Cloud Run.
 import subprocess
 import time
 from typing import TYPE_CHECKING, Any
-
-from rich.console import Console
 
 from supervaizer.common import log
 from supervaizer.deploy.drivers.base import (
@@ -33,8 +25,6 @@ from supervaizer.deploy.drivers.base import (
     ResourceType,
     split_image_tag,
 )
-
-console = Console()
 
 # Conditional imports for Google Cloud libraries
 if TYPE_CHECKING:
@@ -72,7 +62,6 @@ class CloudRunDriver(BaseDriver):
     """Driver for deploying to GCP Cloud Run."""
 
     def __init__(self, region: str, project_id: str):
-        """Initialize Cloud Run driver."""
         if not GOOGLE_CLOUD_AVAILABLE:
             raise ImportError(
                 "Google Cloud libraries not available. Install with: "
@@ -80,14 +69,11 @@ class CloudRunDriver(BaseDriver):
             )
 
         super().__init__(region, project_id)
-        self.project_id = project_id
 
-        # Initialize clients
         self.run_client = run_v2.ServicesClient()
         self.secret_client = secretmanager.SecretManagerServiceClient()
         self.registry_client = artifactregistry_v1.ArtifactRegistryClient()
 
-        # Service configuration
         self.service_parent = f"projects/{project_id}/locations/{region}"
         self.registry_location = f"projects/{project_id}/locations/{region}"
 
@@ -109,14 +95,12 @@ class CloudRunDriver(BaseDriver):
         current_url = None
         current_status = None
 
-        # Check if service exists
         try:
             service = self.run_client.get_service(name=service_path)
             current_image = service.template.containers[0].image
             current_url = service.uri
             current_status = "running"
 
-            # Check if update is needed
             if current_image != image_tag:
                 actions.append(
                     ResourceAction(
@@ -136,7 +120,6 @@ class CloudRunDriver(BaseDriver):
                     )
                 )
         except NotFound:
-            # Service doesn't exist, need to create
             actions.append(
                 ResourceAction(
                     resource_type=ResourceType.SERVICE,
@@ -146,7 +129,6 @@ class CloudRunDriver(BaseDriver):
                 )
             )
 
-        # Check secrets
         if secrets:
             for env_var in secrets:
                 secret_name = self.get_secret_name(full_service_name, env_var)
@@ -203,11 +185,9 @@ class CloudRunDriver(BaseDriver):
         service_path = f"{self.service_parent}/services/{full_service_name}"
 
         try:
-            # Create/update secrets first
             if secrets:
                 self._create_or_update_secrets(full_service_name, secrets)
 
-            # Create/update service
             service = self._create_or_update_service(
                 full_service_name,
                 image_tag,
@@ -216,14 +196,11 @@ class CloudRunDriver(BaseDriver):
                 secrets or {},
             )
 
-            # Wait for service to be ready
             service_url = self._wait_for_service_ready(service_path, timeout)
 
-            # Set SUPERVAIZER_PUBLIC_URL
             if service_url:
                 self._set_public_url(service_path, service_url)
 
-            # Verify health
             health_status = (
                 "healthy"
                 if service_url and self.verify_health(service_url)
@@ -261,11 +238,9 @@ class CloudRunDriver(BaseDriver):
         service_path = f"{self.service_parent}/services/{full_service_name}"
 
         try:
-            # Delete service
             self.run_client.delete_service(name=service_path)
             log.info(f"Deleted Cloud Run service: {full_service_name}")
 
-            # Delete secrets if requested
             if not keep_secrets:
                 self._delete_secrets(full_service_name)
 
@@ -299,7 +274,6 @@ class CloudRunDriver(BaseDriver):
         try:
             service = self.run_client.get_service(name=service_path)
 
-            # Check health
             health_status = "unknown"
             if service.uri:
                 health_status = (
@@ -335,7 +309,6 @@ class CloudRunDriver(BaseDriver):
         """Check prerequisites and return list of missing requirements."""
         errors = []
 
-        # Check gcloud CLI
         try:
             result = subprocess.run(
                 ["gcloud", "version"], capture_output=True, text=True, check=True
@@ -344,7 +317,6 @@ class CloudRunDriver(BaseDriver):
         except (subprocess.CalledProcessError, FileNotFoundError):
             errors.append("gcloud CLI not found or not working")
 
-        # Check authentication
         try:
             result = subprocess.run(
                 [
@@ -363,7 +335,6 @@ class CloudRunDriver(BaseDriver):
         except subprocess.CalledProcessError:
             errors.append("gcloud authentication check failed")
 
-        # Check project
         try:
             result = subprocess.run(
                 ["gcloud", "config", "get-value", "project"],
@@ -376,7 +347,6 @@ class CloudRunDriver(BaseDriver):
         except subprocess.CalledProcessError:
             errors.append("gcloud project configuration check failed")
 
-        # Check APIs
         required_apis = [
             "run.googleapis.com",
             "secretmanager.googleapis.com",
@@ -407,10 +377,8 @@ class CloudRunDriver(BaseDriver):
             secret_path = f"projects/{self.project_id}/secrets/{secret_name}"
 
             try:
-                # Check if secret exists
                 self.secret_client.get_secret(name=secret_path)
 
-                # Update existing secret
                 self.secret_client.add_secret_version(
                     request={
                         "parent": secret_path,
@@ -420,7 +388,6 @@ class CloudRunDriver(BaseDriver):
                 log.info(f"Updated secret {secret_name}")
 
             except NotFound:
-                # Create new secret
                 parent = f"projects/{self.project_id}"
                 secret = self.secret_client.create_secret(
                     request={
@@ -430,7 +397,6 @@ class CloudRunDriver(BaseDriver):
                     }
                 )
 
-                # Add secret version
                 self.secret_client.add_secret_version(
                     request={
                         "parent": secret.name,
@@ -450,12 +416,10 @@ class CloudRunDriver(BaseDriver):
         """Create or update Cloud Run service."""
         service_path = f"{self.service_parent}/services/{service_name}"
 
-        # Build environment variables
         env_vars_list = []
         for key, value in env_vars.items():
             env_vars_list.append({"name": key, "value": value})
 
-        # Build secret references
         secret_refs = []
         for env_var in secrets:
             secret_name = self.get_secret_name(service_name, env_var)
@@ -469,7 +433,6 @@ class CloudRunDriver(BaseDriver):
                 },
             })
 
-        # Service configuration
         service_config = {
             "name": service_path,
             "template": {
@@ -558,13 +521,11 @@ class CloudRunDriver(BaseDriver):
                 if env_var.name != "SUPERVAIZER_PUBLIC_URL":
                     env_vars.append(env_var)
 
-            # Add the public URL
             env_vars.append({
                 "name": "SUPERVAIZER_PUBLIC_URL",
                 "value": public_url,
             })
 
-            # Update service
             service.template.containers[0].env = env_vars
             self.run_client.update_service(request={"service": service}).result()
 

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 import logging
 from datetime import datetime
 from enum import Enum
@@ -98,8 +92,8 @@ class Lifecycle:
     From: https://agentcommunicationprotocol.dev/core-concepts/agent-lifecycle
     ```mermaid
         stateDiagram-v2
-            [*] --> created
-            created --> in_progress : Start work
+            [*] --> stopped
+            stopped --> in_progress : Start work
             in_progress --> completed : Successfully done
             in_progress --> awaiting : Awaiting on input
             in_progress --> cancelling : Cancel requested
@@ -148,9 +142,6 @@ class Lifecycle:
         Identify terminal states in the state machine.
 
         A terminal state is a state that has no outgoing transitions.
-
-        Returns:
-            list: List of EntityStatus enum values representing terminal states
         """
         # Get all states that appear as 'from_status' in transitions
         states_with_outgoing = {
@@ -344,22 +335,9 @@ class EntityLifecycle:
 
     @staticmethod
     def transition(entity: T, to_status: EntityStatus) -> tuple[bool, str]:
-        """
-        Transition an entity to a new status if the transition is valid.
+        """Transition an entity to a new status if the transition is valid.
 
-        Args:
-            entity: The entity object to transition (Job, Case, etc.)
-            to_status: The target EntityStatus to transition to
-
-        Returns:
-            tuple[bool, str]: (True, "") if transition was successful,
-                             (False, "error explanation") otherwise
-
-        Side effects:
-            - Updates the entity status
-            - Records the finished time if the entity is in a terminal state
-
-        Tested in apps.sv_entities.tests.test_lifecycle
+        Returns (False, reason) for an invalid one. A terminal status sets finished_at.
         """
         current_status = entity.status
 
@@ -398,17 +376,7 @@ class EntityLifecycle:
 
     @staticmethod
     def handle_event(entity: T, event: EntityEvents) -> tuple[bool, str]:
-        """
-        Handle an event by transitioning the entity to the appropriate status.
-
-        Args:
-            entity: The entity object to transition
-            event: The event that occurred
-
-        Returns:
-            tuple[bool, str]: (True, "") if handling was successful,
-                             (False, "error explanation") otherwise
-        """
+        """Transition the entity to the status of the event, like ``transition``."""
         current_status = entity.status
         to_status = Lifecycle.get_status_from_event(current_status, event)
 

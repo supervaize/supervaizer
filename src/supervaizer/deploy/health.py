@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """
 Health Check Utilities
 
@@ -87,17 +81,7 @@ class HealthVerifier:
         api_key: str | None = None,
         config: HealthCheckConfig | None = None,
     ) -> HealthCheckResult:
-        """
-        Verify service health with retry logic and exponential backoff.
-
-        Args:
-            service_url: Base URL of the service
-            api_key: Optional API key for authenticated endpoints
-            config: Optional configuration override
-
-        Returns:
-            HealthCheckResult with detailed status information
-        """
+        """Verify service health with retry logic and exponential backoff."""
         active_config = config or self.config
         return self._verify_health_sync(
             service_url,
@@ -253,7 +237,6 @@ class HealthVerifier:
 
     @staticmethod
     def _get_headers(api_key: str | None) -> dict[str, str]:
-        """Build request headers for an optional API key."""
         return {"X-API-Key": api_key} if api_key else {}
 
     @staticmethod
@@ -274,14 +257,12 @@ class HealthVerifier:
         )
 
     def _sleep_before_retry(self, attempt: int, config: HealthCheckConfig) -> None:
-        """Log and sleep before the next synchronous attempt."""
         delay = self._retry_delay(attempt, config)
         self._log_retry(attempt, delay)
         time.sleep(delay)
 
     @staticmethod
     def _log_retry(attempt: int, delay: float) -> None:
-        """Log the established retry message."""
         log.debug(
             f"Health check attempt {attempt + 1} failed, retrying in {delay:.1f}s"
         )
@@ -291,7 +272,6 @@ class HealthVerifier:
         start_time: float,
         config: HealthCheckConfig,
     ) -> HealthCheckResult:
-        """Build the established successful health-check result."""
         return HealthCheckResult(
             status=HealthStatus.HEALTHY,
             response_time=time.time() - start_time,
@@ -304,7 +284,6 @@ class HealthVerifier:
         config: HealthCheckConfig,
         last_error: str | None,
     ) -> HealthCheckResult:
-        """Build the established failed health-check result."""
         return HealthCheckResult(
             status=HealthStatus.UNHEALTHY,
             response_time=0.0,
@@ -401,18 +380,7 @@ def verify_service_health(
     timeout: int = 60,
     max_retries: int = 5,
 ) -> bool:
-    """
-    Simple health verification function for backward compatibility.
-
-    Args:
-        service_url: Base URL of the service
-        api_key: Optional API key for authenticated endpoints
-        timeout: Request timeout in seconds
-        max_retries: Maximum number of retry attempts
-
-    Returns:
-        True if service is healthy, False otherwise
-    """
+    """Return True if the service is healthy; the timeout is in seconds."""
     config = HealthCheckConfig(timeout=timeout, max_retries=max_retries)
 
     verifier = HealthVerifier(config)

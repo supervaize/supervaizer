@@ -1,3 +1,4 @@
+{% from "components/field_renderer.html" import status_pill %}
 <div class="bg-white shadow overflow-hidden rounded-md">
     {% if activities %}
     <ul role="list" class="divide-y divide-gray-200">
@@ -25,14 +26,7 @@
                             <p class="text-sm font-medium text-gray-900">
                                 {{ activity.name or activity.id[:8] + "..." }}
                             </p>
-                            <span class="ml-2 px-2 inline-flex text-xs leading-5 font-semibold rounded-full
-                                {% if activity.status == 'completed' %}bg-green-100 text-green-800
-                                {% elif activity.status == 'in_progress' %}bg-blue-100 text-blue-800
-                                {% elif activity.status == 'failed' %}bg-red-100 text-red-800
-                                {% elif activity.status == 'cancelled' %}bg-gray-100 text-gray-800
-                                {% else %}bg-yellow-100 text-yellow-800{% endif %}">
-                                {{ activity.status.replace('_', ' ').title() }}
-                            </span>
+                            {{ status_pill(activity.status, "ml-2 ") }}
                         </div>
                         <div class="mt-1 flex items-center text-sm text-gray-500">
                             <span class="capitalize">{{ activity.type }}</span>

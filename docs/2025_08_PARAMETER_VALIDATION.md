@@ -1,18 +1,9 @@
-# Parameter Validation (v1 methods)
+# Agent parameter validation
 
 > **Created:** 2025-08-12
 > **Updated:** 2026-09-25
 
-> This page covers the 1.x API. 1.x is still supported. For 2.0, see the [2.0.0 release notes](release_notes_v2_0_0.md).
-
-These endpoints validate 1.x job method fields and agent `Parameter` values on request. Supervaizer 2.0 agents validate input in their `job.start` surface and action handlers. See the [Supervaizer contract](2026_05_SUPERVAIZER.md).
-
-## Two Parameter Kinds
-
-| Kind | Class | Types | Endpoint |
-| --- | --- | --- | --- |
-| Agent parameters (secrets, API keys, URLs) | `Parameter` via `ParametersSetup` | always strings | `validate-agent-parameters` |
-| Job fields (method inputs) | Fields on the job method | `str`, `int`, `bool`, `list`, `dict`, `float` | `validate-method-fields` |
+`validate-agent-parameters` validates agent `Parameter` values (secrets, API keys, URLs) on request. The values are always strings. Agents validate input in their `job.start` surface and action handlers. See the [Supervaizer contract](2026_05_SUPERVAIZER.md).
 
 ## Endpoints
 
@@ -49,6 +40,8 @@ Other outcomes: an agent without `parameters_setup` returns `valid: true` ("Agen
 
 ### `validate-method-fields`
 
+1.x only: 2.0 removed this endpoint and `validate_method_fields`. See the [2.0.0 release notes](release_notes_v2_0_0.md).
+
 Request (`method_name` defaults to `job_start`):
 
 ```json
@@ -75,7 +68,7 @@ Response:
 }
 ```
 
-Type checks cover the bare Python types listed above. Fields declared with a string type label (`"str"`) or a generic (`list[str]`) are not type-checked, and `True` passes an `int` check. Unknown field names and unknown method names ("Method 'X' not found", "Agent has no methods defined") are reported as errors.
+Type checks cover the bare Python types `str`, `int`, `bool`, `list`, `dict` and `float`. Fields declared with a string type label (`"str"`) or a generic (`list[str]`) are not type-checked, and `True` passes an `int` check. Unknown field names and unknown method names ("Method 'X' not found", "Agent has no methods defined") are reported as errors.
 
 ## Programmatic Use
 

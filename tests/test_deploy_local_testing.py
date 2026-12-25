@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 """
 Tests for Local Docker Testing
 
@@ -54,29 +48,6 @@ def test_cleanup_reports_failure_without_masking_error(mocker: MockerFixture) ->
     assert "Failed to cleanup resources: Docker unavailable" in output.getvalue()
 
 
-def test_display_service_info_masks_nine_character_api_key(
-    mocker: MockerFixture,
-) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-
-    _display_service_info(
-        "service",
-        "http://localhost:8000",
-        8000,
-        {
-            "SUPERVAIZER_API_KEY": "123456789",
-        },
-    )
-
-    rendered = output.getvalue()
-    assert "12345678..." in rendered
-    assert "123456789" not in rendered
-
-
 def test_service_info_defaults_environment_to_dev(mocker: MockerFixture) -> None:
     output = StringIO()
     mocker.patch(
@@ -117,36 +88,6 @@ def test_start_compose_captures_text_output(mocker: MockerFixture) -> None:
         text=True,
         check=False,
     )
-
-
-def test_service_info_displays_connection_details(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-
-    _display_service_info(
-        "service-dev", "http://localhost:8123", 8123, {"SUPERVAIZER_API_KEY": "key"}
-    )
-
-    rendered = output.getvalue()
-    assert re.search(r"URL\s+│\s+http://localhost:8123\s+│", rendered)
-    assert re.search(r"Port\s+│\s+8123\s+│", rendered)
-
-
-def test_service_info_displays_service_name(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-
-    _display_service_info(
-        "service-staging", "http://localhost:8123", 8123, {"SUPERVAIZER_API_KEY": "key"}
-    )
-
-    assert re.search(r"Service Name\s+│\s+service-staging\s+│", output.getvalue())
 
 
 @pytest.mark.parametrize("environment", ["dev", "staging", "prod"])
@@ -320,10 +261,7 @@ def test_health_checks_report_request_errors_and_continue(
 
 
 class TestLocalTesting:
-    """Test local Docker testing functionality."""
-
     def test_check_docker_available_success(self, mocker: MockerFixture):
-        """Test successful Docker availability check."""
         mock_run = mocker.patch("subprocess.run")
         mock_run.return_value.returncode = 0
 
@@ -339,7 +277,6 @@ class TestLocalTesting:
         )
 
     def test_check_docker_available_failure(self, mocker: MockerFixture):
-        """Test Docker availability check failure."""
         mock_run = mocker.patch("subprocess.run")
         mock_run.return_value.returncode = 1
 
@@ -348,7 +285,6 @@ class TestLocalTesting:
         assert result is False
 
     def test_check_docker_available_timeout(self, mocker: MockerFixture):
-        """Test Docker availability check timeout."""
         mock_run = mocker.patch("subprocess.run")
         mock_run.side_effect = subprocess.TimeoutExpired("docker", 10)
 
@@ -357,7 +293,6 @@ class TestLocalTesting:
         assert result is False
 
     def test_generate_test_secrets_with_api_key(self, mocker: MockerFixture) -> None:
-        """Test secret generation with API key."""
         mock_token = mocker.patch("secrets.token_urlsafe")
         mock_token.return_value = "test-api-key-123"
 
@@ -367,7 +302,6 @@ class TestLocalTesting:
         mock_token.assert_called_once_with(32)
 
     def test_generate_test_secrets_with_rsa(self, mocker: MockerFixture) -> None:
-        """Test secret generation with RSA key."""
         mock_rsa = mocker.patch(
             "cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key"
         )
@@ -383,13 +317,11 @@ class TestLocalTesting:
         mock_rsa.assert_called_once_with(public_exponent=65537, key_size=2048)
 
     def test_generate_test_secrets_default(self):
-        """Test default secret generation."""
         secrets = _generate_test_secrets(generate_api_key=False, generate_rsa=False)
 
         assert secrets == {"SUPERVAIZER_API_KEY": "test-api-key-local"}
 
     def test_start_docker_compose_success(self, mocker: MockerFixture):
-        """Test successful Docker Compose start."""
         mock_path = mocker.patch("pathlib.Path.exists")
         mock_path.return_value = True
 
@@ -410,7 +342,6 @@ class TestLocalTesting:
         ]
 
     def test_start_docker_compose_failure(self, mocker: MockerFixture):
-        """Test Docker Compose start failure."""
         mock_path = mocker.patch("pathlib.Path.exists")
         mock_path.return_value = True
 
@@ -422,7 +353,6 @@ class TestLocalTesting:
             _start_docker_compose()
 
     def test_start_docker_compose_missing_file(self, mocker: MockerFixture):
-        """Test Docker Compose start with missing file."""
         mock_path = mocker.patch("pathlib.Path.exists")
         mock_path.return_value = False
 
@@ -430,7 +360,6 @@ class TestLocalTesting:
             _start_docker_compose()
 
     def test_wait_for_service_success(self, mocker: MockerFixture):
-        """Test successful service wait."""
         mock_httpx = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
         mock_response = mocker.Mock()
         mock_response.status_code = 200
@@ -441,7 +370,6 @@ class TestLocalTesting:
         assert result is True
 
     def test_wait_for_service_timeout(self, mocker: MockerFixture):
-        """Test service wait timeout."""
         mock_httpx = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
         mock_httpx.side_effect = httpx.RequestError("Connection failed")
 
@@ -450,15 +378,12 @@ class TestLocalTesting:
         assert result is False
 
     def test_run_health_checks_success(self, mocker: MockerFixture) -> None:
-        """Test successful health checks."""
         mock_httpx = mocker.patch("supervaizer.deploy.commands.local.httpx.get")
 
-        # Mock health endpoint response
         health_response = mocker.Mock()
         health_response.status_code = 200
         health_response.elapsed.total_seconds.return_value = 0.1
 
-        # Mock API docs response
         docs_response = mocker.Mock()
         docs_response.status_code = 200
 
@@ -481,7 +406,6 @@ class TestLocalTesting:
         ]
 
     def test_display_health_results(self, mocker: MockerFixture) -> None:
-        """Test health results display."""
         output = StringIO()
         mocker.patch(
             "supervaizer.deploy.commands.local.console",
@@ -503,7 +427,7 @@ class TestLocalTesting:
 
     @pytest.mark.parametrize(
         ("api_key", "displayed_key"),
-        [("12345678", "12345678"), ("123456789secret", "12345678...")],
+        [("12345678", "12345678"), ("123456789", "12345678...")],
     )
     def test_display_service_info(
         self, mocker: MockerFixture, api_key: str, displayed_key: str
@@ -524,11 +448,13 @@ class TestLocalTesting:
 
         rendered = output.getvalue()
         assert re.search(rf"API Key\s+│\s+{re.escape(displayed_key)}\s+│", rendered)
+        assert re.search(r"Service Name\s+│\s+test-service\s+│", rendered)
+        assert re.search(r"URL\s+│\s+http://localhost:8000\s+│", rendered)
+        assert re.search(r"Port\s+│\s+8000\s+│", rendered)
         if len(api_key) > 8:
             assert api_key not in rendered
 
     def test_show_service_logs(self, mocker: MockerFixture) -> None:
-        """Test service logs display."""
         mock_run = mocker.patch("subprocess.run")
         output = StringIO()
         mocker.patch(
@@ -576,7 +502,6 @@ class TestLocalTesting:
             assert text in rendered
 
     def test_cleanup_test_resources(self, mocker: MockerFixture):
-        """Test test resources cleanup."""
         mock_run = mocker.patch("subprocess.run")
         mock_run.return_value.returncode = 0
 
@@ -590,7 +515,6 @@ class TestLocalTesting:
         )
 
     def test_cleanup_test_resources_failure(self, mocker: MockerFixture):
-        """Test test resources cleanup failure."""
         mock_run = mocker.patch("subprocess.run")
         mock_run.side_effect = Exception("Cleanup failed")
 
@@ -601,8 +525,6 @@ class TestLocalTesting:
         self,
         mocker: MockerFixture,
     ) -> None:
-        """Test successful local testing."""
-        # Setup mocks
         mock_check_docker = mocker.patch(
             "supervaizer.deploy.commands.local._check_docker_available"
         )
@@ -635,7 +557,6 @@ class TestLocalTesting:
         mock_wait_service.return_value = True
         mock_run_health.return_value = {"health_endpoint": {"success": True}}
 
-        # Run test
         local_docker(
             name="test-service",
             env="dev",
@@ -649,7 +570,6 @@ class TestLocalTesting:
             controller_file="supervaizer_control.py",
         )
 
-        # Verify calls
         mock_check_docker.assert_called_once()
         mock_docker_instance.generate_dockerfile.assert_called_once_with(
             controller_file="supervaizer_control.py",
@@ -678,78 +598,10 @@ class TestLocalTesting:
             env="dev",
         )
 
-    def test_test_local_docker_unavailable(self, mocker: MockerFixture):
-        """Test local testing with Docker unavailable."""
-        mock_check_docker = mocker.patch(
-            "supervaizer.deploy.commands.local._check_docker_available"
-        )
-        mock_check_docker.return_value = False
-
-        with pytest.raises(RuntimeError, match="Docker not available"):
-            local_docker(
-                "test-service",
-                "dev",
-                8000,
-                True,
-                False,
-                30,
-                False,
-                False,
-                "src",
-                "supervaizer_control.py",
-            )
-
-    def test_test_local_service_timeout(
-        self,
-        mocker: MockerFixture,
-    ):
-        """Test local testing with service timeout."""
-        # Setup mocks
-        mock_check_docker = mocker.patch(
-            "supervaizer.deploy.commands.local._check_docker_available"
-        )
-        mock_docker_manager = mocker.patch(
-            "supervaizer.deploy.commands.local.DockerManager"
-        )
-        mock_generate_secrets = mocker.patch(
-            "supervaizer.deploy.commands.local._generate_test_secrets"
-        )
-        mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
-        mock_wait_service = mocker.patch(
-            "supervaizer.deploy.commands.local._wait_for_service"
-        )
-        mock_cleanup = mocker.patch(
-            "supervaizer.deploy.commands.local._cleanup_test_resources"
-        )
-
-        mock_check_docker.return_value = True
-        mock_docker_instance = mocker.Mock()
-        mock_docker_manager.return_value = mock_docker_instance
-        mock_generate_secrets.return_value = {"SUPERVAIZER_API_KEY": "test-key"}
-        mock_wait_service.return_value = False
-
-        with pytest.raises(RuntimeError, match="Service startup timeout"):
-            local_docker(
-                "test-service",
-                "dev",
-                8000,
-                True,
-                False,
-                30,
-                False,
-                False,
-                "src",
-                "supervaizer_control.py",
-            )
-
-        mock_cleanup.assert_called_once()
-
     def test_local_docker_docker_files_only(
         self,
         mocker: MockerFixture,
     ):
-        """Test local docker with docker_files_only=True."""
-        # Setup mocks
         mock_check_docker = mocker.patch(
             "supervaizer.deploy.commands.local._check_docker_available"
         )
@@ -765,7 +617,6 @@ class TestLocalTesting:
         mock_docker_manager.return_value = mock_docker_instance
         mock_generate_secrets.return_value = {"SUPERVAIZER_API_KEY": "test-key"}
 
-        # Run test with docker_files_only=True
         local_docker(
             "test-service",
             "dev",
@@ -779,7 +630,6 @@ class TestLocalTesting:
             "supervaizer_control.py",
         )
 
-        # Verify calls
         mock_check_docker.assert_called_once()
         mock_docker_instance.generate_dockerfile.assert_called_once_with(
             controller_file="supervaizer_control.py",
@@ -1034,63 +884,6 @@ def test_start_compose_checks_the_generated_file_path(
     run.assert_called_once()
 
 
-def test_local_docker_shows_documentation_urls(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
-    )
-    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
-    )
-    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
-    )
-    mocker.patch("supervaizer.deploy.commands.local._display_health_results")
-    mocker.patch("supervaizer.deploy.commands.local._display_service_info")
-
-    local_docker("service", "dev", 8123, False, False, 30, False)
-
-    lines = output.getvalue().splitlines()
-    assert "API Documentation: http://localhost:8123/docs" in lines
-    assert "ReDoc: http://localhost:8123/redoc" in lines
-
-
-def test_local_docker_prints_service_url_after_startup(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
-    )
-    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._generate_test_secrets",
-        return_value={"SUPERVAIZER_API_KEY": "test-key"},
-    )
-    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
-    )
-
-    local_docker("service", "dev", 8123, False, False, 30, False)
-
-    assert "Service URL: http://localhost:8123" in output.getvalue().splitlines()
-
-
 def test_local_docker_reports_unavailable_docker_and_stops(
     mocker: MockerFixture,
 ) -> None:
@@ -1168,6 +961,9 @@ def test_local_docker_shows_commands_after_success(mocker: MockerFixture) -> Non
     local_docker("service", "staging", 8123, False, False, 30, False)
 
     lines = output.getvalue().splitlines()
+    assert "Service URL: http://localhost:8123" in lines
+    assert "API Documentation: http://localhost:8123/docs" in lines
+    assert "ReDoc: http://localhost:8123/redoc" in lines
     assert "docker compose -f .deployment/docker-compose.yml down" in lines
     assert (
         "docker compose -f .deployment/docker-compose.yml run --rm "

@@ -107,10 +107,7 @@ def _enqueue_event(
     queue: asyncio.Queue[dict[str, Any]], payload: dict[str, Any]
 ) -> None:
     if queue.full():
-        try:
-            queue.get_nowait()
-        except asyncio.QueueEmpty:
-            pass
+        queue.get_nowait()
     queue.put_nowait(payload)
 
 

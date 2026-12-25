@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 import os
 
@@ -27,39 +21,12 @@ def test_parameter_creation() -> None:
     assert parameter.is_environment is False
 
 
-def test_parameter_with_all_fields(parameter_fixture: Parameter) -> None:
-    assert parameter_fixture.name == "test_parameter"
-    assert parameter_fixture.value == "test_value"
-    assert parameter_fixture.description == "test description"
-
-
-def test_parameters_setup_creation() -> None:
-    parameters_setup = ParametersSetup.from_list(
-        parameter_list=[
-            Parameter(name="parameter1", value="value1"),
-            Parameter(name="parameter2", value="value2", description="desc2"),
-        ]
-    )
-    assert isinstance(parameters_setup, ParametersSetup)
-    assert parameters_setup.definitions.keys() == {"parameter1", "parameter2"}
-
-
-def test_parameters_initialization(parameters_setup_fixture: ParametersSetup) -> None:
-    assert len(parameters_setup_fixture.definitions) == 2
-    assert all(
-        isinstance(p, Parameter) for p in parameters_setup_fixture.definitions.values()
-    )
-    assert "parameter1" in parameters_setup_fixture.definitions
-    assert "parameter2" in parameters_setup_fixture.definitions
-
-
 def test_parameter_set_value(parameter_fixture: Parameter) -> None:
     assert parameter_fixture.is_environment is False
     assert parameter_fixture.name == "test_parameter"
     assert parameter_fixture.value == "test_value"
     assert parameter_fixture.description == "test description"
 
-    # Set value
     parameter_fixture.set_value("new_value")
     assert parameter_fixture.value == "new_value"
     assert "test_parameter" not in os.environ
@@ -113,7 +80,6 @@ def test_parameters_setup_value(parameters_setup_fixture: ParametersSetup) -> No
 
 
 def test_parameters_setup_validation_valid_parameters() -> None:
-    """Test parameter validation with valid parameters."""
     parameters_setup = ParametersSetup.from_list([
         Parameter(name="string_param", value="test", is_required=True),
         Parameter(name="int_param", value="42", is_required=True),
@@ -135,7 +101,6 @@ def test_parameters_setup_validation_valid_parameters() -> None:
 
 
 def test_parameters_setup_validation_invalid_types() -> None:
-    """Test parameter validation with invalid types."""
     parameters_setup = ParametersSetup.from_list([
         Parameter(name="string_param", value="test", is_required=True),
         Parameter(name="int_param", value="42", is_required=True),
@@ -156,7 +121,6 @@ def test_parameters_setup_validation_invalid_types() -> None:
 
 
 def test_parameters_setup_validation_missing_required() -> None:
-    """Test parameter validation with missing required parameters."""
     parameters_setup = ParametersSetup.from_list([
         Parameter(name="required_param", value="test", is_required=True),
         Parameter(name="optional_param", value="test", is_required=False),
@@ -175,7 +139,6 @@ def test_parameters_setup_validation_missing_required() -> None:
 
 
 def test_parameters_setup_validation_unknown_parameters() -> None:
-    """Test parameter validation with unknown parameters."""
     parameters_setup = ParametersSetup.from_list([
         Parameter(name="known_param", value="test", is_required=True),
     ])
@@ -190,7 +153,6 @@ def test_parameters_setup_validation_unknown_parameters() -> None:
 
 
 def test_parameters_setup_validation_none_values() -> None:
-    """Test parameter validation with None values for optional parameters."""
     parameters_setup = ParametersSetup.from_list([
         Parameter(name="required_param", value="test", is_required=True),
         Parameter(name="optional_param", value="test", is_required=False),
@@ -204,56 +166,7 @@ def test_parameters_setup_validation_none_values() -> None:
     assert len(result["invalid_parameters"]) == 0
 
 
-def test_parameters_setup_validation_float_types() -> None:
-    """Test parameter validation with float types."""
-    parameters_setup = ParametersSetup.from_list([
-        Parameter(name="float_param", value="3.14", is_required=True),
-    ])
-
-    # Test with float string
-    test_parameters_float = {"float_param": "2.718"}
-    result_float = parameters_setup.validate_parameters(test_parameters_float)
-    assert result_float["valid"] is True
-
-    # Test with integer string
-    test_parameters_int = {"float_param": "42"}
-    result_int = parameters_setup.validate_parameters(test_parameters_int)
-    assert result_int["valid"] is True
-
-    # Test with invalid type
-    test_parameters_invalid = {"float_param": 123}  # Should be string
-    result_invalid = parameters_setup.validate_parameters(test_parameters_invalid)
-    assert result_invalid["valid"] is False
-    assert "must be a string" in result_invalid["invalid_parameters"]["float_param"]
-
-
-def test_parameters_setup_validation_list_and_dict_types() -> None:
-    """Test parameter validation with list and dict types."""
-    parameters_setup = ParametersSetup.from_list([
-        Parameter(name="list_param", value="", is_required=True),
-        Parameter(name="dict_param", value="", is_required=True),
-    ])
-
-    test_parameters = {"list_param": "item1,item2", "dict_param": "key:value"}
-
-    result = parameters_setup.validate_parameters(test_parameters)
-    assert result["valid"] is True
-
-    # Test with invalid types
-    test_parameters_invalid = {
-        "list_param": 123,  # Should be string
-        "dict_param": True,  # Should be string
-    }
-
-    result_invalid = parameters_setup.validate_parameters(test_parameters_invalid)
-    assert result_invalid["valid"] is False
-    assert "must be a string" in result_invalid["invalid_parameters"]["list_param"]
-    assert "must be a string" in result_invalid["invalid_parameters"]["dict_param"]
-
-
 def test_parameters_setup_validation_non_dict_input():
-    """Test that validate_parameters handles non-dict inputs gracefully"""
-    # Create a parameters setup with some required parameters
     param1 = Parameter(
         name="api_key",
         description="API key for the service",
@@ -269,19 +182,16 @@ def test_parameters_setup_validation_non_dict_input():
 
     params_setup = ParametersSetup.from_list([param1, param2])
 
-    # Test with list input (should fail gracefully)
     result = params_setup.validate_parameters(["invalid", "input"])
     assert result["valid"] is False
     assert "Parameters must be a dictionary" in result["errors"][0]
     assert "parameters" in result["invalid_parameters"]
 
-    # Test with None input (should fail gracefully)
     result = params_setup.validate_parameters(None)
     assert result["valid"] is False
     assert "Parameters must be a dictionary" in result["errors"][0]
     assert "parameters" in result["invalid_parameters"]
 
-    # Test with string input (should fail gracefully)
     result = params_setup.validate_parameters("invalid")
     assert result["valid"] is False
     assert "Parameters must be a dictionary" in result["errors"][0]

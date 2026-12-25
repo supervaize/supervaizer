@@ -140,10 +140,9 @@ class CallRunner:
                 await self._remember(key, body)
             return
         body, key = work.result()
-        if key is None:
-            await self._deliver(frame.id, body, deadline)
-        else:
-            await self._finish(frame.id, key, body, deadline)
+        if key is not None:
+            await self._remember(key, body)
+        await self._deliver(frame.id, body, deadline)
 
     async def _resolve(self, frame: RequestFrame) -> tuple[dict[str, Any], str | None]:
         """Return the answer of one request, and the key that must keep it.
@@ -236,12 +235,6 @@ class CallRunner:
                 key,
             )
             await self._unwritten.put(key, body, ttl)
-
-    async def _finish(
-        self, request_id: str, key: str, body: dict[str, Any], deadline: float
-    ) -> None:
-        await self._remember(key, body)
-        await self._deliver(request_id, body, deadline)
 
     async def _deliver(
         self, request_id: str, body: dict[str, Any], deadline: float

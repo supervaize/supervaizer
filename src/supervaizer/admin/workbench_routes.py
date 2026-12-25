@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from starlette.responses import Response
 
+from supervaizer.admin.routes import _is_local_mode, register_log_listener
 from supervaizer.agent import Agent
 from supervaizer.case import Case, CaseNodeUpdate, Cases
 from supervaizer.common import log
@@ -56,12 +57,6 @@ def workbench_log_listener(timestamp: str, level: str, message: str) -> None:
         _workbench_log_version += 1
 
 
-def _is_workbench_local_mode(request: Request) -> bool:
-    """True when server has no Studio registration."""
-    live = getattr(request.app.state, "server", None)
-    return live is not None and getattr(live, "supervisor_account", None) is None
-
-
 def get_agent_by_slug(request: Request | WebSocket, slug: str) -> Agent:
     """Look up a live Agent instance by its URL slug."""
     server = request.app.state.server
@@ -90,49 +85,6 @@ def get_agent_parameters_from_env(agent: Agent) -> dict[str, dict[str, str | boo
             elif param.value:
                 values[name] = {"value": param.value, "from_env": False}
     return values
-
-
-_FIELD_TYPE_MAP = {
-    "BooleanField": "checkbox",
-    "CharField": "text",
-    "TextField": "textarea",
-    "IntegerField": "number",
-    "ChoiceField": "select",
-}
-
-
-def _answer_fields(form_data: dict) -> list | None:
-    """The field list of a `supervaizer_form` payload, or None when it has none."""
-    answer = form_data.get("answer")
-    fields = answer.get("fields") if isinstance(answer, dict) else None
-    return fields if isinstance(fields, list) else None
-
-
-def _field_definition(field: dict) -> dict[str, Any]:
-    """One form field as the template wants it: input type, label, required, options."""
-    field_type = field.get("field_type", "CharField")
-    definition: dict[str, Any] = {
-        "type": _FIELD_TYPE_MAP.get(field_type, "text"),
-        "label": field.get("description") or field["name"],
-        "required": field.get("required", False),
-    }
-    if field_type == "ChoiceField" and "choices" in field:
-        definition["options"] = field["choices"]
-    return definition
-
-
-def _normalize_hitl_form(form_data: dict) -> dict:
-    """Convert supervaizer_form payload to {field_name: {type, label, required, ...}} for the template."""
-    if not isinstance(form_data, dict):
-        return {}
-    fields = _answer_fields(form_data)
-    if fields is None:
-        return form_data  # already in flat {name: def} format
-    return {
-        field["name"]: _field_definition(field)
-        for field in fields
-        if isinstance(field, dict) and "name" in field
-    }
 
 
 def _compute_job_state_hash(job: "Job") -> str:
@@ -189,36 +141,18 @@ async def workbench_page(request: Request, slug: str) -> Response:
         request,
         "workbench.html",
         {
-            "request": request,
             "agent": agent,
             "agent_slug": slug,
             "parameters": _parameter_rows(agent),
-            "job_fields": [],
             "active_job": _active_job(agent),
             "api_version": API_VERSION,
-            "local_mode": _is_workbench_local_mode(request),
-            "has_human_answer": False,
+            "local_mode": _is_local_mode(request),
             "agents": [
                 {"slug": a.slug, "name": a.name}
                 for a in request.app.state.server.agents
             ],
         },
     )
-
-
-_NO_HITL: dict[str, Any] = {"hitl_form": None, "hitl_dialog": None}
-
-
-def _latest_hitl(case: Case) -> dict[str, Any]:
-    """The newest dialog or form an awaiting case asks the human for."""
-    for update in reversed(case.updates):
-        payload = update.payload
-        if payload and "supervaizer_dialog" in payload:
-            return {"hitl_form": None, "hitl_dialog": payload["supervaizer_dialog"]}
-        if payload and "supervaizer_form" in payload:
-            form = _normalize_hitl_form(payload["supervaizer_form"])
-            return {"hitl_form": form, "hitl_dialog": None}
-    return _NO_HITL
 
 
 async def workbench_job_monitor(request: Request, slug: str, job_id: str) -> Response:
@@ -229,25 +163,15 @@ async def workbench_job_monitor(request: Request, slug: str, job_id: str) -> Res
     if not job:
         return HTMLResponse("<div class='text-gray-500 text-sm'>Job not found</div>")
 
-    cases_data = [
-        {
-            "case": case,
-            **(
-                _latest_hitl(case) if case.status == EntityStatus.AWAITING else _NO_HITL
-            ),
-        }
-        for case in get_job_cases(job)
-    ]
+    cases_data = [{"case": case} for case in get_job_cases(job)]
 
     return templates.TemplateResponse(
         request,
         "workbench_monitor.html",
         {
-            "request": request,
             "agent_slug": slug,
             "job": job,
             "cases_data": cases_data,
-            "has_human_answer": False,
         },
     )
 
@@ -376,7 +300,6 @@ async def workbench_console(request: Request, slug: str) -> Response:
         request,
         "workbench_console.html",
         {
-            "request": request,
             "entries": entries_to_send,
             "next_index": len(buf),
             "agent_slug": slug,
@@ -400,7 +323,6 @@ async def workbench_jobs_list(request: Request, slug: str) -> Response:
         request,
         "workbench_jobs_list.html",
         {
-            "request": request,
             "agent_slug": slug,
             "jobs": jobs_list,
         },
@@ -456,8 +378,6 @@ _WORKBENCH_ROUTES: list[tuple[str, str, Callable[..., Any], dict[str, Any]]] = [
 
 def create_workbench_routes() -> APIRouter:
     """Create workbench sub-router."""
-    from supervaizer.admin.routes import register_log_listener
-
     register_log_listener(workbench_log_listener)
 
     router = APIRouter(tags=["workbench"])

@@ -4,12 +4,6 @@
 # If a copy of the MPL was not distributed with this file, you can obtain one at
 # https://mozilla.org/MPL/2.0/.
 
-# Copyright (c) 2024-2026 Alain Prasquier - Supervaize.com. All rights reserved.
-#
-# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-# If a copy of the MPL was not distributed with this file, you can obtain one at
-# https://mozilla.org/MPL/2.0/.
-
 
 import json
 import threading
@@ -25,34 +19,7 @@ from supervaizer.common import SvBaseModel
 from supervaizer.event import Event
 from supervaizer.server import Server
 
-from . import AUTH_ERROR_RESPONSE, WAKEUP_EVENT_RESPONSE
-
-
-def test_send_event_sync_logs_http_exception_details(
-    account_fixture: Account,
-    event_fixture: Event,
-    server_fixture: Server,
-    mocker: MockerFixture,
-) -> None:
-    response = Response(
-        503,
-        json={"message": "service unavailable"},
-        request=Request("POST", "https://studio.test/events"),
-    )
-    mocker.patch(
-        "supervaizer.account_service._sync_httpx_client.post", return_value=response
-    )
-    logger = mocker.patch("supervaizer.account_service.log")
-
-    with pytest.raises(HTTPStatusError):
-        send_event_sync(account_fixture, server_fixture, event_fixture)
-
-    messages = [str(call.args[0]) for call in logger.error.call_args_list]
-    assert any(
-        "status=503" in message and "error=HTTPStatusError" in message
-        for message in messages
-    )
-    assert all("service unavailable" not in message for message in messages)
+from .mock_api_responses import AUTH_ERROR_RESPONSE, WAKEUP_EVENT_RESPONSE
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

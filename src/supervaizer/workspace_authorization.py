@@ -288,11 +288,7 @@ def _verify_signed_token(
         settings=settings,
     )
     try:
-        _verify_signature(
-            public_key=public_key,
-            signature=signature,
-            signed_data=signed_data,
-        )
+        public_key.verify(signature, signed_data)
     except InvalidSignature as exc:
         raise WorkspaceAuthorizationError(
             "workspace_authorization_bad_signature",
@@ -523,15 +519,6 @@ def _load_public_key_pem(public_key_pem: str) -> WorkspaceAuthorizationPublicKey
             "Workspace authorization EdDSA public key must be an Ed25519 public key",
         )
     return key
-
-
-def _verify_signature(
-    *,
-    public_key: WorkspaceAuthorizationPublicKey,
-    signature: bytes,
-    signed_data: bytes,
-) -> None:
-    public_key.verify(signature, signed_data)
 
 
 def _load_public_key_from_jwks(

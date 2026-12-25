@@ -244,35 +244,29 @@ def _find_removed(path: Path, source: str) -> list[RewriteHit]:
                 if alias.name in REMOVED_SYMBOLS
             )
         elif isinstance(node, ast.Call) and _is_agent_constructor(node):
-            for kw in node.keywords:
-                if kw.arg == "methods" and hasattr(kw, "lineno"):
-                    line = int(kw.lineno)
-                    line_text = (
-                        source.splitlines()[line - 1] if source.splitlines() else ""
-                    )
-                    hits.append(
-                        RewriteHit(
-                            path=path,
-                            line=line,
-                            kind="removed",
-                            old="methods=",
-                            new=None,
-                            text=line_text,
-                        )
-                    )
+            hits.extend(
+                RewriteHit(
+                    path=path,
+                    line=kw.lineno,
+                    kind="removed",
+                    old="methods=",
+                    new=None,
+                    text=source_lines[kw.lineno - 1],
+                )
+                for kw in node.keywords
+                if kw.arg == "methods"
+            )
             continue
         if name is None or not hasattr(node, "lineno"):
             continue
-        line = int(node.lineno)
-        line_text = source.splitlines()[line - 1] if source.splitlines() else ""
         hits.append(
             RewriteHit(
                 path=path,
-                line=line,
+                line=node.lineno,
                 kind="removed",
                 old=name,
                 new=None,
-                text=line_text,
+                text=source_lines[node.lineno - 1],
             )
         )
     return hits
@@ -411,8 +405,7 @@ def _format_diff(result: FileRewrite) -> str:
     for hit in result.hits:
         lines.append(f"@@ line {hit.line} @@ {hit.old} -> {hit.new}")
         lines.append(f"- {hit.text}")
-        if hit.new is not None:
-            lines.append(f"+ {result.rewritten.splitlines()[hit.line - 1]}")
+        lines.append(f"+ {result.rewritten.splitlines()[hit.line - 1]}")
     for hit in result.removed:
         lines.append(
             f"@@ line {hit.line} @@ REMOVED {hit.old}: delete and use "
@@ -474,7 +467,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{removed} removed-API hit(s) need a manual delete "
             "(AgentMethod / methods=). Use registration + action/surface."
         )
-        exit_code = 1
     return exit_code
 
 

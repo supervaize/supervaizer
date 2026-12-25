@@ -7,7 +7,6 @@
 """Characterize rule checkpoint gates around effects and recovery."""
 
 import asyncio
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -15,9 +14,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from supervaizer import Account, Case, EntityStatus
-from supervaizer.case import Cases
 from supervaizer.contracts import RuleCheckpointResponse, RuleCheckpointSnapshot
-from supervaizer.job import Jobs
 from supervaizer.rule_controls import (
     RuleCheckpointBlocked,
     RuleCheckpointGate,
@@ -28,6 +25,8 @@ from supervaizer.rule_controls import (
 )
 from supervaizer.storage import StorageManager
 
+pytestmark = pytest.mark.usefixtures("isolated_registries")
+
 
 async def _guarded_step_with_timeout(*args: Any, **kwargs: Any) -> Any:
     return await asyncio.wait_for(run_guarded_step(*args, **kwargs), timeout=2)
@@ -37,19 +36,7 @@ async def _recovery_with_timeout(*args: Any, **kwargs: Any) -> Any:
     return await asyncio.wait_for(recover_guarded_step(*args, **kwargs), timeout=2)
 
 
-@pytest.fixture
-def isolated_rule_case_state(storage_manager: StorageManager) -> Iterator[None]:
-    """Keep real case registries and persistence isolated per test."""
-    del storage_manager
-    Cases().reset()
-    Jobs().reset()
-    yield
-    Cases().reset()
-    Jobs().reset()
-
-
 def _gate(account: Account) -> RuleCheckpointGate:
-    """Create a typed gate with a stable checkpoint snapshot."""
     return RuleCheckpointGate(
         account,
         RuleCheckpointSnapshot(
@@ -63,7 +50,6 @@ def _gate(account: Account) -> RuleCheckpointGate:
 
 
 def _case(account: Account, case_id: str) -> Case:
-    """Create a real case ready for explicit rule checkpoints."""
     return Case(
         id=case_id,
         job_id="rule-job",
@@ -78,7 +64,6 @@ def _case(account: Account, case_id: str) -> Case:
 def _checkpoint(
     status: Literal["allow", "pause", "stop"], checkpoint_id: str
 ) -> RuleCheckpointResponse:
-    """Build a checkpoint provider response for the selected outcome."""
     return RuleCheckpointResponse(
         checkpoint_id=checkpoint_id,
         status=status,
@@ -89,9 +74,8 @@ def _checkpoint(
 
 @pytest.mark.asyncio
 async def test_checkpoint_retry_accepts_previously_persisted_context_hash(
-    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+    account_fixture: Account, mocker: MockerFixture
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "persisted-context-case")
     case.metadata["_rule_checkpoints"] = {
         "retry:before": {
@@ -130,9 +114,8 @@ async def test_checkpoint_retry_accepts_previously_persisted_context_hash(
 
 @pytest.mark.asyncio
 async def test_checkpoint_accepts_datetime_in_context(
-    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+    account_fixture: Account, mocker: MockerFixture
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "datetime-context-case")
     gate = _gate(account_fixture)
     mocker.patch.object(
@@ -163,9 +146,8 @@ async def test_checkpoint_accepts_datetime_in_context(
 
 @pytest.mark.asyncio
 async def test_checkpoint_retry_accepts_reordered_equivalent_context(
-    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+    account_fixture: Account, mocker: MockerFixture
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "reordered-context-case")
     gate = _gate(account_fixture)
     checkpoint = mocker.patch.object(
@@ -215,12 +197,10 @@ async def test_checkpoint_retry_accepts_reordered_equivalent_context(
     "checkpoints", [None, {}, {"other:after": {"effect_completed": True}}]
 )
 async def test_recovery_rejects_missing_occurrence_without_advancing(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     mocker: MockerFixture,
     checkpoints: dict[str, Any] | None,
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "missing-recovery-case")
     if checkpoints is not None:
         case.metadata["_rule_checkpoints"] = checkpoints
@@ -240,14 +220,12 @@ async def test_recovery_rejects_missing_occurrence_without_advancing(
     [(False, False, 1), (True, True, 0)],
 )
 async def test_recovery_advances_only_when_not_already_completed(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     mocker: MockerFixture,
     started: bool,
     completed: bool,
     expected_advances: int,
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "completed-recovery-case")
     case.metadata["_rule_checkpoints"] = {
         "occurrence:after": {
@@ -272,9 +250,8 @@ async def test_recovery_advances_only_when_not_already_completed(
 
 @pytest.mark.asyncio
 async def test_recovery_rejects_ambiguous_advancement_without_replaying(
-    isolated_rule_case_state: None, account_fixture: Account, mocker: MockerFixture
+    account_fixture: Account, mocker: MockerFixture
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "ambiguous-recovery-case")
     case.metadata["_rule_checkpoints"] = {
         "occurrence:after": {
@@ -296,12 +273,9 @@ async def test_recovery_rejects_ambiguous_advancement_without_replaying(
 
 @pytest.mark.asyncio
 async def test_guarded_step_waits_for_before_resume_then_records_after_and_advance(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """A paused before checkpoint resumes before the effect and later advances."""
-    del isolated_rule_case_state
     case = _case(account_fixture, "pause-before-case")
     gate = _gate(account_fixture)
     checkpoint = mocker.patch.object(
@@ -355,12 +329,9 @@ async def test_guarded_step_waits_for_before_resume_then_records_after_and_advan
 
 @pytest.mark.asyncio
 async def test_guarded_step_blocks_after_effect_without_advancing(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """A stopped after checkpoint preserves completion but prevents advancement."""
-    del isolated_rule_case_state
     case = _case(account_fixture, "stop-after-case")
     gate = _gate(account_fixture)
     mocker.patch.object(
@@ -403,12 +374,9 @@ async def test_guarded_step_blocks_after_effect_without_advancing(
 
 @pytest.mark.asyncio
 async def test_guarded_step_effect_error_requires_explicit_recovery(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """An effect failure leaves a claimed occurrence that recovery rejects."""
-    del isolated_rule_case_state
     case = _case(account_fixture, "effect-error-case")
     gate = _gate(account_fixture)
     mocker.patch.object(
@@ -447,12 +415,10 @@ async def test_guarded_step_effect_error_requires_explicit_recovery(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("effect_state", ["effect_started", "effect_completed"])
 async def test_guarded_step_refuses_to_replay_an_orphaned_effect(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     mocker: MockerFixture,
     effect_state: str,
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "orphaned-effect-case")
     gate = _gate(account_fixture)
     case.metadata["_rule_checkpoints"] = {
@@ -478,12 +444,9 @@ async def test_guarded_step_refuses_to_replay_an_orphaned_effect(
 
 @pytest.mark.asyncio
 async def test_recovery_rechecks_pending_after_then_advances_once(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     mocker: MockerFixture,
 ) -> None:
-    """Recovery rechecks a completed effect and records one advancement."""
-    del isolated_rule_case_state
     case = _case(account_fixture, "recovery-case")
     gate = _gate(account_fixture)
     context = {"sent": "result"}
@@ -544,11 +507,8 @@ async def test_recovery_rechecks_pending_after_then_advances_once(
 
 @pytest.mark.asyncio
 async def test_recovery_rejects_changed_snapshot_or_after_context(
-    isolated_rule_case_state: None,
     account_fixture: Account,
 ) -> None:
-    """Pending recovery rejects a different snapshot or reconstructed context."""
-    del isolated_rule_case_state
     case = _case(account_fixture, "recovery-validation-case")
     gate = _gate(account_fixture)
     case.metadata["_rule_checkpoints"] = {
@@ -588,12 +548,10 @@ async def test_recovery_rejects_changed_snapshot_or_after_context(
 
 @pytest.mark.asyncio
 async def test_before_checkpoint_is_persisted_before_request(
-    isolated_rule_case_state: None,
     account_fixture: Account,
     storage_manager: StorageManager,
     mocker: MockerFixture,
 ) -> None:
-    del isolated_rule_case_state
     case = _case(account_fixture, "before-persistence-case")
     gate = _gate(account_fixture)
     proposed = {"draft": "hello"}
