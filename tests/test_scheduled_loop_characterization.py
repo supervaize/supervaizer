@@ -8,7 +8,7 @@
 
 import asyncio
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import ModuleType, SimpleNamespace
@@ -30,7 +30,6 @@ from supervaizer import (
 )
 from supervaizer.case import Cases
 from supervaizer.contracts import ActionRequest, ActionResult
-from supervaizer.job import Jobs
 from supervaizer.scheduled_steps import (
     _execute_scheduled_method,
     _run_scheduled_step_loop,
@@ -38,7 +37,8 @@ from supervaizer.scheduled_steps import (
     execute_scheduled_step,
 )
 from supervaizer.server import Server
-from supervaizer.storage import StorageManager
+
+pytestmark = pytest.mark.usefixtures("isolated_registries")
 
 
 @dataclass
@@ -57,16 +57,6 @@ class _ScheduledServer:
     """Minimal server shape used by the scheduled-loop boundary."""
 
     agents: list[_ScheduledAgent]
-
-
-@pytest.fixture
-def isolated_scheduled_state(storage_manager: StorageManager) -> Iterator[None]:
-    del storage_manager
-    Jobs().reset()
-    Cases().reset()
-    yield
-    Jobs().reset()
-    Cases().reset()
 
 
 def _new_job(job_id: str, agent_name: str) -> Job:
@@ -133,11 +123,9 @@ def _cancel_after_iterations(
 
 @pytest.mark.asyncio
 async def test_scheduled_loop_logs_unresolved_job_context(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     case = _new_case(account_fixture, "missing-job", "missing-job-case")
     update = _due_update(method="owner.run")
     case.updates = [update]
@@ -158,9 +146,8 @@ async def test_scheduled_loop_logs_unresolved_job_context(
 
 
 def test_cases_returns_only_pending_due_scheduled_steps(
-    isolated_scheduled_state: None, account_fixture: Account
+    account_fixture: Account,
 ) -> None:
-    del isolated_scheduled_state
     case = _new_case(account_fixture, "due-job")
     due = _due_update()
     case.updates = [
@@ -182,10 +169,9 @@ def test_cases_returns_only_pending_due_scheduled_steps(
 
 
 def test_cancel_scheduled_steps_cancels_each_pending_scheduled_update(
-    isolated_scheduled_state: None, account_fixture: Account
+    account_fixture: Account,
 ) -> None:
     """Cancellation affects pending scheduled updates, regardless of due time."""
-    del isolated_scheduled_state
     case = _new_case(account_fixture, "cancel-job")
     due = _due_update()
     future = CaseNodeUpdate(
@@ -207,11 +193,9 @@ def test_cancel_scheduled_steps_cancels_each_pending_scheduled_update(
 
 @pytest.mark.asyncio
 async def test_scheduled_loop_completes_owned_allowed_step_with_default_params(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     job = _new_job("allowed-job", "owner-agent")
     case = _new_case(account_fixture, job.id)
     job.add_case_id(case.id)
@@ -242,11 +226,9 @@ async def test_scheduled_loop_completes_owned_allowed_step_with_default_params(
 
 @pytest.mark.asyncio
 async def test_scheduled_loop_skips_a_due_step_without_a_method(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     job = _new_job("missing-method-job", "owner-agent")
     case = _new_case(account_fixture, job.id)
     job.add_case_id(case.id)
@@ -271,13 +253,11 @@ async def test_scheduled_loop_skips_a_due_step_without_a_method(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ambiguous", [False, True])
 async def test_scheduled_loop_fails_orphaned_or_ambiguous_job_ownership(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
     ambiguous: bool,
 ) -> None:
     """A step fails when no single registered job owns its case."""
-    del isolated_scheduled_state
     job_id = "ambiguous-job" if ambiguous else "orphan-job"
     case = _new_case(account_fixture, job_id)
     update = _due_update(method="owner.run")
@@ -307,9 +287,8 @@ async def test_scheduled_loop_fails_orphaned_or_ambiguous_job_ownership(
 
 @pytest.mark.asyncio
 async def test_scheduled_loop_recovers_after_a_polling_error(
-    isolated_scheduled_state: None, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     calls = 0
 
     def get_due_steps_after_one_error() -> list[tuple[Any, ...]]:
@@ -335,12 +314,10 @@ async def test_scheduled_loop_recovers_after_a_polling_error(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first_problem", ["missing-method", "orphan"])
 async def test_scheduled_loop_continues_after_unrunnable_step(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
     first_problem: str,
 ) -> None:
-    del isolated_scheduled_state
     first_case = _new_case(account_fixture, "orphan-job", "first-case")
     first = _due_update(
         method=None if first_problem == "missing-method" else "owner.run"
@@ -379,12 +356,10 @@ async def test_scheduled_loop_continues_after_unrunnable_step(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("owner_is_registered", [True, False])
 async def test_scheduled_loop_rejects_methods_not_declared_by_owner(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
     owner_is_registered: bool,
 ) -> None:
-    del isolated_scheduled_state
     invoked: list[bool] = []
     module = ModuleType("unlisted_scheduled_method")
     module.__dict__["run"] = lambda: invoked.append(True)
@@ -422,13 +397,11 @@ async def test_scheduled_loop_rejects_methods_not_declared_by_owner(
     ],
 )
 async def test_scheduled_loop_rechecks_later_steps_after_awaiting(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
     new_status: str,
     scheduled_minutes: int | None,
 ) -> None:
-    del isolated_scheduled_state
     module = ModuleType("scheduled_queue_changes")
     first_method = f"{module.__name__}.first"
     later_method = f"{module.__name__}.later"
@@ -488,7 +461,6 @@ async def test_scheduled_loop_rechecks_later_steps_after_awaiting(
     ids=["direct", "polling-success", "polling-action-error", "polling-dict-error"],
 )
 async def test_execute_scheduled_step_dispatches_action_request(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
     index: int | None,
@@ -497,7 +469,6 @@ async def test_execute_scheduled_step_dispatches_action_request(
     error_result: ActionResult | dict[str, str] | None,
 ) -> None:
     """Each declared-action dispatch path provides the handler request context."""
-    del isolated_scheduled_state
 
     seen: list[ActionRequest] = []
     module = ModuleType("scheduled_action_dispatch")
@@ -609,12 +580,10 @@ def test_scheduled_method_enforces_owning_agent_allowlist(
 
 
 def test_scheduled_action_uses_fallback_identifiers(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unnamed steps and jobs without a starter still identify their action."""
-    del isolated_scheduled_state
     seen: list[ActionRequest] = []
     module = ModuleType("scheduled_fallback_identifiers")
 
@@ -656,11 +625,9 @@ def test_scheduled_action_uses_fallback_identifiers(
 
 
 def test_execute_scheduled_step_runs_declared_plain_method(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     module = ModuleType("scheduled_plain_method")
     module.__dict__["run"] = lambda value: f"received:{value}"
     monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -681,10 +648,8 @@ def test_execute_scheduled_step_runs_declared_plain_method(
 
 
 def test_execute_scheduled_step_runs_plain_method_in_nested_module(
-    isolated_scheduled_state: None,
     account_fixture: Account,
 ) -> None:
-    del isolated_scheduled_state
     method = "urllib.parse.quote"
     agent = SimpleNamespace(
         action_ids=[], _declared_action_method_paths=lambda: {method}
@@ -702,11 +667,9 @@ def test_execute_scheduled_step_runs_plain_method_in_nested_module(
 
 
 def test_execute_scheduled_step_rejects_plain_method_without_owner(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     called: list[bool] = []
     module = ModuleType("scheduled_unowned_method")
     module.__dict__["run"] = lambda: called.append(True)
@@ -722,11 +685,9 @@ def test_execute_scheduled_step_rejects_plain_method_without_owner(
 
 
 def test_scheduled_step_ignores_actions_for_other_methods(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     module = ModuleType("scheduled_other_action")
     module.__dict__["run"] = lambda: "plain result"
     monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -749,9 +710,8 @@ def test_scheduled_step_ignores_actions_for_other_methods(
 
 
 def test_scheduled_step_reports_conflicting_action_methods(
-    isolated_scheduled_state: None, account_fixture: Account
+    account_fixture: Account,
 ) -> None:
-    del isolated_scheduled_state
     method = "agent.follow_up"
     agent = SimpleNamespace(
         action_ids=["first", "second"],
@@ -774,11 +734,9 @@ def test_scheduled_step_reports_conflicting_action_methods(
 
 @pytest.mark.asyncio
 async def test_scheduled_loop_reports_step_execution_failure(
-    isolated_scheduled_state: None,
     account_fixture: Account,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     job = _new_job("logging-job", "owner-agent")
     case = _new_case(account_fixture, job.id)
     job.add_case_id(case.id)
@@ -807,9 +765,8 @@ async def test_scheduled_loop_reports_step_execution_failure(
 
 @pytest.mark.asyncio
 async def test_scheduled_loop_reports_polling_failure(
-    isolated_scheduled_state: None, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    del isolated_scheduled_state
     messages: list[str] = []
 
     def fail_poll() -> list[tuple[Any, ...]]:
@@ -829,9 +786,8 @@ async def test_scheduled_loop_reports_polling_failure(
 
 
 def test_execute_scheduled_step_reports_missing_method(
-    isolated_scheduled_state: None, account_fixture: Account
+    account_fixture: Account,
 ) -> None:
-    del isolated_scheduled_state
     job = _new_job("missing-method-job", "owner-agent")
     case = _new_case(account_fixture, job.id)
     update = _due_update(method=None)
@@ -843,9 +799,8 @@ def test_execute_scheduled_step_reports_missing_method(
 
 
 def test_scheduled_action_accepts_context_without_mission_name(
-    isolated_scheduled_state: None, account_fixture: Account
+    account_fixture: Account,
 ) -> None:
-    del isolated_scheduled_state
     requests: list[ActionRequest] = []
     method = "agent.follow_up"
     agent = SimpleNamespace(

@@ -6,7 +6,6 @@
 
 """Characterize the local Hello World agent job workflow."""
 
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,20 +21,8 @@ from supervaizer.examples.hello_world_agent import (
     human_answer,
     job_start,
 )
-from supervaizer.job import Job, JobContext, Jobs
+from supervaizer.job import Job, JobContext
 from supervaizer.lifecycle import EntityStatus
-from supervaizer.storage import StorageManager
-
-
-@pytest.fixture
-def isolated_job_registries(storage_manager: StorageManager) -> Iterator[None]:
-    """Keep the singleton registries and backing store isolated per test."""
-    del storage_manager
-    Jobs().reset()
-    Cases().reset()
-    yield
-    Jobs().reset()
-    Cases().reset()
 
 
 @pytest.fixture
@@ -148,9 +135,9 @@ def test_human_answer_preserves_job_case_and_fields(
 
 
 def test_job_start_defaults_to_one_case_when_count_is_empty(
-    isolated_job_registries: None, deterministic_steps: None
+    isolated_registries: None, deterministic_steps: None
 ) -> None:
-    del isolated_job_registries, deterministic_steps
+    del isolated_registries, deterministic_steps
     job = _new_job("default-count-job")
 
     response = job_start(context=job.job_context, fields={})
@@ -173,9 +160,9 @@ def test_job_start_defaults_to_one_case_when_count_is_empty(
 
 
 def test_job_start_clamps_a_negative_count_to_zero(
-    isolated_job_registries: None, deterministic_steps: None
+    isolated_registries: None, deterministic_steps: None
 ) -> None:
-    del isolated_job_registries, deterministic_steps
+    del isolated_registries, deterministic_steps
     job = _new_job("negative-count-job")
 
     response = job_start(
@@ -190,9 +177,9 @@ def test_job_start_clamps_a_negative_count_to_zero(
 
 
 def test_job_start_clamps_a_large_count_to_one_hundred(
-    isolated_job_registries: None, deterministic_steps: None
+    isolated_registries: None, deterministic_steps: None
 ) -> None:
-    del isolated_job_registries, deterministic_steps
+    del isolated_registries, deterministic_steps
     job = _new_job("maximum-count-job")
 
     response = job_start(
@@ -209,8 +196,8 @@ def test_job_start_clamps_a_large_count_to_one_hundred(
     assert all(case.status == EntityStatus.COMPLETED for case in cases)
 
 
-def test_job_start_rejects_a_non_numeric_count(isolated_job_registries: None) -> None:
-    del isolated_job_registries
+def test_job_start_rejects_a_non_numeric_count(isolated_registries: None) -> None:
+    del isolated_registries
     job = _new_job("invalid-count-job")
 
     with pytest.raises(ValueError, match="invalid literal for int"):
@@ -223,9 +210,9 @@ def test_job_start_rejects_a_non_numeric_count(isolated_job_registries: None) ->
 
 
 def test_job_start_stops_before_creating_a_case(
-    isolated_job_registries: None, deterministic_steps: None
+    isolated_registries: None, deterministic_steps: None
 ) -> None:
-    del isolated_job_registries, deterministic_steps
+    del isolated_registries, deterministic_steps
     job = _new_job("stopped-before-case-job")
     job.status = EntityStatus.STOPPED
 
@@ -238,12 +225,12 @@ def test_job_start_stops_before_creating_a_case(
 
 
 def test_job_start_stops_during_a_case_after_the_current_update(
-    isolated_job_registries: None,
+    isolated_registries: None,
     deterministic_steps: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Stopping during a case leaves its completed update but skips closing it."""
-    del isolated_job_registries, deterministic_steps
+    del isolated_registries, deterministic_steps
     job = _new_job("stopped-during-case-job")
     original_update_sync = Case.update_sync
 
@@ -266,12 +253,12 @@ def test_job_start_stops_during_a_case_after_the_current_update(
 
 
 def test_job_start_stops_while_waiting_for_human_review(
-    isolated_job_registries: None,
+    isolated_registries: None,
     deterministic_steps: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A job stopped during review leaves the case awaiting input."""
-    del isolated_job_registries, deterministic_steps
+    del isolated_registries, deterministic_steps
     job = _new_job("stopped-while-awaiting-job")
     sleep_calls: list[float] = []
 
@@ -309,12 +296,12 @@ def test_job_start_stops_while_waiting_for_human_review(
 
 @pytest.mark.parametrize("approved", [True, False])
 def test_job_start_continues_after_any_human_review_answer(
-    isolated_job_registries: None,
+    isolated_registries: None,
     deterministic_steps: None,
     monkeypatch: pytest.MonkeyPatch,
     approved: bool,
 ) -> None:
-    del isolated_job_registries, deterministic_steps
+    del isolated_registries, deterministic_steps
     job = _new_job(f"review-answer-{approved}-job")
 
     def answer_human_review(_duration: float) -> None:

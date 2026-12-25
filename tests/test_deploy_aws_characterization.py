@@ -626,3 +626,67 @@ def test_deploy_checks_the_created_service_and_its_health_url(
     driver.apprunner_client.describe_service.assert_called_once_with(
         ServiceArn="arn:service"
     )
+
+
+def test_update_uses_account_scoped_service_arn(driver: AWSAppRunnerDriver) -> None:
+    arn = driver._create_or_update_service(
+        "agent-prod", "image:v2", 9000, {"MODE": "prod"}, {"KEY": "arn:secret"}
+    )
+
+    expected_arn = "arn:aws:apprunner:us-east-1:123456789012:service/agent-prod"
+    assert arn == expected_arn
+    request = driver.apprunner_client.update_service.call_args.kwargs
+    assert request["ServiceArn"] == expected_arn
+    assert request["SourceConfiguration"] == {
+        "ImageRepository": {
+            "ImageIdentifier": "image:v2",
+            "ImageConfiguration": {
+                "Port": "9000",
+                "RuntimeEnvironmentVariables": {"MODE": "prod"},
+                "RuntimeEnvironmentSecrets": {"KEY": "arn:secret"},
+            },
+            "ImageRepositoryType": "ECR",
+        },
+        "AutoDeploymentsEnabled": False,
+    }
+
+
+def test_create_service_uses_provider_arn_and_deployment_configuration(
+    driver: AWSAppRunnerDriver,
+) -> None:
+    driver.apprunner_client.update_service.side_effect = _client_error(
+        "ResourceNotFoundException", "UpdateService"
+    )
+    driver.apprunner_client.create_service.return_value = {
+        "Service": {"ServiceArn": "arn:aws:apprunner:created-service"}
+    }
+
+    arn = driver._create_or_update_service(
+        "agent-prod", "image:v2", 9000, {"MODE": "prod"}, {"KEY": "arn:secret"}
+    )
+
+    assert arn == "arn:aws:apprunner:created-service"
+    driver.apprunner_client.create_service.assert_called_once_with(
+        ServiceName="agent-prod",
+        SourceConfiguration={
+            "ImageRepository": {
+                "ImageIdentifier": "image:v2",
+                "ImageConfiguration": {
+                    "Port": "9000",
+                    "RuntimeEnvironmentVariables": {"MODE": "prod"},
+                    "RuntimeEnvironmentSecrets": {"KEY": "arn:secret"},
+                },
+                "ImageRepositoryType": "ECR",
+            },
+            "AutoDeploymentsEnabled": False,
+        },
+        InstanceConfiguration={"Cpu": "0.25 vCPU", "Memory": "0.5 GB"},
+        HealthCheckConfiguration={
+            "Protocol": "HTTP",
+            "Path": "/.well-known/health",
+            "Interval": 10,
+            "Timeout": 5,
+            "HealthyThreshold": 1,
+            "UnhealthyThreshold": 5,
+        },
+    )

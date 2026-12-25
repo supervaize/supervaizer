@@ -48,29 +48,6 @@ def test_cleanup_reports_failure_without_masking_error(mocker: MockerFixture) ->
     assert "Failed to cleanup resources: Docker unavailable" in output.getvalue()
 
 
-def test_display_service_info_masks_nine_character_api_key(
-    mocker: MockerFixture,
-) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-
-    _display_service_info(
-        "service",
-        "http://localhost:8000",
-        8000,
-        {
-            "SUPERVAIZER_API_KEY": "123456789",
-        },
-    )
-
-    rendered = output.getvalue()
-    assert "12345678..." in rendered
-    assert "123456789" not in rendered
-
-
 def test_service_info_defaults_environment_to_dev(mocker: MockerFixture) -> None:
     output = StringIO()
     mocker.patch(
@@ -111,36 +88,6 @@ def test_start_compose_captures_text_output(mocker: MockerFixture) -> None:
         text=True,
         check=False,
     )
-
-
-def test_service_info_displays_connection_details(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-
-    _display_service_info(
-        "service-dev", "http://localhost:8123", 8123, {"SUPERVAIZER_API_KEY": "key"}
-    )
-
-    rendered = output.getvalue()
-    assert re.search(r"URL\s+│\s+http://localhost:8123\s+│", rendered)
-    assert re.search(r"Port\s+│\s+8123\s+│", rendered)
-
-
-def test_service_info_displays_service_name(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-
-    _display_service_info(
-        "service-staging", "http://localhost:8123", 8123, {"SUPERVAIZER_API_KEY": "key"}
-    )
-
-    assert re.search(r"Service Name\s+│\s+service-staging\s+│", output.getvalue())
 
 
 @pytest.mark.parametrize("environment", ["dev", "staging", "prod"])
@@ -480,7 +427,7 @@ class TestLocalTesting:
 
     @pytest.mark.parametrize(
         ("api_key", "displayed_key"),
-        [("12345678", "12345678"), ("123456789secret", "12345678...")],
+        [("12345678", "12345678"), ("123456789", "12345678...")],
     )
     def test_display_service_info(
         self, mocker: MockerFixture, api_key: str, displayed_key: str
@@ -501,6 +448,9 @@ class TestLocalTesting:
 
         rendered = output.getvalue()
         assert re.search(rf"API Key\s+│\s+{re.escape(displayed_key)}\s+│", rendered)
+        assert re.search(r"Service Name\s+│\s+test-service\s+│", rendered)
+        assert re.search(r"URL\s+│\s+http://localhost:8000\s+│", rendered)
+        assert re.search(r"Port\s+│\s+8000\s+│", rendered)
         if len(api_key) > 8:
             assert api_key not in rendered
 
@@ -934,63 +884,6 @@ def test_start_compose_checks_the_generated_file_path(
     run.assert_called_once()
 
 
-def test_local_docker_shows_documentation_urls(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
-    )
-    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._generate_test_secrets", return_value={}
-    )
-    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
-    )
-    mocker.patch("supervaizer.deploy.commands.local._display_health_results")
-    mocker.patch("supervaizer.deploy.commands.local._display_service_info")
-
-    local_docker("service", "dev", 8123, False, False, 30, False)
-
-    lines = output.getvalue().splitlines()
-    assert "API Documentation: http://localhost:8123/docs" in lines
-    assert "ReDoc: http://localhost:8123/redoc" in lines
-
-
-def test_local_docker_prints_service_url_after_startup(mocker: MockerFixture) -> None:
-    output = StringIO()
-    mocker.patch(
-        "supervaizer.deploy.commands.local.console",
-        Console(file=output, color_system=None, width=120),
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._check_docker_available", return_value=True
-    )
-    mocker.patch("supervaizer.deploy.commands.local.DockerManager")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._generate_test_secrets",
-        return_value={"SUPERVAIZER_API_KEY": "test-key"},
-    )
-    mocker.patch("supervaizer.deploy.commands.local._start_docker_compose")
-    mocker.patch(
-        "supervaizer.deploy.commands.local._wait_for_service", return_value=True
-    )
-    mocker.patch(
-        "supervaizer.deploy.commands.local._run_health_checks", return_value={}
-    )
-
-    local_docker("service", "dev", 8123, False, False, 30, False)
-
-    assert "Service URL: http://localhost:8123" in output.getvalue().splitlines()
-
-
 def test_local_docker_reports_unavailable_docker_and_stops(
     mocker: MockerFixture,
 ) -> None:
@@ -1042,7 +935,9 @@ def test_start_compose_checks_case_sensitive_file_path(mocker: MockerFixture) ->
     compose_path.assert_called_once_with(".deployment/docker-compose.yml")
 
 
-def test_local_docker_shows_commands_after_success(mocker: MockerFixture) -> None:
+def test_local_docker_shows_commands_after_success(
+    mocker: MockerFixture,
+) -> None:
     output = StringIO()
     mocker.patch(
         "supervaizer.deploy.commands.local.console",
@@ -1068,6 +963,9 @@ def test_local_docker_shows_commands_after_success(mocker: MockerFixture) -> Non
     local_docker("service", "staging", 8123, False, False, 30, False)
 
     lines = output.getvalue().splitlines()
+    assert "Service URL: http://localhost:8123" in lines
+    assert "API Documentation: http://localhost:8123/docs" in lines
+    assert "ReDoc: http://localhost:8123/redoc" in lines
     assert "docker compose -f .deployment/docker-compose.yml down" in lines
     assert (
         "docker compose -f .deployment/docker-compose.yml run --rm "

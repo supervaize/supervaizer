@@ -37,7 +37,9 @@ from supervaizer import (
     TelemetryType,
     workspace_authorization,
 )
+from supervaizer.case import Cases
 from supervaizer.contracts import build_agent_registration
+from supervaizer.job import Jobs
 from supervaizer.storage import EntityRepository, StorageManager
 from tests.admin_rig import AdminRig
 from tests.workbench_rig import WorkbenchRig
@@ -62,6 +64,16 @@ def storage_manager(temp_db_path: str) -> StorageManager:
     storage = StorageManager(db_path=temp_db_path)
     storage.reset_storage()  # Ensure clean state
     return storage
+
+
+@pytest.fixture
+def isolated_registries(storage_manager: StorageManager) -> Iterator[None]:
+    """Keep the job and case registries and the backing store isolated per test."""
+    Jobs().reset()
+    Cases().reset()
+    yield
+    Jobs().reset()
+    Cases().reset()
 
 
 @pytest.fixture
