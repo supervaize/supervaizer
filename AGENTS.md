@@ -110,19 +110,20 @@ Ask. Refusing to act is always safer than taking an action that bypasses these r
 
 <!-- gitnexus:start -->
 <!-- gitnexus:keep -->
-<!-- Trimmed by hand: `gitnexus analyze` keeps this block and refreshes only the "Indexed as" line. -->
+<!-- Trimmed by hand: `gitnexus analyze` (1.6.12) keeps this block. Without `--index-only`, it can still rewrite the "Indexed as" line and the `base_ref` value. -->
 
 # GitNexus — Code Intelligence
 
-Indexed as **supervaizer**. Use the `mcp__gitnexus__*` tools with `repo: "supervaizer"`; the CLI fallback is `node .gitnexus/run.cjs`.
+Indexed as **supervaizer**. Use the `mcp__gitnexus__*` tools with `repo: "supervaizer"`; the CLI fallback is `node .gitnexus/run.cjs`, or `gitnexus <command> --repo supervaizer` when that file does not exist.
 
 - **Before you edit** a function, class, or method, run `impact({target: "symbolName", direction: "upstream"})`. Report callers, processes, and risk. Warn before you edit on HIGH or CRITICAL.
 - **`risk: UNKNOWN` is unresolved, not low.** Callers through registries, dynamic dispatch, or other languages are not in the graph. Confirm with a text search.
-- **Before you commit**, run `detect_changes({scope: "all"})`. `partial: true` or `truncated: true` is not a clean check. Regression review: `detect_changes({scope: "compare", base_ref: "develop"})`.
+- **Before you commit**, run `detect_changes({scope: "all"})`. `partial: true` or `truncated: true` is not a clean check. Regression review: `detect_changes({scope: "compare", base_ref: "develop"})`. This works only in the checkout that holds the index (`.gitnexus/`).
+- **Workspace without `.gitnexus/`** (agent clone, Orca workspace): the tools read the index of the main checkout, which can be older than your branch. `detect_changes` then fails or checks the main checkout, not your changes: do not use its result. Before you commit, stage new files, review `git diff --merge-base origin/develop`, and run `impact` for each changed symbol. If a symbol is not found, use a text search.
 - **Read-only questions:** `query` for concepts and flows, `context` for one symbol. Use text search for empty results and literals.
 - **Renames:** use `rename` with `dry_run: true` first, never find-and-replace.
 - **Security review:** `explain({target: "fileOrSymbol"})` lists taint findings (needs `analyze --pdg`).
-- **Stale index:** run `node .gitnexus/run.cjs analyze --index-only`. Keep the flag: without it, analyze can rewrite `AGENTS.md` and `CLAUDE.md`.
+- **Stale index:** run `node .gitnexus/run.cjs analyze --index-only`. Keep the flag: without it, analyze can rewrite `AGENTS.md` and `CLAUDE.md`. Run it only in the main checkout; do not build an index in each workspace.
 - **Cross-repo:** this repo is in the GitNexus group `runwaize`. Set `repo` to `@runwaize` or `@runwaize/<memberPath>`.
 - Skills: `.claude/skills/gitnexus/gitnexus-{exploring,impact-analysis,debugging,refactoring,guide,cli}/SKILL.md`.
 
