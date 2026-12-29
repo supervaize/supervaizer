@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Documentation: the input of `job.start.preview`** (PR #275). The contract said that Studio adds the job name to the preview input as `name`. It is at `input.job.input.name`, and all the answers of a preview are at `input.job.input`, one level deeper than in `job.start`. The format does not change. See [Preview input and start input](2026_05_SUPERVAIZER.md#preview-input-and-start-input).
+
 ## [2.2.1] - 2026-12-25
 
 ### Fixed
