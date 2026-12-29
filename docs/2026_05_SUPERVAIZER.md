@@ -722,7 +722,7 @@ Common action IDs:
 | `resource.<id>.<operation>` | Run a resource operation. |
 | `dataset.<id>.query` | Query an agent-owned dataset. |
 | `artifact.get` | Load artifact content by reference. |
-| `job.start.preview` | Preview a job setup plan before `job.start`; declared through `job_policy.setup`. |
+| `job.start.preview` | Preview a job setup plan before `job.start`; declared through `job_policy.setup`. Its `input` is not the `input` of `job.start`: see [Preview input and start input](#preview-input-and-start-input). |
 | `workspace_binding.options`, `workspace_binding.create` | Bootstrap actions that bind an agent-side record to a Studio workspace. |
 | `agent.refresh`, `agent.custom.<method>` | Agent-level methods declared through `ActionMethods`. |
 
@@ -863,7 +863,43 @@ registration = build_agent_registration(
 Two Studio behaviors apply to these fields:
 
 - A required `select` field has no empty choice. Studio shows its `placeholder` until the user chooses.
-- For an agent that declares a setup plan, Studio adds the job name to the preview input as `name`, so the plan need not ask for one. A `name` value from the plan's own fields wins.
+- For an agent that declares a setup plan, Studio adds the job name to the answers as `name`, so the plan need not ask for one. In `job.start.preview` it is at `input.job.input.name`. In `job.start` it is at `input.name`; a scheduled start does not add it. A `name` value from the plan's own fields wins.
+
+### Preview input and start input
+
+`job.start.preview` and `job.start` do not have the same `input`. The guided setup sends the preview before the mission and the job exist, so its `input` also proposes their names, and the answers are one level deeper.
+
+| Value | `job.start.preview` from the guided setup | `job.start` |
+| --- | --- | --- |
+| Answers | `input.job.input.<field>` | `input.<field>` |
+| Mission name | `input.mission.name` | `mission.name` |
+| Job name | `input.job.name` | `input.name`, only for an agent with a setup plan and not for a scheduled start |
+| Mission id | `mission_id` is `""` | `mission_id` |
+| Job id | `job_id` is `null` | `job_id` |
+| Studio file (`storage: "studio"`) | Reference without `url` | Reference with `url` |
+
+The paths start at the action request. For example, the `input` of a preview:
+
+```json
+{
+  "mission": {"name": "Spring catalogue"},
+  "job": {
+    "name": "Spring catalogue",
+    "input": {"name": "Spring catalogue", "season": "SS27"}
+  }
+}
+```
+
+The `input` of the `job.start` that follows:
+
+```json
+{"name": "Spring catalogue", "season": "SS27"}
+```
+
+- The New Job form sends no `job.start.preview`. Do not make `job.start` depend on an earlier preview.
+- In the preview, the agent can check the name, type and size of a Studio file. It cannot read the content.
+- The `url` of a Studio file in `job.start` needs no key and works for 24 hours. Studio signs a new `url` for each request, so ignore `url` when you compare two `job.start` inputs with the same `idempotency_key`.
+- Studio 1.25.0 and earlier differ in two cases. The launch of a guided setup refuses a Studio file. The restart of a stopped job sends a single file without `url` and refuses a list of files.
 
 ### Help actions and dry runs
 
