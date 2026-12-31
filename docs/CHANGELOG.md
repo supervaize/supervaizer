@@ -13,6 +13,8 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **The documents no longer say that Studio accepts 1.x controllers** (PR #277). Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
+- **Documentation: the input of `job.start.preview`** (PR #275). The contract said that Studio adds the job name to the preview input as `name`. It is at `input.job.input.name`, and all the answers of a preview are at `input.job.input`, one level deeper than in `job.start`. The format does not change. See [Preview input and start input](2026_05_SUPERVAIZER.md#preview-input-and-start-input).
+- **Documentation: the input of a scheduled start** (PR #275). Two texts said that it is the same as for a manual start. For an agent that declares a setup plan, Studio does not add the job name as `input.name` to a scheduled start. The behavior does not change. See [Scheduled start](2026_10_SCHEDULED_START.md#what-a-firing-looks-like).
 
 ## [2.2.1] - 2026-12-25
 
