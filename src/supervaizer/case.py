@@ -11,7 +11,13 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import shortuuid
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    field_validator,
+    model_validator,
+)
 
 from supervaizer.common import (
     ApiResult,
@@ -50,6 +56,21 @@ class CaseNodeUpdate(SvBaseModel):
         None  # pending, executing, completed, failed, cancelled
     )
     awaiting_input: bool = False  # set by Case.request_human_input
+    # The storage mark of a scheduled step: True when each change of its status is
+    # stored. A stored step without it comes from 2.2.2 or earlier and can show
+    # ``pending`` after it ran. Not sent to Studio. False is not written: 2.2.2
+    # cannot build a ``CaseNodeUpdate`` from a record with this field.
+    schedule_tracked: bool = Field(default=False, exclude_if=lambda mark: not mark)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _read_stored_mark(
+        cls, value: Any, handler: ModelWrapValidatorHandler["CaseNodeUpdate"]
+    ) -> "CaseNodeUpdate":
+        """Read a stored step without the mark as not marked."""
+        if isinstance(value, dict):
+            value = {"schedule_tracked": False, **value}
+        return handler(value)
 
     def __init__(
         self,
@@ -65,6 +86,7 @@ class CaseNodeUpdate(SvBaseModel):
         scheduled_params: dict[str, Any] | None = None,
         scheduled_status: str | None = None,
         awaiting_input: bool = False,
+        schedule_tracked: bool | None = None,
     ) -> None:
         """Initialize a CaseNodeUpdate.
 
@@ -75,6 +97,7 @@ class CaseNodeUpdate(SvBaseModel):
             is_final (bool): Whether this is the final update. Default to False
             index (int): Index of the node to update. This is set by Case.update()
             error (Optional[str]): Error message if any. Default to None
+            schedule_tracked (Optional[bool]): Set by the SDK, do not pass it. None marks a new scheduled step
 
         When payload contains a question (supervaizer_form):
             payload = {
@@ -109,6 +132,9 @@ class CaseNodeUpdate(SvBaseModel):
             "scheduled_params": scheduled_params,
             "scheduled_status": scheduled_status,
             "awaiting_input": awaiting_input,
+            "schedule_tracked": scheduled_at is not None
+            if schedule_tracked is None
+            else schedule_tracked,
         }
         object.__setattr__(self, "__dict__", {})
         object.__setattr__(self, "__pydantic_fields_set__", set())
@@ -306,6 +332,49 @@ class Case(CaseAbstractModel):
         storage = StorageManager()
         storage.save_object("Case", self.to_dict)
 
+    def _persist_steps(self) -> None:
+        """Store the steps only: a full save undoes a change from an admin page.
+
+        Raises:
+            LookupError: when the case is not in storage. It is not added again.
+        """
+        steps = SvBaseModel.serialize_value(self.model_dump(include={"updates"}))
+        if not StorageManager().update_object("Case", self.id, steps):
+            raise LookupError(f"Case {self.id} is not in storage: it was deleted")
+
+    def change_scheduled_step(self, update: CaseNodeUpdate, **changes: Any) -> None:
+        """Change fields of a scheduled step and store them, or change nothing.
+
+        Raises:
+            LookupError: when the case is not in storage, or no longer has the step.
+            Exception: the error of the store, when it refuses the change.
+        """
+        if not any(step is update for step in self.updates):
+            raise LookupError(f"Case {self.id} no longer has the step {update.name}")
+        previous = {name: getattr(update, name) for name in changes}
+        try:
+            for name, value in changes.items():
+                setattr(update, name, value)
+            self._persist_steps()
+        except Exception:
+            for name, value in previous.items():
+                setattr(update, name, value)
+            raise
+
+    def finish_scheduled_step(self, update: CaseNodeUpdate, status: str) -> None:
+        """Set the final status of a scheduled step and store it.
+
+        The step keeps this status when the store refuses it: the action is over.
+        """
+        update.scheduled_status = status
+        try:
+            self._persist_steps()
+        except Exception as exc:
+            log.error(
+                f"[Scheduled step] Status {status!r} of {update.name} in case "
+                f"{self.id} was not stored: {exc}"
+            )
+
     async def update(self, updateCaseNode: CaseNodeUpdate, **kwargs: Any) -> None:
         self._prepare_update(updateCaseNode)
         await self.account.send_update_case(self, updateCaseNode)
@@ -493,15 +562,27 @@ class Case(CaseAbstractModel):
         self._persist()
 
     def cancel_scheduled_steps(self) -> None:
-        """Cancel all pending scheduled steps for this case."""
-        for update in self.updates:
-            # The startup reload leaves the steps of a restored case as dicts:
-            # getattr skips them.
-            if (
-                getattr(update, "scheduled_at", None) is not None
-                and update.scheduled_status == "pending"
-            ):
+        """Cancel all pending scheduled steps for this case, and store that.
+
+        When the store refuses it, the error is raised and the steps stay
+        cancelled in memory. Call this again to store them.
+        """
+        # The startup reload leaves the steps of a restored case as dicts:
+        # getattr skips them.
+        scheduled = [
+            update
+            for update in self.updates
+            if getattr(update, "scheduled_at", None) is not None
+        ]
+        if not scheduled:
+            return
+        for update in scheduled:
+            if update.scheduled_status == "pending":
                 update.scheduled_status = "cancelled"
+        try:
+            self._persist_steps()
+        except LookupError as exc:
+            log.warning(f"[Scheduled step] Cancellation not stored: {exc}")
 
     @property
     def registration_info(self) -> dict[str, Any]:

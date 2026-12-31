@@ -1,7 +1,7 @@
 # Persistence
 
 > **Created:** 2025-08-06
-> **Updated:** 2026-09-25
+> **Updated:** 2027-01-01
 
 Supervaizer keeps Jobs, Cases, and server info in TinyDB through `supervaizer.storage`. Storage is **in-memory by default**; file persistence is opt-in.
 
@@ -27,19 +27,20 @@ storage_manager.save_object("Job", job.model_dump())
 storage_manager.get_objects("Job")
 storage_manager.get_object_by_id("Case", case_id)  # None when missing
 storage_manager.get_cases_for_job(job_id)
+storage_manager.update_object("Case", case_id, {"name": "New"})  # False when missing
 storage_manager.delete_object("Job", job_id)  # False when missing
 storage_manager.reset_storage()
 storage_manager.close()
 ```
 
-`save_object` raises `ValueError` when the object has no `id`. TinyDB writes the whole file on every save (`sort_keys=True, indent=2`); there is no caching middleware.
+`save_object` raises `ValueError` when the object has no `id`. `update_object` replaces only the given fields and never adds a record. TinyDB writes the whole file on every save (`sort_keys=True, indent=2`); there is no caching middleware.
 
 ### Tables
 
 | Table | Written by |
 | --- | --- |
 | `Job` | `Job.__init__`, `add_response`, `add_case_id`, `remove_case_id` |
-| `Case` | `Case.__init__` and every case update |
+| `Case` | `Case.__init__`, every case update, and every change of a scheduled step |
 | `ServerInfo` | `Server` at launch when the admin interface is enabled |
 
 `Case.job_id` and `Job.case_ids` link the two tables; `storage_manager.get_cases_for_job` follows the link.
@@ -51,6 +52,21 @@ storage_manager.close()
 `PersistentEntityLifecycle` (`transition`, `handle_event`) applies status changes and saves the entity. `Job` and `Case` already use it internally, so application code does not need to persist entities by hand.
 
 `Case.start(...)` is `async`; call `await Case.start(...)` or `Case.start_sync(...)`. Both send the start event to Studio through the account.
+
+## Scheduled Steps
+
+The state of a scheduled step is stored in this order:
+
+1. `executing`, before the action runs. When this save fails, the action does not run and the step stays `pending`.
+2. `completed` or `failed`, after the action. When this save fails, the file keeps `executing` and the SDK logs an error.
+
+A cancellation (`Case.cancel_scheduled_steps()` or the workbench) and a new time are stored too. These saves write only the `updates` field of the case. So they do not undo a status that an admin page changed, and they do not add a deleted case again. A full save, for example `Case.update` inside the action, still writes the whole case.
+
+`schedule_tracked: true` marks a scheduled step of a release that stores these changes. A step from 2.2.2 or earlier has no mark: its `pending` does not prove that it did not run. The mark is not sent to Studio.
+
+### Downgrade
+
+2.2.2 and earlier start with a file of this release. But their `create_case_repository()` raises `TypeError` (`unexpected keyword argument 'schedule_tracked'`) when it reads a case with a scheduled step; `get_all()` then fails for all cases. If your code uses that function, remove the `schedule_tracked` keys from the `Case` records before you start the older release. Cases without scheduled steps are not affected.
 
 ## Startup Reload
 

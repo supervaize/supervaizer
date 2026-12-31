@@ -420,12 +420,13 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. During a job, create a step with `scheduled_at` in the future.
   2. Wait for the poll loop, or click Execute now in the workbench.
-  3. The step stays `executing` until the handler returns or raises an error.
+  3. The step is stored as `executing` before the handler runs, and stays so until the handler returns or raises an error.
 - Expected result: The declared action runs with job/case context filled on the `ActionRequest`.
 - Queue changes: The scheduler checks each step's status and due time again before it runs the step.
+- Storage: Each change of the status, a cancellation and a new time are stored. Only the steps of the case are written, so a change from an admin page stays. When `executing` cannot be stored, the action does not run and the step stays `pending`: the scheduler tries again in the next pass, and Execute now answers HTTP 500. The steps of a case that was deleted in the admin pages do not run, and the workbench controls answer HTTP 404.
 - Important states: A missing owner, a disallowed or ambiguous path, an exception, or an error result sets the step to `failed`. A successful action sets it to `completed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
 - Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`
-- Verification: `tests/test_scheduled_loop_characterization.py`, `tests/test_restored_case_steps.py`
+- Verification: `tests/test_scheduled_loop_characterization.py`, `tests/test_scheduled_step_storage.py`, `tests/test_restored_case_steps.py`
 - Known caveats: With file persistence, the steps of a case from before a restart do not run; the steps of other cases do. This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
 
 ## Watch server logs
