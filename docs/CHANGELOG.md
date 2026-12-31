@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-12-31
+
 **Who must upgrade:** a controller on 2.2.1 with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`). For all other controllers, this release changes no behavior.
 
 ### Fixed
