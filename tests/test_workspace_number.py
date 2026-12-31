@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx
@@ -19,7 +21,7 @@ import respx
 from pydantic import ValidationError
 
 from supervaizer import Case, JobWorkspaceError, context
-from supervaizer.account import Account
+from supervaizer.account import Account, _case_workspace
 from supervaizer.case import CaseNodeUpdate
 from supervaizer.chat import ChatReply
 from supervaizer.contracts import RuleCheckpointSnapshot
@@ -257,3 +259,35 @@ def test_a_long_number_is_not_shown_in_full() -> None:
         http_account().workspace_headers("7" * 5000)
     assert "(5000 characters)" in str(refused.value)
     assert len(str(refused.value)) < 350
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "where"),
+    [
+        ("workspace_headers", "workspace_headers"),
+        ("report_consumption", "report_consumption"),
+        ("report_consumption_sync", "report_consumption"),
+        ("ContextClient.search", "expected_workspace_id"),
+        ("ContextClient.open", "expected_workspace_id"),
+    ],
+)
+async def test_the_message_says_what_to_pass(name: str, where: str) -> None:
+    with pytest.raises(JobWorkspaceError) as refused:
+        await run(name, http_account(), "42")
+    assert str(refused.value) == (
+        f"{where}: workspace '42' is a number, not a workspace slug. Pass the "
+        "slug: account.job_workspace(request) gives it for the job of a request. "
+        "Nothing was sent."
+    )
+
+
+def test_a_number_of_20_digits_is_shown_in_full() -> None:
+    with pytest.raises(JobWorkspaceError) as refused:
+        http_account().workspace_headers("7" * 20)
+    assert f"workspace '{'7' * 20}' is" in str(refused.value)
+
+
+@pytest.mark.parametrize("sender", [SimpleNamespace(), Mock()])
+def test_a_sender_that_is_not_a_case_has_no_workspace(sender: Any) -> None:
+    assert _case_workspace(sender, None) is None
