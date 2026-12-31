@@ -291,3 +291,30 @@ def test_a_number_of_20_digits_is_shown_in_full() -> None:
 @pytest.mark.parametrize("sender", [SimpleNamespace(), Mock()])
 def test_a_sender_that_is_not_a_case_has_no_workspace(sender: Any) -> None:
     assert _case_workspace(sender, None) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (
+            " ",
+            "workspace_headers: workspace must be the slug of the workspace of the "
+            "job, not blank. Nothing was sent.",
+        ),
+        (
+            "a/b",
+            "workspace_headers: workspace 'a/b' is not a workspace slug (letters, "
+            "digits, '-' and '_', at most 50 characters). Nothing was sent.",
+        ),
+    ],
+)
+def test_the_other_refusals_keep_their_message(value: str, message: str) -> None:
+    with pytest.raises(JobWorkspaceError) as refused:
+        http_account().workspace_headers(value)
+    assert str(refused.value) == message
+
+
+def test_a_blank_consumption_workspace_keeps_its_message() -> None:
+    with pytest.raises(ValueError) as refused:
+        http_account().report_consumption_sync([], agent_slug="a", workspace_id=" ")
+    assert str(refused.value) == "report_consumption workspace_id must not be blank"
