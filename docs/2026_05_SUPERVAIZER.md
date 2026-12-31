@@ -232,7 +232,7 @@ The list travels as the `billing_catalog` key of the agent registration payload 
 
 Set `scheduled_start=True` on `build_agent_registration()` to advertise `capabilities.scheduled_start: true`. The default `False` omits the key, including from existing registrations. This capability is available only to v2 agents. The registration must declare `job.start` in its actions, including actions derived from `job_policy.setup`.
 
-Studio owns the schedule and calls the existing `job.start` action when a firing is due. It sends the same action input as a manual start, with a stable `idempotency_key` for each occurrence. An agent that advertises scheduled start must return the original job when Studio retries the same key. The agent does not declare a `job.schedule` action or run a clock.
+Studio owns the schedule and calls the existing `job.start` action when a firing is due. It sends the same action input as a manual start, with one exception: for an agent that declares a setup plan, it does not add the job name as `input.name` (see [Preview input and start input](#preview-input-and-start-input)). Each occurrence has a stable `idempotency_key`. An agent that advertises scheduled start must return the original job when Studio retries the same key. The agent does not declare a `job.schedule` action or run a clock.
 
 Each registration publishes the current value. If an agent later omits the key or sends `false`, Studio pauses its schedules. A mission manager must resume them after the agent advertises `true` again. See [Scheduled start](2026_10_SCHEDULED_START.md) for the complete contract.
 
