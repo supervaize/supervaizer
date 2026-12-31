@@ -22,11 +22,11 @@ Supervaizer does not contain agent business logic. Agents declare their resource
 | Supervaizer | Studio |
 | --- | --- |
 | **2.0.0** | Supported on **Studio 1.23.0+** |
-| **&lt; 2.0** (1.x) | Still supported in Studio, including the next release after 1.23.0 |
+| **&lt; 2.0** (1.x) | Refused by **Studio 1.25.0+** with HTTP 400 and an instruction to upgrade |
 
 The 2.0.0 release notes list the current Python and wire names.
 
-**Required upgrade path** (when you choose 2.0)
+**Required upgrade path** (from 1.x)
 
 1. Run `supervaizer migrate PATH` to preview the changes. Apply them with `supervaizer migrate --write PATH`. Replace any usage marked `REMOVED`.
 2. Coding-agent skills: [supervaizer-migrate](skills/supervaizer-migrate/) (existing agents) and [supervaizer-integration](skills/supervaizer-integration/) (new or incomplete integrations).

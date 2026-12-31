@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Only the latest 2.x release gets security fixes** (PR #277). `SECURITY.md` named 1.x.
+
 ### Fixed
 
 - **The number of a workspace is refused where the SDK needs its slug** (PR #278). An integer or a text of only digits (`42`, `"42"`) now raises `JobWorkspaceError` (a `ValueError`) before any request, in every call that takes a workspace. The message names the correct source, `account.job_workspace(request)`. Before, the SDK sent the request and Studio refused it.
@@ -13,6 +17,7 @@ All notable changes to this project will be documented in this file.
   - `Account.job_workspace(request)` refuses a `workspace.slug` of only digits too.
   - A slug with some digits, such as `team-2027`, and a call without a workspace work as before. `Account.workspace_id` is not checked. The SDK does not convert a number.
   - What to do: pass `account.job_workspace(request)`, not `request.workspace.id`. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job).
+- **The documents no longer say that Studio accepts 1.x controllers** (PR #277). Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
 
 ## [2.2.2] - 2026-12-31
 
@@ -203,11 +208,11 @@ TOTAL    10617    354    97%
 
 What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
 
-> **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. Supervaizer **&lt; 2.0** remains supported and is **not** deprecated in the next Studio release. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
+> **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. At this release, Studio still supported Supervaizer **&lt; 2.0**. This is no longer true: Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
 
 ### Breaking
 
-- **Drop the V2-prefixed public API and wire keys** — Pre-2.0 Python names and wire keys are gone in this SDK. The `/jobs` / `AgentMethod` stack is removed; every agent must declare `registration` and run jobs through `POST /a2a`. Studio **1.23.0+** accepts the new keys; 1.x controllers still work on that Studio and are not deprecated in the following Studio release.
+- **Drop the V2-prefixed public API and wire keys** — Pre-2.0 Python names and wire keys are gone in this SDK. The `/jobs` / `AgentMethod` stack is removed; every agent must declare `registration` and run jobs through `POST /a2a`. Studio **1.23.0+** accepts the new keys; at this release, 1.x controllers still worked on that Studio. Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
   - **Python renames:** `V2ActionRequest` → `ActionRequest`, `build_v2_agent_registration` → `build_agent_registration`, `Agent.supervaizer_v2_registration` → `registration`, `@server.v2_action` / `@server.v2_surface` → `@server.action` / `@server.surface`.
   - **Wire keys:** registration payload field `registration` (not `supervaizer_v2`); agent card puts the registration under flat `supervaizer` (no nested `v2`); job events `supervaizer.job.updated` / `supervaizer.job.refresh_requested`; agent card URL `/.well-known/agents/{slug}_agent.json` only.
   - **Required upgrade path:**
