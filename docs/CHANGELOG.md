@@ -8,7 +8,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **A case from before a restart no longer stops the scheduled steps of all cases**. Affected: 2.2.1 with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`), after a restart, when a stored running case has a step of any type. Each pass of the loop logged `[Scheduled step loop] Error: 'dict' object has no attribute 'scheduled_at'`, and no scheduled step of any case ran. `Case.cancel_scheduled_steps()` raised the same error for such a case. The loop now skips the steps of a case from before the restart and runs the due steps of the other cases. Not changed: the scheduled steps of cases from before the restart still do not run, as in earlier releases.
+- **A case from before a restart no longer stops the scheduled steps of all cases** (PR #276). Affected: 2.2.1 with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`), after a restart, when a stored running case has a step of any type. Each pass of the loop logged `[Scheduled step loop] Error: 'dict' object has no attribute 'scheduled_at'`, and no scheduled step of any case ran. `Case.cancel_scheduled_steps()` raised the same error for such a case. The loop now skips the steps of a case from before the restart and runs the due steps of the other cases. Not changed: the scheduled steps of cases from before the restart still do not run, as in earlier releases.
 
 ## [2.2.1] - 2026-12-25
 
