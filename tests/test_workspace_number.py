@@ -298,13 +298,17 @@ def test_a_sender_that_is_not_a_case_has_no_workspace(sender: Any) -> None:
     [
         (
             " ",
-            "workspace_headers: workspace must be the slug of the workspace of the "
-            "job, not blank. Nothing was sent.",
+            (
+                "workspace_headers: workspace must be the slug of the workspace of the "
+                "job, not blank. Nothing was sent."
+            ),
         ),
         (
             "a/b",
-            "workspace_headers: workspace 'a/b' is not a workspace slug (letters, "
-            "digits, '-' and '_', at most 50 characters). Nothing was sent.",
+            (
+                "workspace_headers: workspace 'a/b' is not a workspace slug (letters, "
+                "digits, '-' and '_', at most 50 characters). Nothing was sent."
+            ),
         ),
     ],
 )
