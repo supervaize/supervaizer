@@ -6,6 +6,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+**Who must upgrade:** a controller on 2.2.1 with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`). For all other controllers, this release changes no behavior.
+
+### Fixed
+
+- **A case from before a restart no longer stops the scheduled steps of all cases** (PR #276). Affected: 2.2.1 with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`), after a restart, when a stored running case has a step of any type. Each pass of the loop logged `[Scheduled step loop] Error: 'dict' object has no attribute 'scheduled_at'`, and no scheduled step of any case ran. `Case.cancel_scheduled_steps()` raised the same error for such a case. The loop now skips the steps of a case from before the restart and runs the due steps of the other cases. Not changed: the scheduled steps of cases from before the restart still do not run, as in earlier releases.
+- **Documentation: the input of `job.start.preview`** (PR #275). The contract said that Studio adds the job name to the preview input as `name`. It is at `input.job.input.name`, and all the answers of a preview are at `input.job.input`, one level deeper than in `job.start`. The format does not change. See [Preview input and start input](2026_05_SUPERVAIZER.md#preview-input-and-start-input).
+- **Documentation: the input of a scheduled start** (PR #275). Two texts said that it is the same as for a manual start. For an agent that declares a setup plan, Studio does not add the job name as `input.name` to a scheduled start. The behavior does not change. See [Scheduled start](2026_10_SCHEDULED_START.md#what-a-firing-looks-like).
+
+### Changed
+
+- **Repository housekeeping** (PR #270). `AGENTS.md` has a shorter GitNexus section, and the 2.1.0 section of this file has its test results. No package change.
+
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+TOTAL    10475    327    97%
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 3206  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 421s  |
+
 ## [2.2.1] - 2026-12-25
 
 ### Fixed
@@ -140,6 +165,19 @@ What changed and how to upgrade: [`docs/release_notes_v2_1_0.md`](release_notes_
 - **Channel: the token check comes before stored answers** (PR #231). The channel checks the workspace token of each request before it reads the dedupe store or joins a running call. Before, a repeat of a known request id or `job.start` idempotency key got the answer without a check. A stored answer is now bound to the request id, method, workspace id, agent slug and action or surface, so the store key of a request changed. `prepare_json_rpc` is new: it validates and authorizes a request without running it.
 - **A late JWKS answer does not bring a removed key back** (PR #234). When two fetches ran at the same time and the older answer arrived last, the SDK stored it, and a key that Studio had removed worked for 5 more minutes. An answer now counts from the start of its fetch: the SDK does not store it when a later fetch did not find a key, or holds a newer copy of this one.
 - **Channel: a long degraded reason no longer closes the connection** (PR #238). Studio closes a socket on a frame above 64 KiB that is not a response. `set_state` now cuts the reason at 500 characters and accepts an exception, and `OutboundChannel` raises `ValueError` for a `hello` above 64 KiB or an `environment` above 255 characters.
+
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+TOTAL    10617    354    97%
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 3167  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 76s   |
 
 ## [2.0.1] - 2026-12-08
 
