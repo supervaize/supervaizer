@@ -8,11 +8,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- **Only the latest 2.x release gets security fixes** (PR #276). `SECURITY.md` named 1.x.
+- **Only the latest 2.x release gets security fixes** (PR #277). `SECURITY.md` named 1.x.
 
 ### Fixed
 
-- **The documents no longer say that Studio accepts 1.x controllers** (PR #276). Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
+- **The documents no longer say that Studio accepts 1.x controllers** (PR #277). Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
 
 ## [2.2.1] - 2026-12-25
 
