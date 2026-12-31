@@ -29,7 +29,9 @@ Every later registration carries the current value. Dropping the key, or sending
 
 ## What a firing looks like
 
-Studio calls the agent's existing `job.start` with the same input a person would have submitted. No schedule id, cron expression, timezone, or error policy is added to the action input. Agents that reject unknown keys must keep working.
+Studio calls the agent's existing `job.start` with the same input a person would have submitted, with one exception. For an agent that declares a setup plan (`job_policy.setup.plan`), Studio adds the job name to a manual start as `input.name`. It does not add it to a scheduled start, or to a **Run now** of a schedule. Do not require `input.name` unless the plan has its own required `name` field. See [Preview input and start input](2026_05_SUPERVAIZER.md#preview-input-and-start-input).
+
+No schedule id, cron expression, timezone, or error policy is added to the action input. Agents that reject unknown keys must keep working.
 
 Studio sets `idempotency_key` to a stable value for that occurrence. A retry of the same firing must return the original job, not start a second one. An agent that sets `scheduled_start: true` has to honor `idempotency_key` on `job.start`. Agents that already do need no new handler.
 
