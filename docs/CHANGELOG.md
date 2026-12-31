@@ -145,6 +145,19 @@ What changed and how to upgrade: [`docs/release_notes_v2_1_0.md`](release_notes_
 - **A late JWKS answer does not bring a removed key back** (PR #234). When two fetches ran at the same time and the older answer arrived last, the SDK stored it, and a key that Studio had removed worked for 5 more minutes. An answer now counts from the start of its fetch: the SDK does not store it when a later fetch did not find a key, or holds a newer copy of this one.
 - **Channel: a long degraded reason no longer closes the connection** (PR #238). Studio closes a socket on a frame above 64 KiB that is not a response. `set_state` now cuts the reason at 500 characters and accepts an exception, and `OutboundChannel` raises `ValueError` for a `hello` above 64 KiB or an `environment` above 255 characters.
 
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+TOTAL    10617    354    97%
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 3167  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 76s   |
+
 ## [2.0.1] - 2026-12-08
 
 ### Changed
