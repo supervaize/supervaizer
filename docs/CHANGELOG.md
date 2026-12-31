@@ -9,6 +9,8 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A case from before a restart no longer stops the scheduled steps of all cases** (PR #276). Affected: 2.2.1 with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`), after a restart, when a stored running case has a step of any type. Each pass of the loop logged `[Scheduled step loop] Error: 'dict' object has no attribute 'scheduled_at'`, and no scheduled step of any case ran. `Case.cancel_scheduled_steps()` raised the same error for such a case. The loop now skips the steps of a case from before the restart and runs the due steps of the other cases. Not changed: the scheduled steps of cases from before the restart still do not run, as in earlier releases.
+- **Documentation: the input of `job.start.preview`** (PR #275). The contract said that Studio adds the job name to the preview input as `name`. It is at `input.job.input.name`, and all the answers of a preview are at `input.job.input`, one level deeper than in `job.start`. The format does not change. See [Preview input and start input](2026_05_SUPERVAIZER.md#preview-input-and-start-input).
+- **Documentation: the input of a scheduled start** (PR #275). Two texts said that it is the same as for a manual start. For an agent that declares a setup plan, Studio does not add the job name as `input.name` to a scheduled start. The behavior does not change. See [Scheduled start](2026_10_SCHEDULED_START.md#what-a-firing-looks-like).
 
 ## [2.2.1] - 2026-12-25
 
