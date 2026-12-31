@@ -495,7 +495,12 @@ class Case(CaseAbstractModel):
     def cancel_scheduled_steps(self) -> None:
         """Cancel all pending scheduled steps for this case."""
         for update in self.updates:
-            if update.scheduled_at is not None and update.scheduled_status == "pending":
+            # The startup reload leaves the steps of a restored case as dicts:
+            # getattr skips them.
+            if (
+                getattr(update, "scheduled_at", None) is not None
+                and update.scheduled_status == "pending"
+            ):
                 update.scheduled_status = "cancelled"
 
     @property
@@ -680,10 +685,13 @@ class Cases:
         for job_cases in self.cases_by_job.values():
             for case in job_cases.values():
                 for i, update in enumerate(case.updates):
+                    # The startup reload leaves the steps of a restored case as
+                    # dicts: getattr skips them, so they do not stop other cases.
+                    scheduled_at = getattr(update, "scheduled_at", None)
                     if (
-                        update.scheduled_at is not None
+                        scheduled_at is not None
                         and update.scheduled_status == "pending"
-                        and update.scheduled_at <= now
+                        and scheduled_at <= now
                     ):
                         due.append((case, i, update))
         return due

@@ -425,8 +425,8 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Queue changes: The scheduler checks each step's status and due time again before it runs the step.
 - Important states: A missing owner, a disallowed or ambiguous path, an exception, or an error result sets the step to `failed`. A successful action sets it to `completed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
 - Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`
-- Verification: `tests/test_scheduled_loop_characterization.py`
-- Known caveats: This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
+- Verification: `tests/test_scheduled_loop_characterization.py`, `tests/test_restored_case_steps.py`
+- Known caveats: With file persistence, the steps of a case from before a restart do not run; the steps of other cases do. This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
 
 ## Watch server logs
 
