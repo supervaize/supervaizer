@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Only the latest 2.x release gets security fixes** (PR #276). `SECURITY.md` named 1.x.
+
+### Fixed
+
+- **The documents no longer say that Studio accepts 1.x controllers** (PR #276). Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
+
 ## [2.2.1] - 2026-12-25
 
 ### Fixed
@@ -168,11 +176,11 @@ TOTAL    10617    354    97%
 
 What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
 
-> **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. Supervaizer **&lt; 2.0** remains supported and is **not** deprecated in the next Studio release. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
+> **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. At this release, Studio still supported Supervaizer **&lt; 2.0**. This is no longer true: Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
 
 ### Breaking
 
-- **Drop the V2-prefixed public API and wire keys** — Pre-2.0 Python names and wire keys are gone in this SDK. The `/jobs` / `AgentMethod` stack is removed; every agent must declare `registration` and run jobs through `POST /a2a`. Studio **1.23.0+** accepts the new keys; 1.x controllers still work on that Studio and are not deprecated in the following Studio release.
+- **Drop the V2-prefixed public API and wire keys** — Pre-2.0 Python names and wire keys are gone in this SDK. The `/jobs` / `AgentMethod` stack is removed; every agent must declare `registration` and run jobs through `POST /a2a`. Studio **1.23.0+** accepts the new keys; at this release, 1.x controllers still worked on that Studio. Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
   - **Python renames:** `V2ActionRequest` → `ActionRequest`, `build_v2_agent_registration` → `build_agent_registration`, `Agent.supervaizer_v2_registration` → `registration`, `@server.v2_action` / `@server.v2_surface` → `@server.action` / `@server.surface`.
   - **Wire keys:** registration payload field `registration` (not `supervaizer_v2`); agent card puts the registration under flat `supervaizer` (no nested `v2`); job events `supervaizer.job.updated` / `supervaizer.job.refresh_requested`; agent card URL `/.well-known/agents/{slug}_agent.json` only.
   - **Required upgrade path:**

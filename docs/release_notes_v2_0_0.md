@@ -62,9 +62,9 @@ Agent developers do not deploy Studio. Compatibility you need to know:
 | Supervaizer | Studio |
 | --- | --- |
 | **2.0.0** | Supported on **Studio 1.23.0** and later (dual-reads the new wire keys). |
-| **&lt; 2.0** (1.x) | Still supported. Studio support continues in the next release after 1.23.0. |
+| **&lt; 2.0** (1.x) | At the release of 2.0.0: still supported. Since **Studio 1.25.0**: refused with HTTP 400 and an instruction to upgrade. |
 
-You can keep running 1.x controllers against current Studio, or move to 2.0.0 on Studio ≥ 1.23.0 when you are ready.
+At the release of 2.0.0, 1.x controllers could still run against Studio. This is no longer true: Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade. Upgrade each 1.x controller to the latest 2.x release.
 
 ## Check before you upgrade
 

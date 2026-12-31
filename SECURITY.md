@@ -11,12 +11,13 @@ We will acknowledge receipt within 72 hours and provide an initial assessment wi
 
 ## Supported versions
 
-Only the latest 1.x release receives security fixes.
+Only the latest 2.x release receives security fixes.
 
-| Version | Supported |
-|---------|-----------|
-| 1.x (latest) | ✅   |
-| < 1.0   | ❌        |
+| Version      | Supported |
+| ------------ | --------- |
+| 2.x (latest) | ✅        |
+| Older 2.x    | ❌        |
+| < 2.0        | ❌        |
 
 ## Supply-chain posture
 
