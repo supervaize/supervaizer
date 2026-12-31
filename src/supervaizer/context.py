@@ -15,6 +15,7 @@ import httpx
 from pydantic import Field
 
 from .common import SvBaseModel
+from .job_push import refuse_workspace_number
 
 if TYPE_CHECKING:
     from .account import Account
@@ -136,6 +137,7 @@ class ContextClient:
         return f"{self.account.api_url_w_v1}/context/{action}/"
 
     def _reject_conflicting_workspace(self, expected_workspace_id: str | None) -> None:
+        refuse_workspace_number("expected_workspace_id", expected_workspace_id)
         if expected_workspace_id and expected_workspace_id != self.account.workspace_id:
             raise ValueError(
                 f"expected_workspace_id {expected_workspace_id!r} does not match "

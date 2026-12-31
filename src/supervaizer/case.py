@@ -11,7 +11,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import shortuuid
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from supervaizer.common import (
     ApiResult,
@@ -20,7 +20,7 @@ from supervaizer.common import (
     payload_bytes,
     singleton,
 )
-from supervaizer.job_push import StaleRevisionResult
+from supervaizer.job_push import StaleRevisionResult, refuse_workspace_number
 from supervaizer.lifecycle import EntityEvents, EntityStatus
 from supervaizer.rule_controls import RuleCheckpointGate, run_guarded_step
 from supervaizer.storage import PersistentEntityLifecycle, StorageManager
@@ -262,6 +262,14 @@ class CaseAbstractModel(SvBaseModel):
             "account (an HTTP controller with a request that names no workspace)."
         ),
     )
+
+    @field_validator("workspace", mode="before")
+    @classmethod
+    def _refuse_an_integer(cls, value: Any) -> Any:
+        """An integer is never a slug. Each post checks the text of a slug."""
+        if isinstance(value, int):
+            refuse_workspace_number("Case", value)
+        return value
 
 
 class Case(CaseAbstractModel):
