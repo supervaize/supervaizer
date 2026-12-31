@@ -28,7 +28,11 @@ from .contracts import (
     ConsumptionReportResponse,
     EventType,
 )
-from .job_push import _JOB_EVENT_TYPES, rejected_job_push
+from .job_push import (
+    _JOB_EVENT_TYPES,
+    refuse_workspace_number,
+    rejected_job_push,
+)
 from .logging_interface import is_server_install
 from .send_log import describe_failed_send, loggable_request_id
 
@@ -103,8 +107,8 @@ def _workspace_target(
 
     The one place where the workspace of the address and of the ``workspace``
     header are set: they always name the same slug. The callers check the
-    value first: ``Account._job_workspace`` for a job or chat event, the blank
-    check of ``report_consumption`` for consumption.
+    value first: ``Account._job_workspace`` for a job or chat event, the
+    checks of ``_consumption_request`` for consumption.
     """
     url = account.get_url(pattern, workspace_id=workspace)
     return url, account._headers_for(workspace)
@@ -306,6 +310,8 @@ def _consumption_request(
     records: Sequence[BillableConsumption | dict[str, Any]],
     workspace_id: str | None,
 ) -> tuple[str, dict[str, str], ConsumptionReport]:
+    if workspace_id is not None:
+        refuse_workspace_number("report_consumption", workspace_id)
     workspace = account.workspace_id if workspace_id is None else workspace_id
     if not workspace.strip():
         raise ValueError("report_consumption workspace_id must not be blank")

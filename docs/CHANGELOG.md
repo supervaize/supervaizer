@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The number of a workspace is refused where the SDK needs its slug** (PR #NNN). An integer or a text of only digits (`42`, `"42"`) now raises `JobWorkspaceError` (a `ValueError`) before any request, in every call that takes a workspace. The message names the correct source, `account.job_workspace(request)`. Before, the SDK sent the request and Studio refused it.
+  - `report_consumption(workspace_id=...)`; `workspace=` of the job, case and chat posts, `send_event`, `Case.start`, `ChatReply` and `RuleCheckpointGate`; `Case.workspace`; `workspace_headers`; `expected_workspace_id` of the context reads; and their `_sync` forms.
+  - `Account.job_workspace(request)` refuses a `workspace.slug` of only digits too.
+  - A slug with some digits, such as `team-2027`, and a call without a workspace work as before. `Account.workspace_id` is not checked. The SDK does not convert a number.
+  - What to do: pass `account.job_workspace(request)`, not `request.workspace.id`. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job).
+
 ## [2.2.1] - 2026-12-25
 
 ### Fixed
