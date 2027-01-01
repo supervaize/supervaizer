@@ -8,6 +8,7 @@
 #    pushes it. Merge that PR with a merge commit, not a squash.
 # 4. Overwrite GitHub Release notes using the matching changelog section. When
 #    `docs/release_notes_v<X>_<Y>_<Z>.md` exists for the version, it goes first.
+#    `tools/release_notes.py` makes the relative links absolute at the tag.
 #
 # This script is intentionally side-effecting (git merge + branch push + PR + GitHub
 # release edit), but it will refuse to run with a dirty working tree.
@@ -119,41 +120,7 @@ gh pr create --repo "${REPO_SLUG}" --base "${DEVELOP_BRANCH}" --head "${SYNC_BRA
 
 echo "Extracting changelog notes for ${LATEST_TAG}..."
 
-NOTES="$(python - <<PY
-import re
-from pathlib import Path
-
-version = "${VERSION}"
-path = Path("docs/CHANGELOG.md")
-lines = path.read_text(encoding="utf-8").splitlines()
-
-header_re = re.compile(rf'^## \\[{re.escape(version)}\\](?:\\s*-\\s*.*)?\\s*$')
-
-start = None
-for i, line in enumerate(lines):
-    if header_re.match(line):
-        start = i
-        break
-
-if start is None:
-    raise SystemExit(f"Could not find changelog section header for version={version}")
-
-end = len(lines)
-for j in range(start + 1, len(lines)):
-    if re.match(r'^## \\[', lines[j]):
-        end = j
-        break
-
-block = "\\n".join(lines[start:end]).strip()
-
-# Optional release notes for this version (docs/release_notes_v1_14_0.md) go first.
-release_notes = Path(f"docs/release_notes_v{version.replace('.', '_')}.md")
-if release_notes.exists():
-    block = release_notes.read_text(encoding="utf-8").strip() + "\\n\\n" + block
-
-print(block)
-PY
-)"
+NOTES="$(python tools/release_notes.py "${VERSION}")"
 
 if [[ -z "${NOTES// }" ]]; then
   echo "❌ Extracted empty changelog notes for version ${VERSION}. Aborting." >&2
