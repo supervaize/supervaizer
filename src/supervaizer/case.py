@@ -24,6 +24,8 @@ from supervaizer.common import (
     SvBaseModel,
     log,
     payload_bytes,
+    restore_list,
+    restore_model,
     singleton,
 )
 from supervaizer.job_push import StaleRevisionResult, refuse_workspace_number
@@ -71,6 +73,16 @@ class CaseNodeUpdate(SvBaseModel):
         if isinstance(value, dict):
             value = {"schedule_tracked": False, **value}
         return handler(value)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Mark a step that gets its first time after its creation."""
+        if (
+            name == "scheduled_at"
+            and value is not None
+            and self.__dict__.get("scheduled_at") is None
+        ):
+            super().__setattr__("schedule_tracked", True)
+        super().__setattr__(name, value)
 
     def __init__(
         self,
@@ -145,9 +157,63 @@ class CaseNodeUpdate(SvBaseModel):
         for key, value in values.items():
             setattr(self, key, value)
 
+    @classmethod
+    def restore(cls, stored: dict[str, Any]) -> "CaseNodeUpdate":
+        """Rebuild a stored step with validation, which ``__init__`` skips.
+
+        Raises:
+            RestoreError: when the record does not validate.
+        """
+        return restore_model(cls, stored)
+
+    def settle_after_restart(self) -> bool:
+        """Close a scheduled step that can have run before the restart.
+
+        Returns:
+            True when the step changed and its case must be stored.
+        """
+        if self.scheduled_at is None:
+            return False
+        if self.scheduled_status == "executing":
+            self.scheduled_status = "failed"
+            self.error = (
+                "The controller stopped during this step. Its action can have "
+                "run, so it was not run again."
+            )
+            return True
+        if self.scheduled_status != "pending" or self.schedule_tracked:
+            return False
+        if not self.has_usable_time:
+            return False  # the scheduler fails it, with the reason
+        if self.scheduled_at <= datetime.now(UTC):
+            self.scheduled_status = "failed"
+            self.error = (
+                "supervaizer 2.2.2 or earlier stored this step, and did not store "
+                "if it ran. Its action can have run, so it was not run again."
+            )
+        self.schedule_tracked = True
+        return True
+
     @property
     def is_scheduled(self) -> bool:
         return self.scheduled_at is not None
+
+    @property
+    def has_usable_time(self) -> bool:
+        """``scheduled_at`` is a datetime with a time zone. ``__init__`` checks no type."""
+        return (
+            isinstance(self.scheduled_at, datetime)
+            and self.scheduled_at.utcoffset() is not None
+        )
+
+    def is_due(self, now: datetime) -> bool:
+        """The step waits and its time has passed."""
+        return (
+            self.scheduled_at is not None
+            and self.scheduled_status == "pending"
+            and self.has_usable_time
+            and self.scheduled_at <= now
+        )
 
     @property
     def registration_info(self) -> dict[str, Any]:
@@ -298,11 +364,37 @@ class CaseAbstractModel(SvBaseModel):
         return value
 
 
+def _same_studio(one: "Account", other: "Account") -> bool:
+    return (one.workspace_id, one.api_url.rstrip("/")) == (
+        other.workspace_id,
+        other.api_url.rstrip("/"),
+    )
+
+
 class Case(CaseAbstractModel):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         Cases().add_case(self)
         self._persist()
+
+    @classmethod
+    def restore(cls, stored: dict[str, Any], account: "Account | None") -> "Case":
+        """Rebuild a stored case. It is not registered and not saved.
+
+        ``account`` is the live account of the controller. A case of the same
+        workspace and Studio address uses it: the stored copy can have an old API
+        key, and it does not know that the controller dials out.
+
+        Raises:
+            RestoreError: when the record does not validate.
+        """
+        steps = restore_list(
+            CaseNodeUpdate.restore, "updates", stored.get("updates", [])
+        )
+        case = restore_model(cls, {**stored, "updates": steps})
+        if account is not None and _same_studio(case.account, account):
+            case.account = account
+        return case
 
     @property
     def uri(self) -> str:
@@ -361,12 +453,16 @@ class Case(CaseAbstractModel):
                 setattr(update, name, value)
             raise
 
-    def finish_scheduled_step(self, update: CaseNodeUpdate, status: str) -> None:
-        """Set the final status of a scheduled step and store it.
+    def finish_scheduled_step(
+        self, update: CaseNodeUpdate, status: str, error: str | None = None
+    ) -> None:
+        """Set the final status of a scheduled step, and ``error`` if given. Store it.
 
         The step keeps this status when the store refuses it: the action is over.
         """
         update.scheduled_status = status
+        if error is not None:
+            update.error = error
         try:
             self._persist_steps()
         except Exception as exc:
@@ -567,13 +663,7 @@ class Case(CaseAbstractModel):
         When the store refuses it, the error is raised and the steps stay
         cancelled in memory. Call this again to store them.
         """
-        # The startup reload leaves the steps of a restored case as dicts:
-        # getattr skips them.
-        scheduled = [
-            update
-            for update in self.updates
-            if getattr(update, "scheduled_at", None) is not None
-        ]
+        scheduled = [update for update in self.updates if update.is_scheduled]
         if not scheduled:
             return
         for update in scheduled:
@@ -759,6 +849,8 @@ class Cases:
     def get_due_scheduled_steps(self) -> list[tuple]:
         """Return all steps where scheduled_at <= now() and status == 'pending'.
 
+        A time without a time zone is never due: see ``get_steps_without_usable_time``.
+
         Returns list of (case, step_index, update) tuples.
         """
         now = datetime.now(UTC)
@@ -766,16 +858,21 @@ class Cases:
         for job_cases in self.cases_by_job.values():
             for case in job_cases.values():
                 for i, update in enumerate(case.updates):
-                    # The startup reload leaves the steps of a restored case as
-                    # dicts: getattr skips them, so they do not stop other cases.
-                    scheduled_at = getattr(update, "scheduled_at", None)
-                    if (
-                        scheduled_at is not None
-                        and update.scheduled_status == "pending"
-                        and scheduled_at <= now
-                    ):
+                    if update.is_due(now):
                         due.append((case, i, update))
         return due
+
+    def get_steps_without_usable_time(self) -> list[tuple[Case, CaseNodeUpdate]]:
+        """Return the waiting steps that no time can start, with their cases."""
+        return [
+            (case, update)
+            for job_cases in self.cases_by_job.values()
+            for case in job_cases.values()
+            for update in case.updates
+            if update.scheduled_status == "pending"
+            and update.is_scheduled
+            and not update.has_usable_time
+        ]
 
     def __contains__(self, case_id: str) -> bool:
         """Check if case exists in any job's registry"""

@@ -24,7 +24,6 @@ from supervaizer.server import Server
 from supervaizer.storage import (
     StorageManager,
     create_case_repository,
-    load_running_entities_on_startup,
 )
 from tests.conftest import clear_storage_singleton
 from tests.workbench_rig import WorkbenchRig
@@ -472,12 +471,6 @@ class TestScheduleTrackedMark:
             assert record is not None
             del record["updates"][0]["schedule_tracked"]
             StorageManager().save_object("Case", record)
-
-        load_running_entities_on_startup()
-        restored = Cases().get_case("case")
-        assert restored is not None
-        raw = cast(dict[str, Any], restored.updates[0])
-        assert raw.get("schedule_tracked", False) is marked
 
         Cases().reset()
         read = create_case_repository().get_by_id("case")

@@ -18,11 +18,21 @@ All notable changes to this project will be documented in this file.
   - Cancel and a new time in the workbench, and `Case.cancel_scheduled_steps()`, are stored too. `Case.cancel_scheduled_steps()` now raises the error of the store when the file cannot be written.
   - Only the steps of the case are stored. A status that an admin page changed stays.
   - The scheduled steps of a case that an admin page deleted no longer run, and the save does not add the case again. The workbench answers HTTP 404 for them.
-  - Not changed: the scheduled steps of cases from before a restart still do not run.
+- **The scheduled steps of cases from before a restart run** (PR #283). Affected: controllers with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`). Before, these steps never ran.
+  - A waiting step runs once. When its time is in the past, it runs in the first pass of the scheduler.
+  - A step that the restart interrupted (`executing`) becomes `failed` with a reason. It does not run again.
+  - A waiting step stored by 2.2.2 or earlier becomes `failed` when its time is in the past, because it possibly ran before. When its time is in the future, it runs at its time.
+  - A step that starts more than 120 seconds after its time gives a warning in the log with the delay.
+  - What to check: an action that runs late, or after a restart. `job.agent_parameters` is `None` on a reloaded job. See [Scheduled steps after a restart](2025_08_PERSISTENCE.md#scheduled-steps-after-a-restart).
+- **A case from before a restart uses the live account of the controller** (PR #283), when the workspace and the Studio address are the same. So a changed API key works for it. Other cases keep their stored account.
+- **A second `Server` in one process keeps the running jobs and cases that are in memory** (PR #283). Before, it replaced them with copies from the store.
+- **The workbench refuses a new time without a time zone** (PR #283): HTTP 400, `scheduled_at needs a time zone`.
 - **Only the latest 2.x release gets security fixes** (PR #277). `SECURITY.md` named 1.x.
 
 ### Fixed
 
+- **Jobs and cases from before a restart have their normal types** (PR #283). Before, `status` was text, and `job_context`, the account, the steps and the responses were dicts. So an update, a close or a human input of such a case, and some workbench pages, raised an error. A record that does not validate is now skipped and stays unchanged; the log names its id and the field, not the value.
+- **One scheduled step with a time without a time zone no longer stops the scheduled steps of all cases** (PR #283). The step becomes `failed` with the reason in its `error` and in the log, and the others run. What to do: pass a `datetime` with a time zone, for example `datetime.now(UTC) + timedelta(hours=1)`.
 - **The number of a workspace is refused where the SDK needs its slug** (PR #278). An integer or a text of only digits (`42`, `"42"`) now raises `JobWorkspaceError` (a `ValueError`) before any request, in every call that takes a workspace. The message names the correct source, `account.job_workspace(request)`. Before, the SDK sent the request and Studio refused it.
   - `report_consumption(workspace_id=...)`; `workspace=` of the job, case and chat posts, `send_event`, `Case.start`, `ChatReply` and `RuleCheckpointGate`; `Case.workspace`; `workspace_headers`; `expected_workspace_id` of the context reads; and their `_sync` forms.
   - `Account.job_workspace(request)` refuses a `workspace.slug` of only digits too.
