@@ -78,6 +78,8 @@ A cancellation (`Case.cancel_scheduled_steps()` or the workbench) and a new time
 | `pending`, no mark, time in the future | Stays `pending`, gets the mark, and runs once at its time |
 | `completed`, `failed`, `cancelled` | No change |
 
+**A step that 2.2.2 or earlier cancelled, moved or ran with Execute now** can still be `pending` in the file, because those releases did not store the change. When its time is in the future, it runs at the time in the file. Correct its `scheduled_status` or `scheduled_at` in the file before the first start of 2.3.0. See [Upgrade from 2.2](release_notes_v2_3_0.md#upgrade-from-22).
+
 The SDK stores these changes in the file during the load, and logs a warning for each step that it sets to `failed`. Studio gets the new status with the next update of the case.
 
 A step that runs more than 120 seconds after its time gives a warning in the log with the delay. The SDK has no limit for the delay. If a late action has no value, compare the time in the action: the step is in `case.updates` of its case, with `scheduled_method`, `scheduled_status == "executing"` and `scheduled_at`.
