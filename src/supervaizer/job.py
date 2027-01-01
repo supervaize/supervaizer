@@ -13,7 +13,13 @@ from typing import Any, ClassVar
 from pydantic import Field, field_validator
 
 from supervaizer.__version__ import VERSION
-from supervaizer.common import SvBaseModel, log, singleton
+from supervaizer.common import (
+    SvBaseModel,
+    log,
+    restore_list,
+    restore_model,
+    singleton,
+)
 from supervaizer.lifecycle import (
     EntityEvents,
     EntityStatus,
@@ -219,6 +225,15 @@ class JobResponse(SvBaseModel):
             )
             log.error(self.error_traceback)
 
+    @classmethod
+    def restore(cls, stored: dict[str, Any]) -> "JobResponse":
+        """Rebuild a stored response. ``__init__`` empties its error fields.
+
+        Raises:
+            RestoreError: when the record does not validate.
+        """
+        return restore_model(cls, stored)
+
     @property
     def registration_info(self) -> dict[str, Any]:
         """Returns registration info for the job response"""
@@ -308,6 +323,23 @@ class Job(AbstractJob):
         # Persist job to storage
 
         storage_manager.save_object("Job", self.to_dict)
+
+    @classmethod
+    def restore(cls, stored: dict[str, Any]) -> "Job":
+        """Rebuild a stored job. It is not registered and not saved.
+
+        ``agent_parameters`` is None: the SDK does not store them. An old record
+        can still hold them.
+
+        Raises:
+            RestoreError: when the record does not validate.
+        """
+        responses = restore_list(
+            JobResponse.restore, "responses", stored.get("responses", [])
+        )
+        return restore_model(
+            cls, {**stored, "responses": responses, "agent_parameters": None}
+        )
 
     def add_response(self, response: JobResponse) -> None:
         """Add a response to the job and update status based on the event lifecycle.

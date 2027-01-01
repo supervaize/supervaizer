@@ -6,6 +6,57 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+Cases work again after a controller restart. What to check and how to upgrade: [`docs/release_notes_v2_3_0.md`](release_notes_v2_3_0.md).
+
+### Fixed
+
+- **Jobs and cases from before a restart have their normal types** (PR #283). Before, `status` was text, and `job_context`, the account, the steps and the responses were dicts. So an update, a close or a human input of such a case, and some workbench pages, raised an error. A record that does not validate is now skipped and stays unchanged; the log names its id and the field, not the value.
+- **The scheduled steps of cases from before a restart run** (PR #283). Affected: controllers with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`). Before, these steps never ran.
+  - A waiting step runs once. When its time is in the past, it runs in the first pass of the scheduler.
+  - A step that the restart interrupted (`executing`) becomes `failed` with a reason. It does not run again.
+  - A waiting step stored by 2.2.2 or earlier becomes `failed` when its time is in the past, because it possibly ran before. When its time is in the future, it runs at its time.
+  - Before you upgrade: 2.2.2 and earlier did not store a cancellation, a new time or a run with Execute now. Such a step can still be `pending` in the file, and then runs at the time in the file. See [Upgrade from 2.2](release_notes_v2_3_0.md#upgrade-from-22).
+  - A step that starts more than 120 seconds after its time gives a warning in the log with the delay.
+  - What to check: an action that runs late, or after a restart. `job.agent_parameters` is `None` on a reloaded job. See [Scheduled steps after a restart](2025_08_PERSISTENCE.md#scheduled-steps-after-a-restart).
+- **One scheduled step with a time without a time zone no longer stops the scheduled steps of all cases** (PR #283). The step becomes `failed` with the reason in its `error` and in the log, and the others run. What to do: pass a `datetime` with a time zone, for example `datetime.now(UTC) + timedelta(hours=1)`.
+- **The number of a workspace is refused where the SDK needs its slug** (PR #278). An integer or a text of only digits (`42`, `"42"`) now raises `JobWorkspaceError` (a `ValueError`) before any request, in every call that takes a workspace. The message names the correct source, `account.job_workspace(request)`. Before, the SDK sent the request and Studio refused it.
+  - `report_consumption(workspace_id=...)`; `workspace=` of the job, case and chat posts, `send_event`, `Case.start`, `ChatReply` and `RuleCheckpointGate`; `Case.workspace`; `workspace_headers`; `expected_workspace_id` of the context reads; and their `_sync` forms.
+  - `Account.job_workspace(request)` refuses a `workspace.slug` of only digits too.
+  - A slug with some digits, such as `team-2027`, and a call without a workspace work as before. `Account.workspace_id` is not checked. The SDK does not convert a number.
+  - What to do: pass `account.job_workspace(request)`, not `request.workspace.id`. See [Workspace of a job](2026_05_SUPERVAIZER.md#workspace-of-a-job).
+- **The documents no longer say that Studio accepts 1.x controllers** (PR #277). Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
+
+### Changed
+
+- **The state of a scheduled step is stored** (PR #282). Before, a run, a cancellation or a new time changed only the memory, and the storage file still said `pending`.
+  - The scheduler and Execute now in the workbench store `executing` before the action, then `completed` or `failed`. When the first save fails, the action does not run and the step stays `pending`. The scheduler tries again in the next pass; the workbench answers HTTP 500.
+  - Cancel and a new time in the workbench, and `Case.cancel_scheduled_steps()`, are stored too. `Case.cancel_scheduled_steps()` now raises the error of the store when the file cannot be written.
+  - Only the steps of the case are stored. A status that an admin page changed stays.
+  - The scheduled steps of a case that an admin page deleted no longer run, and the save does not add the case again. The workbench answers HTTP 404 for them.
+- **A case from before a restart uses the live account of the controller** (PR #283), when the workspace and the Studio address are the same. So a changed API key works for it. Other cases keep their stored account.
+- **A second `Server` in one process keeps the running jobs and cases that are in memory** (PR #283). Before, it replaced them with copies from the store.
+- **The workbench refuses a new time without a time zone** (PR #283): HTTP 400, `scheduled_at needs a time zone`.
+- **Only the latest 2.x release gets security fixes** (PR #277). `SECURITY.md` named 1.x.
+
+### Added
+
+- **`schedule_tracked` on a stored scheduled step** (PR #282). It is true when this release or a later one made the step. A step stored by 2.2.2 or earlier does not have it, and reads as false until the first start of this release. The SDK sets it: do not pass it. It is not sent to Studio, and an ordinary step is stored without it.
+  - Downgrade: 2.2.2 starts with a file of this release. But `create_case_repository()` of 2.2.2 raises `TypeError` (`unexpected keyword argument 'schedule_tracked'`) for a case with a scheduled step. See [Persistence](2025_08_PERSISTENCE.md#downgrade).
+- **`StorageManager.update_object(type, obj_id, fields)`** (PR #282). It replaces only the given fields of a stored record. It returns False, and adds nothing, when the record does not exist.
+
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+TOTAL    10643    281    97%
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 3604  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 125s  |
+
 ## [2.2.2] - 2026-12-31
 
 **Who must upgrade:** a controller on 2.2.1 with file persistence (`--persist` or `SUPERVAIZER_PERSISTENCE=true`). For all other controllers, this release changes no behavior.
@@ -195,11 +246,11 @@ TOTAL    10617    354    97%
 
 What's new, with examples: [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
 
-> **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. Supervaizer **&lt; 2.0** remains supported and is **not** deprecated in the next Studio release. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
+> **2.0.0 breaking release** for agent source. Ship with `just ship major`. **Studio 1.23.0+** supports Supervaizer 2.0.0. At this release, Studio still supported Supervaizer **&lt; 2.0**. This is no longer true: Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade. See [`docs/release_notes_v2_0_0.md`](release_notes_v2_0_0.md).
 
 ### Breaking
 
-- **Drop the V2-prefixed public API and wire keys** — Pre-2.0 Python names and wire keys are gone in this SDK. The `/jobs` / `AgentMethod` stack is removed; every agent must declare `registration` and run jobs through `POST /a2a`. Studio **1.23.0+** accepts the new keys; 1.x controllers still work on that Studio and are not deprecated in the following Studio release.
+- **Drop the V2-prefixed public API and wire keys** — Pre-2.0 Python names and wire keys are gone in this SDK. The `/jobs` / `AgentMethod` stack is removed; every agent must declare `registration` and run jobs through `POST /a2a`. Studio **1.23.0+** accepts the new keys; at this release, 1.x controllers still worked on that Studio. Studio 1.25.0 and later refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade.
   - **Python renames:** `V2ActionRequest` → `ActionRequest`, `build_v2_agent_registration` → `build_agent_registration`, `Agent.supervaizer_v2_registration` → `registration`, `@server.v2_action` / `@server.v2_surface` → `@server.action` / `@server.surface`.
   - **Wire keys:** registration payload field `registration` (not `supervaizer_v2`); agent card puts the registration under flat `supervaizer` (no nested `v2`); job events `supervaizer.job.updated` / `supervaizer.job.refresh_requested`; agent card URL `/.well-known/agents/{slug}_agent.json` only.
   - **Required upgrade path:**

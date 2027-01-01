@@ -623,7 +623,7 @@ class Server(ServerAbstract):
             save_server_info_to_storage(self)
 
         try:
-            load_running_entities_on_startup()
+            load_running_entities_on_startup(self.supervisor_account)
         except Exception as e:
             log.error(f"[Server launch] Failed to load running entities: {e}")
             raise

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 from tinydb import Query, TinyDB
 from tinydb.storages import MemoryStorage
 
-from supervaizer.common import log, singleton
+from supervaizer.common import RestoreError, log, singleton
 from supervaizer.lifecycle import WorkflowEntity
 
 
@@ -26,6 +26,7 @@ class _MemoryStorage(MemoryStorage):
 
 
 if TYPE_CHECKING:
+    from supervaizer.account import Account
     from supervaizer.case import Case
     from supervaizer.job import Job
     from supervaizer.lifecycle import EntityEvents, EntityStatus
@@ -102,6 +103,21 @@ class StorageManager:
             # Use upsert to handle both new and existing objects
             query = Query()
             table.upsert(obj, query.id == obj_id)
+
+    def update_object(self, type: str, obj_id: str, fields: dict[str, Any]) -> bool:
+        """
+        Replace some fields of a stored object. The other fields do not change.
+
+        Args:
+            type: The object type (class name)
+            obj_id: The object ID
+            fields: The fields to replace
+
+        Returns:
+            True if the object was updated, False if not found (it is not added)
+        """
+        with self._lock:
+            return bool(self._db.table(type).update(fields, Query().id == obj_id))
 
     def get_objects(self, type: str) -> list[dict[str, Any]]:
         """
@@ -380,7 +396,28 @@ def create_case_repository() -> EntityRepository[Case]:
     return EntityRepository(Case)
 
 
-def load_running_entities_on_startup() -> None:
+def _restore_case(stored: dict[str, Any], account: Account | None) -> Case:
+    """Rebuild a case, and store the steps that the restart closes or marks."""
+    from supervaizer.case import Case
+
+    case = Case.restore(stored, account)
+    changed = [step for step in case.updates if step.settle_after_restart()]
+    for step in changed:
+        if step.scheduled_status == "failed":
+            log.warning(
+                f"[Storage] Scheduled step {step.name} of case {case.id} failed: "
+                f"{step.error}"
+            )
+    if changed:
+        try:
+            case._persist_steps()
+        except Exception as e:
+            # The case is correct in memory, and the next restart does this again.
+            log.error(f"[Storage] The steps of case {case.id} were not stored: {e}")
+    return case
+
+
+def load_running_entities_on_startup(account: Account | None = None) -> None:
     """
     Load all running entities from storage and populate registries at startup.
 
@@ -391,56 +428,70 @@ def load_running_entities_on_startup() -> None:
 
     This ensures that after a server restart, all running workflows
     continue to be accessible through the in-memory registries.
+
+    A record that does not validate is skipped and stays unchanged in storage.
+
+    Args:
+        account: The live account of the controller, for the cases of its workspace
     """
-    from supervaizer.case import Case, Cases
+    from supervaizer.case import Cases
     from supervaizer.job import Job, Jobs
     from supervaizer.lifecycle import EntityStatus
 
     storage = StorageManager()
+    running = [status.value for status in EntityStatus.status_running()]
 
-    # Clear existing registries to start fresh
+    # A second Server in this process loads again. Keep the entities that are in
+    # use: a copy of a case could run a step that the original runs too.
+    live_jobs = {
+        (job.agent_name, job.id): job
+        for jobs in Jobs().jobs_by_agent.values()
+        for job in jobs.values()
+    }
+    live_cases = {
+        (case.job_id, case.id): case
+        for cases in Cases().cases_by_job.values()
+        for case in cases.values()
+    }
     Jobs().reset()
     Cases().reset()
 
-    # Load running jobs
-    job_data_list = storage.get_objects("Job")
     loaded_jobs = 0
+    for stored in storage.get_objects("Job"):
+        if stored.get("status") not in running:
+            continue
+        try:
+            live_job = live_jobs.get((stored.get("agent_name", ""), stored["id"]))
+            Jobs().add_job(live_job or Job.restore(stored))
+            loaded_jobs += 1
+        except Exception as e:
+            log.error(
+                f"[Storage] §SSL01 Job {stored.get('id', 'unknown')} was not "
+                f"restored, its record is unchanged: {_restore_problem(e)}"
+            )
 
-    for job_data in job_data_list:
-        job_status = job_data.get("status")
-        if job_status in [status.value for status in EntityStatus.status_running()]:
-            try:
-                # Use model_construct to avoid triggering __init__ side effects
-                job = Job.model_construct(**job_data)
-                # Manually add to registry since we bypassed __init__
-                Jobs().add_job(job)
-                loaded_jobs += 1
-            except Exception as e:
-                log.error(
-                    f"[Storage] §SSL01 Failed to load job {job_data.get('id', 'unknown')}: {e}"
-                )
-
-    # Load running cases
-    case_data_list = storage.get_objects("Case")
     loaded_cases = 0
-
-    for case_data in case_data_list:
-        case_status = case_data.get("status")
-        if case_status in [status.value for status in EntityStatus.status_running()]:
-            try:
-                # Use model_construct to avoid triggering __init__ side effects
-                case = Case.model_construct(**case_data)
-                # Manually add to registry since we bypassed __init__
-                Cases().add_case(case)
-                loaded_cases += 1
-            except Exception as e:
-                log.error(
-                    f"[Storage] §SSL03 Failed to load case {case_data.get('id', 'unknown')}: {e}"
-                )
+    for stored in storage.get_objects("Case"):
+        if stored.get("status") not in running:
+            continue
+        try:
+            live_case = live_cases.get((stored.get("job_id", ""), stored["id"]))
+            Cases().add_case(live_case or _restore_case(stored, account))
+            loaded_cases += 1
+        except Exception as e:
+            log.error(
+                f"[Storage] §SSL03 Case {stored.get('id', 'unknown')} was not "
+                f"restored, its record is unchanged: {_restore_problem(e)}"
+            )
 
     log.info(
         f"[Storage] Entity re-loading complete: {loaded_jobs} running jobs, {loaded_cases} running cases"
     )
+
+
+def _restore_problem(error: Exception) -> str:
+    """The reason without a stored value, which can be an API key."""
+    return str(error) if isinstance(error, RestoreError) else type(error).__name__
 
 
 storage_manager = StorageManager()

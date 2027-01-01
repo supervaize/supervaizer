@@ -28,7 +28,13 @@ from .event import (
     JobRefreshRequestedEvent,
     JobUpdatedEvent,
 )
-from .job_push import JobWorkspaceError, StaleRevisionResult, next_job_revision
+from .job_push import (
+    JobWorkspaceError,
+    StaleRevisionResult,
+    next_job_revision,
+    refuse_workspace_number,
+    shown_value,
+)
 from .telemetry import Telemetry
 
 if TYPE_CHECKING:
@@ -48,26 +54,18 @@ CASE_PUSH_ATTEMPTS = 3
 # form would change the path of the address, so it is refused.
 JOB_WORKSPACE_MAX_LENGTH = 50
 _JOB_WORKSPACE_FORM = re.compile(r"[-a-zA-Z0-9_]+")
-# The part of a refused value that an error message shows.
-_SHOWN_CHARS = 20
-
-
-def _shown(value: str) -> str:
-    """A refused value for an error message: at most ``_SHOWN_CHARS`` of it."""
-    if len(value) <= _SHOWN_CHARS:
-        return repr(value)
-    return f"{value[:_SHOWN_CHARS]!r}... ({len(value)} characters)"
 
 
 def _checked_workspace(where: str, value: object) -> str:
     """Return ``value`` stripped, when it has the form of a workspace slug.
 
     Raises:
-        JobWorkspaceError: when it is not a string, is blank, is too long, or
-            holds another character than a letter, a digit, ``-`` or ``_``.
-            The message starts with ``where`` and shows at most
-            ``_SHOWN_CHARS`` characters of the value.
+        JobWorkspaceError: when it is a number, is not a string, is blank, is
+            too long, or holds another character than a letter, a digit, ``-``
+            or ``_``. The message starts with ``where`` and shows only the
+            start of a long value.
     """
+    refuse_workspace_number(where, value)
     if not isinstance(value, str) or not value.strip():
         raise JobWorkspaceError(
             f"{where}: workspace must be the slug of the workspace of the job, "
@@ -76,7 +74,7 @@ def _checked_workspace(where: str, value: object) -> str:
     slug = value.strip()
     if len(slug) > JOB_WORKSPACE_MAX_LENGTH or not _JOB_WORKSPACE_FORM.fullmatch(slug):
         raise JobWorkspaceError(
-            f"{where}: workspace {_shown(slug)} is not a workspace slug (letters, "
+            f"{where}: workspace {shown_value(slug)} is not a workspace slug (letters, "
             f"digits, '-' and '_', at most {JOB_WORKSPACE_MAX_LENGTH} characters). "
             "Nothing was sent."
         )
@@ -92,9 +90,10 @@ def _case_workspace(case: "Case", workspace: str | None) -> str | None:
     """The workspace of a case post: the argument, else the one of the case."""
     if workspace is not None:
         return workspace
-    # Only a str: a sender that is not a ``Case`` has no workspace of its job.
+    # A sender that is not a ``Case`` has no workspace of its job. An int is the
+    # number of a workspace: it goes on to the check, which refuses it.
     own = getattr(case, "workspace", None)
-    return own if isinstance(own, str) else None
+    return cast("str", own) if isinstance(own, (str, int)) else None
 
 
 class AccountAbstract(SvBaseModel):
@@ -694,7 +693,8 @@ class Account(AccountAbstract):
             records: ``BillableConsumption`` objects or dicts to report; each
                 ``idempotency_key`` books once.
             agent_slug: Slug of the agent that consumed.
-            workspace_id: Workspace that runs the jobs; defaults to the account's.
+            workspace_id: Slug of the workspace that runs the jobs: take it
+                from ``job_workspace(request)``. Defaults to the account's.
 
         Returns:
             One ``ConsumptionReceipt`` per record, in the order sent:
@@ -704,6 +704,8 @@ class Account(AccountAbstract):
         Raises:
             httpx.HTTPError: on a transport failure (retry with the same keys)
                 or a whole-batch 400/403, like ``send_event``.
+            JobWorkspaceError: when ``workspace_id`` is the number of a
+                workspace (only digits), not its slug; nothing is sent.
             ValueError: when ``workspace_id`` is blank, or when the response
                 does not hold one result per record in the order sent.
             pydantic.ValidationError: when a record is invalid or the batch
@@ -731,6 +733,7 @@ class Account(AccountAbstract):
 
         Raises:
             httpx.HTTPError: on a transport failure or a whole-batch 400/403.
+            JobWorkspaceError: ``workspace_id`` is a number, not a slug.
             ValueError: blank ``workspace_id``, or results that do not match
                 the records in count or order.
             pydantic.ValidationError: invalid record, or 0 or more than 200.
