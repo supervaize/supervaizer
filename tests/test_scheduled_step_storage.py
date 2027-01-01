@@ -45,12 +45,14 @@ def _step(minutes: int = -1, method: str | None = METHOD) -> CaseNodeUpdate:
     )
 
 
-def _stored_case(account: Account, *steps: CaseNodeUpdate) -> Case:
+def _stored_case(
+    account: Account, *steps: CaseNodeUpdate, case_id: str = "case"
+) -> Case:
     """A running case with its job, saved with ``steps``."""
     job = Job.new(
         job_context=JobContext(
             workspace_id="workspace",
-            job_id="job",
+            job_id=f"{case_id}-job",
             started_by="tester",
             started_at=datetime.now(UTC),
             mission_id="mission",
@@ -59,7 +61,7 @@ def _stored_case(account: Account, *steps: CaseNodeUpdate) -> Case:
         agent_name="agent",
     )
     case = Case(
-        id="case",
+        id=case_id,
         job_id=job.id,
         account=account,
         status=EntityStatus.IN_PROGRESS,
@@ -218,6 +220,25 @@ def test_deleted_case_does_not_run_and_does_not_come_back(
     assert _disk_case() is None
 
 
+def test_refused_step_does_not_stop_the_steps_of_other_cases(
+    account_fixture: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stored_case(account_fixture, _step(), case_id="deleted")
+    _stored_case(account_fixture, _step())
+    StorageManager().delete_object("Case", "deleted")
+    infos: list[str] = []
+    monkeypatch.setattr("supervaizer.scheduled_steps.log.info", infos.append)
+
+    errors = _one_pass(monkeypatch, lambda: None)
+
+    assert len(errors) == 1
+    assert _disk_step()["scheduled_status"] == "completed"
+    assert infos == [
+        "[Scheduled step] Executing: Follow up",
+        "[Scheduled step] Completed: Follow up",
+    ]
+
+
 def test_case_deleted_during_its_step_does_not_come_back(
     account_fixture: Account, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -330,27 +351,56 @@ class TestWorkbench:
             "supervaizer.admin.workbench_routes.execute_scheduled_step", execute
         )
         step.scheduled_method = METHOD
+        errors: list[str] = []
+        monkeypatch.setattr(
+            "supervaizer.admin.workbench_routes.log.error", errors.append
+        )
 
         response = self.post(workbench, "execute")
 
-        assert response.json()["status"] == final
+        reason = "Scheduled action returned an error result"
+        if final == "completed":
+            message = "Step executed successfully"
+            assert errors == []
+        else:
+            message = f"Execution failed: {reason}"
+            assert errors == [f"[Workbench] Scheduled step execute failed: {reason}"]
+        assert response.json() == {"status": final, "message": message}
         assert during == ["executing"]
         assert _disk_step(workbench.case.id)["scheduled_status"] == final
 
     def test_cancel_is_stored(
         self, workbench: WorkbenchRig, step: CaseNodeUpdate
     ) -> None:
-        assert self.post(workbench, "cancel").status_code == 200
+        response = self.post(workbench, "cancel")
+        assert response.status_code == 200
+        assert response.json() == {"status": "cancelled", "message": "Step cancelled"}
         assert _disk_step(workbench.case.id)["scheduled_status"] == "cancelled"
 
     def test_new_time_is_stored(
         self, workbench: WorkbenchRig, step: CaseNodeUpdate
     ) -> None:
         body = {"scheduled_at": "2031-02-03T04:05:06Z"}
-        assert self.post(workbench, "schedule", json=body).status_code == 200
+        response = self.post(workbench, "schedule", json=body)
+        assert response.status_code == 200
+        assert response.json() == {
+            "status": "rescheduled",
+            "message": "Step rescheduled to 2031-02-03T04:05:06+00:00",
+        }
         stored = _disk_step(workbench.case.id)
         assert stored["scheduled_at"] == "2031-02-03T04:05:06+00:00"
         assert stored["scheduled_status"] == "pending"
+
+    @pytest.mark.parametrize("control", ["cancel", "schedule"])
+    def test_step_of_another_job_is_404(
+        self, workbench: WorkbenchRig, step: CaseNodeUpdate, control: str
+    ) -> None:
+        method = "PATCH" if control == "schedule" else "POST"
+        url = workbench.url(f"/jobs/other/steps/{workbench.case.id}/0/{control}")
+        body = {"scheduled_at": "2031-02-03T04:05:06Z"}
+        response = workbench.request(method, url, json=body).response
+        assert response.status_code == 404
+        assert _disk_step(workbench.case.id)["scheduled_status"] == "pending"
 
     @pytest.mark.parametrize("control", ["execute", "cancel", "schedule"])
     @pytest.mark.parametrize("cause", ["disk full", "deleted"])
