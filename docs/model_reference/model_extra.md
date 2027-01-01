@@ -1,6 +1,6 @@
 # Model Reference extra
 
-**Version:** 2.2.2
+**Version:** 2.3.0
 
 ### `contracts.ActionRequest`
 

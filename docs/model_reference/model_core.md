@@ -1,6 +1,6 @@
 # Model Reference Core
 
-**Version:** 2.2.2
+**Version:** 2.3.0
 
 ### `account.Account`
 
