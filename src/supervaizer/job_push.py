@@ -45,6 +45,8 @@ _JOB_EVENT_TYPES = frozenset({
 })
 # A final status of Studio is a short word. Anything else can be quoted text.
 _STATUS_WORD = re.compile(r"[a-z0-9_]{1,32}")
+# The part of a refused value that an error message shows.
+_SHOWN_CHARS = 20
 
 
 def next_job_revision(api_url: str, workspace_id: str, job_id: str) -> int:
@@ -106,7 +108,7 @@ class JobFinalError(RuntimeError):
 
 
 class JobWorkspaceError(ValueError):
-    """The workspace of a job, case or chat post is missing, blank or not a slug.
+    """The workspace of a call is missing, blank, a number or not a slug.
 
     The SDK raises it before any request: nothing was sent. It is a
     ``ValueError``, so a caller that catches ``ValueError`` still catches it.
@@ -114,6 +116,33 @@ class JobWorkspaceError(ValueError):
     a ``ValueError`` but never this class: catch this class first to tell the
     two apart.
     """
+
+
+def shown_value(value: str) -> str:
+    """A refused value for an error message: at most ``_SHOWN_CHARS`` of it."""
+    if len(value) <= _SHOWN_CHARS:
+        return repr(value)
+    return f"{value[:_SHOWN_CHARS]!r}... ({len(value)} characters)"
+
+
+def refuse_workspace_number(where: str, value: object) -> None:
+    """Refuse the number of a workspace (its id) where a call needs its slug.
+
+    The one check for every call that takes a workspace. It does not check the
+    workspace of the account, which is configuration.
+
+    Raises:
+        JobWorkspaceError: when ``value`` is an integer or a text of only
+            digits. The message starts with ``where``.
+
+    Tested in tests/test_workspace_number.py
+    """
+    if isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit()):
+        raise JobWorkspaceError(
+            f"{where}: workspace {shown_value(str(value).strip())} is a number, not "
+            "a workspace slug. Pass the slug: account.job_workspace(request) gives "
+            "it for the job of a request. Nothing was sent."
+        )
 
 
 class StaleRevisionResult(ApiError):

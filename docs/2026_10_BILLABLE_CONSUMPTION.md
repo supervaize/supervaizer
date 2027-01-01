@@ -69,6 +69,7 @@ receipts = account.report_consumption_sync(
 `Account.report_consumption(records, *, agent_slug, workspace_id=None)` is the async form; `report_consumption_sync` has the same arguments. Both use the shared HTTP clients of `send_event`.
 
 - Request: `POST {api_url}/w/{workspace_id}/api/v1/billing/consumption/` with `Authorization: Api-Key <key>` and `workspace: <workspace_id>`. `workspace_id` is the workspace that runs the jobs in the batch: the guest workspace, or the owner workspace for its own jobs. It defaults to the account's workspace. The SDK sets the `workspace` header to the same value as the URL. A blank `workspace_id` raises `ValueError`.
+- `workspace_id` is the **slug** of the workspace, not its number. Take it from the request of the job: `workspace_id=account.job_workspace(request)`. An integer or a text of only digits (`42`, `"42"`) raises `JobWorkspaceError` (a `ValueError`) before any request, also in local mode. A slug with some digits, such as `team-2027`, is accepted.
 - Body: `{"agent_slug": "<slug>", "records": [...]}` with 1 to 200 records (`ConsumptionReport`). The SDK validates the batch before it sends it, also in local mode.
 - Response: `200 {"results": [...]}`, one `ConsumptionReceipt` per record, in the order sent. The methods return that list. A response with a different count or order of `idempotency_key` values raises `ValueError`.
 

@@ -11,7 +11,7 @@ Rewrite agent source from the pre-2.0 V2-prefixed Supervaizer API to the current
 
 1. **Do not invent renames.** Run the migrate command. Review its diff. Apply only what it proposes, plus the manual removals it reports.
 2. **`AgentMethod` / `methods=` are removed**, not renamed. The tool exits non-zero when it finds them. Delete that stack and declare `Agent(registration=...)` with `Server.action` / `Server.surface`.
-3. **Studio compatibility:** Supervaizer 2.0.0 is supported on **Studio 1.23.0+**. Supervaizer 1.x is still supported and is **not** deprecated in the next Studio release. Agent developers do not deploy Studio.
+3. **Studio compatibility:** Supervaizer 2.0.0 is supported on **Studio 1.23.0+**. **Studio 1.25.0+** refuses a controller below 2.0.0 with HTTP 400 and an instruction to upgrade, so the upgrade from 1.x is mandatory. Agent developers do not deploy Studio.
 
 ## Command
 

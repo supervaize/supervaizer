@@ -19,11 +19,12 @@ from typing import Any, TextIO, TypeVar, cast
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .logging_interface import log
 
 T = TypeVar("T")
+ModelT = TypeVar("ModelT", bound=BaseModel)
 STRUCTURED_LOG_FORMAT_ENV = "SUPERVAIZER_LOG_FORMAT"
 STRUCTURED_LOG_FORMAT_JSON = "json"
 _DEFAULT_LOG_FORMAT = (
@@ -138,6 +139,57 @@ class SvBaseModel(BaseModel):
     @property
     def to_json(self) -> str:
         return json.dumps(self.to_dict)
+
+
+class RestoreError(ValueError):
+    """A stored record does not validate.
+
+    The text names each field and its error type, never a stored value: a record
+    can hold an API key.
+    """
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def restore_model(cls: type[ModelT], stored: Any) -> ModelT:
+    """Validate a stored record as ``cls`` without the custom ``__init__`` of ``cls``.
+
+    Raises:
+        RestoreError: when the record does not validate.
+    """
+    if not isinstance(stored, dict):
+        raise RestoreError(["record: dict_type"])
+    model = cls.__new__(cls)
+    try:
+        BaseModel.__init__(model, **stored)
+    except ValidationError as error:
+        # The text of a pydantic error quotes the values: take the type only.
+        raise RestoreError([
+            f"{'.'.join(map(str, item['loc'])) or 'record'}: {item['type']}"
+            for item in error.errors()
+        ]) from None
+    return model
+
+
+def restore_list(restore: Callable[[Any], T], field: str, stored: Any) -> list[T]:
+    """Restore each record of the list ``field``.
+
+    Raises:
+        RestoreError: with the position of the first record that does not validate.
+    """
+    if not isinstance(stored, list):
+        raise RestoreError([f"{field}: list_type"])
+    restored = []
+    for position, record in enumerate(stored):
+        try:
+            restored.append(restore(record))
+        except RestoreError as error:
+            raise RestoreError([
+                f"{field}.{position}.{problem}" for problem in error.problems
+            ]) from None
+    return restored
 
 
 def payload_bytes(value: Any) -> int:

@@ -266,9 +266,9 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. Call `push_job_update` at each phase with the job patch and the changed cases.
   3. Send `awaiting` when a human must act.
 - Expected result: Studio applies the patch and updates the open job page. After `request_job_refresh`, Studio calls `job.sync`.
-- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`. `Account.next_job_revision(job_id)` gives it: one counter per job of a process, at least the time in milliseconds, raised by a `stale_revision` answer. Studio 409 `job_final` raises `JobFinalError` (stop the run), also from `request_job_refresh`; 409 `stale_revision` returns `StaleRevisionResult` (drop the push, keep the run). Neither is sent again. An outbound controller must pass `workspace=`, the slug of the workspace of the job, to each job, case and chat post; the address, the `workspace` header and the body `workspace` then name it. The value must be a Studio workspace slug (letters, digits, `-`, `_`, at most 50 characters). Without it, or with a blank value or a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) and sends nothing; the job end that the SDK reports logs an ERROR and does not push instead. A controller with a public URL may omit it; then the post goes to the account workspace. `start_job_run`, the job end that the SDK reports and the rule checkpoint use `job_workspace(request)` for it. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace.
+- Important states: A blank job id raises `ValueError`. Local mode sends nothing. `stopped` means "not started". An outbound controller must pass `revision`, an increasing integer per job; without it the SDK raises `ValueError`. `Account.next_job_revision(job_id)` gives it: one counter per job of a process, at least the time in milliseconds, raised by a `stale_revision` answer. Studio 409 `job_final` raises `JobFinalError` (stop the run), also from `request_job_refresh`; 409 `stale_revision` returns `StaleRevisionResult` (drop the push, keep the run). Neither is sent again. An outbound controller must pass `workspace=`, the slug of the workspace of the job, to each job, case and chat post; the address, the `workspace` header and the body `workspace` then name it. The value must be a Studio workspace slug (letters, digits, `-`, `_`, at most 50 characters), not the number of the workspace: a value of only digits is refused for every controller. Without it, or with a blank value or a value of another form, the SDK raises `JobWorkspaceError` (a `ValueError`) and sends nothing; the job end that the SDK reports logs an ERROR and does not push instead. A controller with a public URL may omit it; then the post goes to the account workspace. `start_job_run`, the job end that the SDK reports and the rule checkpoint use `job_workspace(request)` for it. Registration, effect events, context reads, agent reads and telemetry stay on the account workspace.
 - Source: `src/supervaizer/event.py`, `src/supervaizer/account.py`, `src/supervaizer/account_service.py`, `src/supervaizer/job_push.py`
-- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_revision_counter.py`, `tests/test_job_push_rejections.py`, `tests/test_job_workspace.py`, `tests/test_job_workspace_flows.py`, `tests/test_job_workspace_checks.py`, `tests/test_job_workspace_http.py`
+- Verification: `tests/test_job_events.py`, `tests/test_job_revision.py`, `tests/test_job_revision_counter.py`, `tests/test_job_push_rejections.py`, `tests/test_job_workspace.py`, `tests/test_job_workspace_flows.py`, `tests/test_job_workspace_checks.py`, `tests/test_job_workspace_http.py`, `tests/test_workspace_number.py`
 - Known caveats: Studio does not poll. An agent on an older SDK release shows no live progress.
 
 ## Report the end of a job run
@@ -311,9 +311,9 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. After the work is final, build one `BillableConsumption` per SKU with a stable `idempotency_key`.
   3. Report the batch (1 to 200 records) to the workspace that ran the jobs.
 - Expected result: One receipt per record, in order: `accepted`, `duplicate` (seen before, nothing booked twice), or `rejected` with a reason (final, do not resend).
-- Important states: `403` (key may not act for this agent in this workspace) and `400` (bad body) raise the httpx error for the whole batch and are final. `404` with `code` `workspace_credits_off` (credits off for the workspace) and connection failures also raise; resend those later with the same keys. Local mode answers `accepted` for every record without HTTP. Without a catalog the registration payload is unchanged.
+- Important states: `403` (key may not act for this agent in this workspace) and `400` (bad body) raise the httpx error for the whole batch and are final. `404` with `code` `workspace_credits_off` (credits off for the workspace) and connection failures also raise; resend those later with the same keys. A `workspace_id` of only digits (the number of a workspace, not its slug) raises `JobWorkspaceError` before any request; pass `account.job_workspace(request)`. Local mode answers `accepted` for every record without HTTP. Without a catalog the registration payload is unchanged.
 - Source: `src/supervaizer/contracts.py`, `src/supervaizer/account.py`, `src/supervaizer/account_service.py`, `docs/2026_10_BILLABLE_CONSUMPTION.md`
-- Verification: `tests/test_report_consumption.py`, `tests/test_billing_contracts.py`, `tests/test_registration_compat.py`
+- Verification: `tests/test_report_consumption.py`, `tests/test_workspace_number.py`, `tests/test_billing_contracts.py`, `tests/test_registration_compat.py`
 - Known caveats: The SDK carries no prices and does not retry; the agent keeps failed records (for example in an outbox) and resends them.
 
 ## Call a shared agent with a workspace grant
@@ -420,13 +420,16 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
 - Main flow:
   1. During a job, create a step with `scheduled_at` in the future.
   2. Wait for the poll loop, or click Execute now in the workbench.
-  3. The step stays `executing` until the handler returns or raises an error.
+  3. The step is stored as `executing` before the handler runs, and stays so until the handler returns or raises an error.
 - Expected result: The declared action runs with job/case context filled on the `ActionRequest`.
-- Queue changes: The scheduler checks each step's status and due time again before it runs the step.
+- Queue changes: The scheduler checks each step's status and due time again before it runs the step. A step that starts more than 120 seconds after its time gives a warning in the log with the delay.
+- Storage: Each change of the status, a cancellation and a new time are stored. Only the steps of the case are written, so a change from an admin page stays. When `executing` cannot be stored, the action does not run and the step stays `pending`: the scheduler tries again in the next pass, and Execute now answers HTTP 500. The steps of a case that was deleted in the admin pages do not run, and the workbench controls answer HTTP 404.
+- After a restart with file persistence: A waiting step runs once, also when its time is in the past. A step that the restart interrupted becomes `failed` and does not run again. A step stored by 2.2.2 or earlier becomes `failed` when its time is in the past, and runs at its time when that is in the future.
+- Time zone: `scheduled_at` needs a time zone. The workbench refuses a new time without one (HTTP 400). Such a time from agent code or from a file sets the step to `failed`; the other steps run.
 - Important states: A missing owner, a disallowed or ambiguous path, an exception, or an error result sets the step to `failed`. A successful action sets it to `completed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
 - Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`
-- Verification: `tests/test_scheduled_loop_characterization.py`, `tests/test_restored_case_steps.py`
-- Known caveats: With file persistence, the steps of a case from before a restart do not run; the steps of other cases do. This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
+- Verification: `tests/test_scheduled_loop_characterization.py`, `tests/test_scheduled_step_storage.py`, `tests/test_restart_scheduled_steps.py`, `tests/test_restored_case_steps.py`, `tests/test_restored_entities.py`
+- Known caveats: After a restart, `job.agent_parameters` is `None`, and the owning job must still be running. This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
 
 ## Watch server logs
 
@@ -458,10 +461,10 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Start with persistence on.
   2. Create a job.
   3. Restart and open `/manage/jobs`.
-- Expected result: Jobs and cases in `IN_PROGRESS`, `CANCELLING`, or `AWAITING` are loaded back. `ServerInfo` is written when the admin interface is on.
-- Important states: Persistence off: lists are empty after restart. `StorageManager(db_path=...)` after import does nothing; the first singleton wins.
+- Expected result: Jobs and cases in `IN_PROGRESS`, `CANCELLING`, or `AWAITING` are loaded back with their normal types, and accept the same calls as before. A case of the workspace and Studio address of the controller uses the live account, so a new API key works. `ServerInfo` is written when the admin interface is on.
+- Important states: Persistence off: lists are empty after restart. A record that does not validate is skipped and stays unchanged; the log names its id and field, not its values. A second `Server` in one process keeps the jobs and cases that are in memory. `StorageManager(db_path=...)` after import does nothing; the first singleton wins.
 - Source: `src/supervaizer/storage.py`
-- Verification: `tests/test_storage.py`
+- Verification: `tests/test_storage.py`, `tests/test_restored_entities.py`, `tests/test_restart_scheduled_steps.py`
 - Known caveats: Decrypted `agent_parameters` are not written. Old rows can still contain them because upsert merges. Locks are process-local. There is no caching middleware and no migration. Serverless disks should leave this off. Set `SUPERVAIZER_PRIVATE_KEY` and `SUPERVAIZER_SERVER_ID` separately; they are not in the file.
 
 ## Validate agent parameters
