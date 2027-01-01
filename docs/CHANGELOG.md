@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.3.0] - 2027-01-01
+
 Cases work again after a controller restart. What to check and how to upgrade: [`docs/release_notes_v2_3_0.md`](release_notes_v2_3_0.md).
 
 ### Fixed
