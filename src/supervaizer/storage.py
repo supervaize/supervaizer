@@ -103,6 +103,21 @@ class StorageManager:
             query = Query()
             table.upsert(obj, query.id == obj_id)
 
+    def update_object(self, type: str, obj_id: str, fields: dict[str, Any]) -> bool:
+        """
+        Replace some fields of a stored object. The other fields do not change.
+
+        Args:
+            type: The object type (class name)
+            obj_id: The object ID
+            fields: The fields to replace
+
+        Returns:
+            True if the object was updated, False if not found (it is not added)
+        """
+        with self._lock:
+            return bool(self._db.table(type).update(fields, Query().id == obj_id))
+
     def get_objects(self, type: str) -> list[dict[str, Any]]:
         """
         Get all objects of a specific type.

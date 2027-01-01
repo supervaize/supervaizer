@@ -6,8 +6,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`schedule_tracked` on a stored scheduled step** (PR #282). It is true when this release or a later one made the step. A step stored by 2.2.2 or earlier does not have it, and reads as false. The SDK sets it: do not pass it. It is not sent to Studio, and an ordinary step is stored without it.
+  - Downgrade: 2.2.2 starts with a file of this release. But `create_case_repository()` of 2.2.2 raises `TypeError` (`unexpected keyword argument 'schedule_tracked'`) for a case with a scheduled step. See [Persistence](2025_08_PERSISTENCE.md#downgrade).
+
 ### Changed
 
+- **The state of a scheduled step is stored** (PR #282). Before, a run, a cancellation or a new time changed only the memory, and the storage file still said `pending`.
+  - The scheduler and Execute now in the workbench store `executing` before the action, then `completed` or `failed`. When the first save fails, the action does not run and the step stays `pending`. The scheduler tries again in the next pass; the workbench answers HTTP 500.
+  - Cancel and a new time in the workbench, and `Case.cancel_scheduled_steps()`, are stored too. `Case.cancel_scheduled_steps()` now raises the error of the store when the file cannot be written.
+  - Only the steps of the case are stored. A status that an admin page changed stays.
+  - The scheduled steps of a case that an admin page deleted no longer run, and the save does not add the case again. The workbench answers HTTP 404 for them.
+  - Not changed: the scheduled steps of cases from before a restart still do not run.
 - **Only the latest 2.x release gets security fixes** (PR #277). `SECURITY.md` named 1.x.
 
 ### Fixed

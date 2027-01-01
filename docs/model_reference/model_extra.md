@@ -424,6 +424,7 @@ An update to a case node.
 | `scheduled_params` | `dict[str, typing.Any]` | `None` |  |
 | `scheduled_status` | `str` | `None` |  |
 | `awaiting_input` | `bool` | False |  |
+| `schedule_tracked` | `bool` | False |  |
 
 ### `case.CaseNodes`
 

@@ -199,24 +199,37 @@ def _pending_step(case: Case, step_index: int) -> CaseNodeUpdate:
     return update
 
 
+def _change_step(case: Case, update: CaseNodeUpdate, **changes: Any) -> None:
+    """Change and store a scheduled step, or raise and leave it as it was."""
+    try:
+        case.change_scheduled_step(update, **changes)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except Exception as e:
+        log.error(f"[Workbench] Scheduled step of case {case.id} not stored: {e}")
+        raise HTTPException(
+            status_code=500, detail="The change was not stored. The step is unchanged."
+        ) from e
+
+
 async def _run_step(
     update: CaseNodeUpdate, agent: Agent, *, job: Job, case: Case
 ) -> JSONResponse:
     """Run a scheduled step through the agent's declared action allow-list."""
-    object.__setattr__(update, "scheduled_status", "executing")
+    _change_step(case, update, scheduled_status="executing")
     try:
         if update.scheduled_method:
             result = execute_scheduled_step(
                 agent=agent, job=job, case=case, update=update
             )
             await check_scheduled_step_result(result)
-        object.__setattr__(update, "scheduled_status", "completed")
+        case.finish_scheduled_step(update, "completed")
         return JSONResponse({
             "status": "completed",
             "message": "Step executed successfully",
         })
     except Exception as e:
-        object.__setattr__(update, "scheduled_status", "failed")
+        case.finish_scheduled_step(update, "failed")
         log.error(f"[Workbench] Scheduled step execute failed: {e}")
         return JSONResponse(
             {"status": "failed", "message": f"Execution failed: {e}"},
@@ -266,8 +279,8 @@ async def workbench_cancel_step(
     """Cancel a pending scheduled step."""
     get_agent_by_slug(request, slug)
 
-    update = _pending_step(_find_case(job_id, case_id), step_index)
-    object.__setattr__(update, "scheduled_status", "cancelled")
+    case = _find_case(job_id, case_id)
+    _change_step(case, _pending_step(case, step_index), scheduled_status="cancelled")
     return JSONResponse({"status": "cancelled", "message": "Step cancelled"})
 
 
@@ -277,9 +290,10 @@ async def workbench_reschedule_step(
     """Reschedule a pending scheduled step."""
     get_agent_by_slug(request, slug)
 
-    update = _pending_step(_find_case(job_id, case_id), step_index)
+    case = _find_case(job_id, case_id)
+    update = _pending_step(case, step_index)
     new_dt = _parse_scheduled_at(await request.json())
-    object.__setattr__(update, "scheduled_at", new_dt)
+    _change_step(case, update, scheduled_at=new_dt)
     return JSONResponse({
         "status": "rescheduled",
         "message": f"Step rescheduled to {new_dt.isoformat()}",

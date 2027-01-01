@@ -201,7 +201,7 @@ async def _run_scheduled_step_loop(server: Server) -> None:
                 # invoke another agent's methods.
                 owning_job = _resolve_case_job(jobs, case)
                 if owning_job is None:
-                    object.__setattr__(update, "scheduled_status", "failed")
+                    case.finish_scheduled_step(update, "failed")
                     log.warning(
                         f"[Scheduled step] Skipping {update.name}: owning job "
                         f"{case.job_id} for case {case.id} could not be resolved"
@@ -209,8 +209,17 @@ async def _run_scheduled_step_loop(server: Server) -> None:
                     continue
                 agent = agents_by_name.get(owning_job.agent_name)
                 allowed_methods = agent_methods.get(owning_job.agent_name, set())
+                # Stored before the action: a step that is not on disk as
+                # ``executing`` could run again after a restart.
                 try:
-                    object.__setattr__(update, "scheduled_status", "executing")
+                    case.change_scheduled_step(update, scheduled_status="executing")
+                except Exception as exc:
+                    log.error(
+                        f"[Scheduled step] Not run: {update.name} in case {case.id}, "
+                        f"its status was not stored: {exc}"
+                    )
+                    continue
+                try:
                     log.info(f"[Scheduled step] Executing: {update.name}")
                     # Real Agents expose execute_action_method; characterization
                     # doubles only expose the allow-list and use the plain path.
@@ -228,10 +237,10 @@ async def _run_scheduled_step_loop(server: Server) -> None:
                             allowed_methods=allowed_methods,
                         )
                     await check_scheduled_step_result(result)
-                    object.__setattr__(update, "scheduled_status", "completed")
+                    case.finish_scheduled_step(update, "completed")
                     log.info(f"[Scheduled step] Completed: {update.name}")
                 except Exception as exc:
-                    object.__setattr__(update, "scheduled_status", "failed")
+                    case.finish_scheduled_step(update, "failed")
                     log.error(f"[Scheduled step] Failed: {update.name}: {exc}")
         except Exception as exc:
             log.error(f"[Scheduled step loop] Error: {exc}")
