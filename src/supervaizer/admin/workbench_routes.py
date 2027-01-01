@@ -243,9 +243,15 @@ def _parse_scheduled_at(body: dict[str, Any]) -> datetime:
     if not raw:
         raise HTTPException(status_code=400, detail="scheduled_at is required")
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        scheduled_at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except (ValueError, AttributeError):
         raise HTTPException(status_code=400, detail="Invalid datetime format")
+    if scheduled_at.utcoffset() is None:
+        raise HTTPException(
+            status_code=400,
+            detail="scheduled_at needs a time zone, for example 2031-02-03T04:05:00Z",
+        )
+    return scheduled_at
 
 
 async def workbench_execute_step(

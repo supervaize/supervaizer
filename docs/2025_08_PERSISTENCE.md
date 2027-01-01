@@ -62,7 +62,25 @@ The state of a scheduled step is stored in this order:
 
 A cancellation (`Case.cancel_scheduled_steps()` or the workbench) and a new time are stored too. These saves write only the `updates` field of the case. So they do not undo a status that an admin page changed, and they do not add a deleted case again. A full save, for example `Case.update` inside the action, still writes the whole case.
 
-`schedule_tracked: true` marks a scheduled step of a release that stores these changes. A step from 2.2.2 or earlier has no mark: its `pending` does not prove that it did not run. The mark is not sent to Studio.
+`schedule_tracked: true` marks a scheduled step of a release that stores these changes. A step from 2.2.2 or earlier has no mark: its `pending` does not prove that it did not run. The mark is not sent to Studio. A step that gets its first `scheduled_at` after its creation (`step.scheduled_at = ...`) gets the mark too.
+
+### Time zone
+
+`scheduled_at` needs a time zone. The SDK does not guess one: a guess can run a step at the wrong hour. A waiting step with a time without a time zone, or with a value that is not a `datetime`, becomes `failed` in the next pass of the scheduler. Its `error` and the log give the reason. The other steps run. The workbench refuses such a new time with HTTP 400.
+
+### Scheduled steps after a restart
+
+| Step in the file | After the restart |
+| --- | --- |
+| `pending`, with the mark | Runs once at its time, or in the first pass when its time is in the past |
+| `executing` | `failed`: the restart interrupted the action, and the SDK cannot know if it had an effect. It does not run again |
+| `pending`, no mark, time in the past | `failed`: it possibly ran before. It does not run |
+| `pending`, no mark, time in the future | Stays `pending`, gets the mark, and runs once at its time |
+| `completed`, `failed`, `cancelled` | No change |
+
+The SDK stores these changes in the file during the load, and logs a warning for each step that it sets to `failed`. Studio gets the new status with the next update of the case.
+
+A step that runs more than 120 seconds after its time gives a warning in the log with the delay. The SDK has no limit for the delay. If a late action has no value, compare the time in the action: the step is in `case.updates` of its case, with `scheduled_method`, `scheduled_status == "executing"` and `scheduled_at`.
 
 ### Downgrade
 
@@ -72,9 +90,19 @@ A cancellation (`Case.cancel_scheduled_steps()` or the workbench) and a new time
 
 `Server.launch()` calls `load_running_entities_on_startup()`, which:
 
-1. resets the in-memory `Jobs()` and `Cases()` registries;
-2. loads jobs and cases whose status is `IN_PROGRESS`, `CANCELLING`, or `AWAITING`;
-3. rebuilds them with `model_construct`, which skips validation: `status` stays a plain string and `job_context` stays a dict on reloaded entities.
+1. reads the jobs and cases whose status is `IN_PROGRESS`, `CANCELLING`, or `AWAITING`;
+2. rebuilds each one with `Job.restore` or `Case.restore`, which validate all fields: `status`, `job_context`, the steps and the responses have their normal types;
+3. applies the rules of [Scheduled steps after a restart](#scheduled-steps-after-a-restart).
+
+The load does not create a new job or case, and it sends nothing to Studio. A restored case accepts the same calls as before: update, close, human input and its answer.
+
+**A record that does not validate** is skipped, and the controller starts. The record does not change. The log names the id, the field and the type of the error (`§SSL01` for a job, `§SSL03` for a case), never a stored value, because a record can hold an API key.
+
+**Account.** When the stored account and `supervisor_account` have the same `workspace_id` and `api_url`, the case uses the live `supervisor_account`. So a new API key works for the cases from before the restart. In all other conditions the case keeps its stored account. It is then a plain `Account`, also when the code used a subclass.
+
+**`job.agent_parameters` is `None`** on a reloaded job, because the file does not hold the parameters. A scheduled action that runs after a restart must not need them.
+
+**A second load in one process**, for example a second `Server`: a load does not refresh entities that are already in memory. They stay the same objects, with their account, and the restart rules do not change them or their records. A case that is only in the file is rebuilt and attaches to the job in memory.
 
 `Jobs().get_job(job_id, include_persisted=True)` reads a single job from storage and rebuilds it with `Job(**data)`, which re-runs `__init__` (re-saving the job and resetting `created_at`). `Jobs().reset()` and `Cases().reset()` clear the registries.
 

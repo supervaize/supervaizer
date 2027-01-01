@@ -422,12 +422,14 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   2. Wait for the poll loop, or click Execute now in the workbench.
   3. The step is stored as `executing` before the handler runs, and stays so until the handler returns or raises an error.
 - Expected result: The declared action runs with job/case context filled on the `ActionRequest`.
-- Queue changes: The scheduler checks each step's status and due time again before it runs the step.
+- Queue changes: The scheduler checks each step's status and due time again before it runs the step. A step that starts more than 120 seconds after its time gives a warning in the log with the delay.
 - Storage: Each change of the status, a cancellation and a new time are stored. Only the steps of the case are written, so a change from an admin page stays. When `executing` cannot be stored, the action does not run and the step stays `pending`: the scheduler tries again in the next pass, and Execute now answers HTTP 500. The steps of a case that was deleted in the admin pages do not run, and the workbench controls answer HTTP 404.
+- After a restart with file persistence: A waiting step runs once, also when its time is in the past. A step that the restart interrupted becomes `failed` and does not run again. A step stored by 2.2.2 or earlier becomes `failed` when its time is in the past, and runs at its time when that is in the future.
+- Time zone: `scheduled_at` needs a time zone. The workbench refuses a new time without one (HTTP 400). Such a time from agent code or from a file sets the step to `failed`; the other steps run.
 - Important states: A missing owner, a disallowed or ambiguous path, an exception, or an error result sets the step to `failed`. A successful action sets it to `completed`. Plain kwargs callables still work only when the path is allow-listed and is not an `ActionMethod` (test doubles).
 - Source: `src/supervaizer/scheduled_steps.py`, `src/supervaizer/case.py`, `src/supervaizer/admin/workbench_routes.py`
-- Verification: `tests/test_scheduled_loop_characterization.py`, `tests/test_scheduled_step_storage.py`, `tests/test_restored_case_steps.py`
-- Known caveats: With file persistence, the steps of a case from before a restart do not run; the steps of other cases do. This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
+- Verification: `tests/test_scheduled_loop_characterization.py`, `tests/test_scheduled_step_storage.py`, `tests/test_restart_scheduled_steps.py`, `tests/test_restored_case_steps.py`, `tests/test_restored_entities.py`
+- Known caveats: After a restart, `job.agent_parameters` is `None`, and the owning job must still be running. This is not Studio cron `capabilities.scheduled_start` (that re-invokes `job.start` via `/a2a`). Do not confuse the two.
 
 ## Watch server logs
 
@@ -459,10 +461,10 @@ Protocol and model detail stays in [Supervaizer](../2026_05_SUPERVAIZER.md) and 
   1. Start with persistence on.
   2. Create a job.
   3. Restart and open `/manage/jobs`.
-- Expected result: Jobs and cases in `IN_PROGRESS`, `CANCELLING`, or `AWAITING` are loaded back. `ServerInfo` is written when the admin interface is on.
-- Important states: Persistence off: lists are empty after restart. `StorageManager(db_path=...)` after import does nothing; the first singleton wins.
+- Expected result: Jobs and cases in `IN_PROGRESS`, `CANCELLING`, or `AWAITING` are loaded back with their normal types, and accept the same calls as before. A case of the workspace and Studio address of the controller uses the live account, so a new API key works. `ServerInfo` is written when the admin interface is on.
+- Important states: Persistence off: lists are empty after restart. A record that does not validate is skipped and stays unchanged; the log names its id and field, not its values. A second `Server` in one process keeps the jobs and cases that are in memory. `StorageManager(db_path=...)` after import does nothing; the first singleton wins.
 - Source: `src/supervaizer/storage.py`
-- Verification: `tests/test_storage.py`
+- Verification: `tests/test_storage.py`, `tests/test_restored_entities.py`, `tests/test_restart_scheduled_steps.py`
 - Known caveats: Decrypted `agent_parameters` are not written. Old rows can still contain them because upsert merges. Locks are process-local. There is no caching middleware and no migration. Serverless disks should leave this off. Set `SUPERVAIZER_PRIVATE_KEY` and `SUPERVAIZER_SERVER_ID` separately; they are not in the file.
 
 ## Validate agent parameters

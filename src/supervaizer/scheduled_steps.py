@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from supervaizer.server import Server
 
 SCHEDULED_STEP_POLL_SECONDS = 60
+# A step normally waits for one pass at most. More than two passes is late.
+LATE_STEP_SECONDS = 2 * SCHEDULED_STEP_POLL_SECONDS
 
 
 def _resolve_case_job(jobs: Jobs, case: Case) -> Job | None:
@@ -170,12 +172,32 @@ async def check_scheduled_step_result(result: Any) -> None:
         raise ValueError("Scheduled action returned an error result")
 
 
+def _fail_steps_without_usable_time(cases: Cases) -> None:
+    """Fail the steps whose time cannot be compared, so that the others can run."""
+    for case, update in cases.get_steps_without_usable_time():
+        reason = "scheduled_at must be a datetime with a time zone"
+        case.finish_scheduled_step(update, "failed", error=reason)
+        log.error(
+            f"[Scheduled step] Not run: {update.name} in case {case.id}: {reason}"
+        )
+
+
+def _log_late_step(case: Case, update: CaseNodeUpdate, scheduled_at: datetime) -> None:
+    delay = (datetime.now(UTC) - scheduled_at).total_seconds()
+    if delay > LATE_STEP_SECONDS:
+        log.warning(
+            f"[Scheduled step] Late: {update.name} in case {case.id} runs "
+            f"{delay:.0f} seconds after its time {scheduled_at.isoformat()}"
+        )
+
+
 async def _run_scheduled_step_loop(server: Server) -> None:
     """Poll for due scheduled steps and execute them."""
     while True:
         await asyncio.sleep(SCHEDULED_STEP_POLL_SECONDS)
         try:
             cases = Cases()
+            _fail_steps_without_usable_time(cases)
             due_steps = cases.get_due_scheduled_steps()
             # Per-agent declared-method allow-lists. A scheduled step may only
             # invoke methods declared by the agent that owns its job, so a
@@ -188,12 +210,7 @@ async def _run_scheduled_step_loop(server: Server) -> None:
             jobs = Jobs()
             for case, _step_index, update in due_steps:
                 scheduled_at = update.scheduled_at
-                if (
-                    not update.scheduled_method
-                    or update.scheduled_status != "pending"
-                    or scheduled_at is None
-                    or scheduled_at > datetime.now(UTC)
-                ):
+                if not update.scheduled_method or not update.is_due(datetime.now(UTC)):
                     continue
                 # Scope the allow-list to the owning job's agent. If the owning
                 # job cannot be resolved, fail the step rather than falling back
@@ -221,6 +238,7 @@ async def _run_scheduled_step_loop(server: Server) -> None:
                     continue
                 try:
                     log.info(f"[Scheduled step] Executing: {update.name}")
+                    _log_late_step(case, update, scheduled_at)
                     # Real Agents expose execute_action_method; characterization
                     # doubles only expose the allow-list and use the plain path.
                     if agent is not None and hasattr(agent, "execute_action_method"):
