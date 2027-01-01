@@ -6,6 +6,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The links on the GitHub release pages work** (PR #287). `just ship-reconcile` copied the changelog and the release notes with links that are relative to `docs/`, so they were broken on the release page. `tools/release_notes.py` now makes them absolute at the tag of the release. A link that points outside the repository stops the script with an error. The links on the 2.x release pages are corrected.
+
+### Tests
+
+`uv run just test-cov -p no:sugar -q`
+
+TOTAL    10643    281    97%
+
+| Status     | Count |
+| ---------- | ----- |
+| ✅ Passed  | 3644  |
+| 🤔 Skipped | 0     |
+| 🔴 Failed  | 0     |
+| ⏱️ in      | 165s  |
+| Coverage   | 97%   |
+
+
+
 ## [2.3.0] - 2027-01-01
 
 Cases work again after a controller restart. What to check and how to upgrade: [`docs/release_notes_v2_3_0.md`](release_notes_v2_3_0.md).
